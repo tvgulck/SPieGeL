@@ -34,8 +34,23 @@ class ConfigurationValidatorTest {
 
   private static TenantProperties tenant(
       Map<String, EndpointProperties> endpoints, String jsonLdContext) {
+    return tenant(endpoints, jsonLdContext, null, null);
+  }
+
+  private static TenantProperties tenant(
+      Map<String, EndpointProperties> endpoints,
+      String jsonLdContext,
+      List<String> largeProperties,
+      Integer pageSize) {
     return new TenantProperties(
-        URI.create("https://data.example.org"), null, "store", endpoints, jsonLdContext);
+        URI.create("https://data.example.org"),
+        null,
+        "store",
+        endpoints,
+        jsonLdContext,
+        largeProperties,
+        pageSize,
+        null);
   }
 
   private static SpiegelProperties properties(TenantProperties tenant) {
@@ -83,6 +98,9 @@ class ConfigurationValidatorTest {
             null,
             "missing",
             Map.of("doc", document("/doc/{id}", "{base}/id/{id}")),
+            null,
+            null,
+            null,
             null);
     assertThat(ConfigurationValidator.validate(properties(tenant)))
         .anyMatch(v -> v.contains("default-data-source 'missing'") && v.contains("AC-5.7"));
@@ -105,6 +123,9 @@ class ConfigurationValidatorTest {
             new TenantProperties.Match("a.example.org", null),
             "store",
             Map.of(),
+            null,
+            null,
+            null,
             null);
     TenantProperties withoutMatch = tenant(Map.of());
     SpiegelProperties props =
@@ -291,5 +312,72 @@ class ConfigurationValidatorTest {
     assertThatThrownBy(() -> new ConfigurationValidator(props))
         .isInstanceOf(InvalidConfigurationException.class)
         .hasMessageContaining("at least one tenant");
+  }
+
+  @Test
+  void pageSizeOfOneAndOfTheMaximumIsAccepted() {
+    assertThat(ConfigurationValidator.validate(properties(tenant(Map.of(), null, null, 1))))
+        .isEmpty();
+    assertThat(ConfigurationValidator.validate(properties(tenant(Map.of(), null, null, 1000))))
+        .isEmpty();
+  }
+
+  @Test
+  void pageSizeWhenAbsentIsAccepted() {
+    assertThat(ConfigurationValidator.validate(properties(tenant(Map.of(), null, null, null))))
+        .isEmpty();
+  }
+
+  @Test
+  void pageSizeBelowOneIsRefused() {
+    SpiegelProperties props = properties(tenant(Map.of(), null, null, 0));
+    assertThat(ConfigurationValidator.validate(props))
+        .anyMatch(
+            v ->
+                v.contains("tenant 'example'")
+                    && v.contains("page-size")
+                    && v.contains("between 1 and 1000"));
+  }
+
+  @Test
+  void pageSizeAboveTheMaximumIsRefused() {
+    SpiegelProperties props = properties(tenant(Map.of(), null, null, 1001));
+    assertThat(ConfigurationValidator.validate(props))
+        .anyMatch(
+            v ->
+                v.contains("tenant 'example'")
+                    && v.contains("page-size")
+                    && v.contains("between 1 and 1000")
+                    && v.contains("1001"));
+  }
+
+  @Test
+  void largePropertiesWithPrefixedNamesAreAccepted() {
+    SpiegelProperties props =
+        properties(tenant(Map.of(), null, List.of("skos:narrower", "dcat:dataset"), null));
+    assertThat(ConfigurationValidator.validate(props)).isEmpty();
+  }
+
+  @Test
+  void largePropertiesWhenAbsentAreAccepted() {
+    assertThat(ConfigurationValidator.validate(properties(tenant(Map.of(), null, null, null))))
+        .isEmpty();
+  }
+
+  @Test
+  void largePropertyWithoutColonIsRefused() {
+    SpiegelProperties props = properties(tenant(Map.of(), null, List.of("narrower"), null));
+    assertThat(ConfigurationValidator.validate(props))
+        .anyMatch(
+            v ->
+                v.contains("tenant 'example'")
+                    && v.contains("large-properties entry 'narrower'")
+                    && v.contains("prefixed name"));
+  }
+
+  @Test
+  void largePropertiesDefaultToEmpty() {
+    assertThat(tenant(Map.of()).largeProperties()).isEmpty();
+    assertThat(tenant(Map.of()).pageSize()).isNull();
   }
 }

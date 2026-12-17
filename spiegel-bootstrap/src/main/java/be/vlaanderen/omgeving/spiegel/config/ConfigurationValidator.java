@@ -12,9 +12,10 @@ import org.springframework.stereotype.Component;
  * start-up; all violations are named (AC-5.4).
  *
  * <p>Checks what Bean Validation cannot: references between data sources, tenants and endpoints,
- * templates whose variable patterns compile, overlapping endpoints with equal precedence (AC-5.6)
- * and the rules on profiles (AC-5.11). Query templates are trusted configuration and are not
- * checked (ADR 0011, amended 2026-12-17).
+ * templates whose variable patterns compile, overlapping endpoints with equal precedence (AC-5.6),
+ * the rules on profiles (AC-5.11) and the rules on large properties: a page size within bounds and
+ * prefixed names (ADR 0015). Query templates are trusted configuration and are not checked (ADR
+ * 0011, amended 2026-12-17).
  */
 @Component
 public class ConfigurationValidator {
@@ -97,6 +98,10 @@ public class ConfigurationValidator {
     return violations;
   }
 
+  private static String prefix0(String prefix, String tenantName) {
+    return "tenant '" + tenantName + "': ";
+  }
+
   private static void validateTenant(
       String tenantName,
       TenantProperties tenant,
@@ -117,6 +122,24 @@ public class ConfigurationValidator {
     if (tenant.jsonLdContext() != null && !tenant.jsonLdContext().startsWith("/")) {
       violations.add(
           prefix + "json-ld-context must start with '/' when present: " + tenant.jsonLdContext());
+    }
+    if (tenant.pageSize() != null
+        && (tenant.pageSize() < 1 || tenant.pageSize() > TenantProperties.MAX_PAGE_SIZE)) {
+      violations.add(
+          prefix
+              + "page-size must be between 1 and "
+              + TenantProperties.MAX_PAGE_SIZE
+              + " when present: "
+              + tenant.pageSize());
+    }
+    for (String largeProperty : tenant.largeProperties()) {
+      if (largeProperty == null || !largeProperty.contains(":")) {
+        violations.add(
+            prefix
+                + "large-properties entry '"
+                + largeProperty
+                + "' is not a prefixed name: it must contain ':'");
+      }
     }
 
     Map<String, EndpointProperties> endpoints =

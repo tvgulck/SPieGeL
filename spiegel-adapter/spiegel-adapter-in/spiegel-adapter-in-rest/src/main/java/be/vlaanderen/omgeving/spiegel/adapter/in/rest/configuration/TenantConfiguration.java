@@ -16,6 +16,11 @@ import java.util.List;
  *     /context/v1.jsonld}, referred to by the {@code @context} of its framed JSON-LD descriptions
  *     and by the {@code Link} header of their plain JSON variant (ADR 0017); {@code null} when the
  *     tenant configures none
+ * @param largeProperties the tenant's large properties as prefixed names, e.g. {@code co:element}
+ *     (ADR 0015, decision 4): only these properties are answered as a paged list on a document URI
+ *     with {@code ?_property=...}; a description links to such a list with {@code hydra:view}
+ * @param pageSize the fixed number of members per page of the tenant's lists (ADR 0015, decision
+ *     7); {@link #DEFAULT_PAGE_SIZE} when the tenant does not configure one
  */
 public record TenantConfiguration(
     String id,
@@ -23,9 +28,22 @@ public record TenantConfiguration(
     String matchHost,
     String matchPathPrefix,
     List<EndpointConfiguration> endpoints,
-    String jsonLdContext) {
+    String jsonLdContext,
+    List<String> largeProperties,
+    int pageSize,
+    java.util.Map<String, String> prefixes) {
 
-  /** Constructor without a JSON-LD context; the description then refers to no context URI. */
+  /** The page size of a tenant that configures no {@code pageSize} (ADR 0015, decision 7). */
+  public static final int DEFAULT_PAGE_SIZE = 100;
+
+  public TenantConfiguration {
+    largeProperties = largeProperties == null ? List.of() : List.copyOf(largeProperties);
+    if (pageSize <= 0) {
+      throw new IllegalArgumentException("pageSize must be positive: " + pageSize);
+    }
+  }
+
+  /** Constructor without a JSON-LD context, large properties or page size. */
   public TenantConfiguration(
       String id,
       URI base,
@@ -33,5 +51,68 @@ public record TenantConfiguration(
       String matchPathPrefix,
       List<EndpointConfiguration> endpoints) {
     this(id, base, matchHost, matchPathPrefix, endpoints, null);
+  }
+
+  /** Constructor without large properties or a page size: no lists, the default page size. */
+  public TenantConfiguration(
+      String id,
+      URI base,
+      String matchHost,
+      String matchPathPrefix,
+      List<EndpointConfiguration> endpoints,
+      String jsonLdContext) {
+    this(
+        id,
+        base,
+        matchHost,
+        matchPathPrefix,
+        endpoints,
+        jsonLdContext,
+        List.of(),
+        DEFAULT_PAGE_SIZE,
+        java.util.Map.of());
+  }
+
+  /** Constructor without a prefix map. */
+  public TenantConfiguration(
+      String id,
+      URI base,
+      String matchHost,
+      String matchPathPrefix,
+      List<EndpointConfiguration> endpoints,
+      String jsonLdContext,
+      List<String> largeProperties,
+      int pageSize) {
+    this(
+        id,
+        base,
+        matchHost,
+        matchPathPrefix,
+        endpoints,
+        jsonLdContext,
+        largeProperties,
+        pageSize,
+        java.util.Map.of());
+  }
+
+  /** Constructor with large properties and the default page size. */
+  public TenantConfiguration(
+      String id,
+      URI base,
+      String matchHost,
+      String matchPathPrefix,
+      List<EndpointConfiguration> endpoints,
+      String jsonLdContext,
+      List<String> largeProperties) {
+    this(
+        id,
+        base,
+        matchHost,
+        matchPathPrefix,
+        endpoints,
+        jsonLdContext,
+        largeProperties,
+        DEFAULT_PAGE_SIZE,
+        java.util.Map.of());
   }
 }

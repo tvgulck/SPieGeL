@@ -133,3 +133,5 @@ nav:
           - Content negotiation by Spring MVC: specs/001-dereference-resource-as-rdf/spring-content-negotiation.md
       - 003 Framed JSON-LD and plain JSON:
           - Specification: specs/003-framed-json-ld-and-plain-json/spec.md
+      - 004 Paged lists of large properties and incoming relations:
+          - Specification: specs/004-paged-lists/spec.md

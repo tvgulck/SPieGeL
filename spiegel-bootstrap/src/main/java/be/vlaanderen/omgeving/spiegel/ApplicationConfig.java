@@ -70,7 +70,10 @@ public class ApplicationConfig {
         match != null ? match.host() : null,
         match != null ? match.pathPrefix() : null,
         endpointConfigurations,
-        tenant.jsonLdContext());
+        tenant.jsonLdContext(),
+        tenant.largeProperties(),
+        tenant.pageSize() != null ? tenant.pageSize() : TenantProperties.DEFAULT_PAGE_SIZE,
+        tenant.prefixes());
   }
 
   private static Map<String, EndpointProperties> endpointsOf(TenantProperties tenant) {

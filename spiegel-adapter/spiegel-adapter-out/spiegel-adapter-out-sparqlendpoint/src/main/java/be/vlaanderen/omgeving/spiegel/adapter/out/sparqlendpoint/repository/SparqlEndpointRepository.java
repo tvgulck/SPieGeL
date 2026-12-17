@@ -1,6 +1,7 @@
 package be.vlaanderen.omgeving.spiegel.adapter.out.sparqlendpoint.repository;
 
 import be.vlaanderen.omgeving.spiegel.adapter.out.sparqlendpoint.mapper.JenaModelMapper;
+import be.vlaanderen.omgeving.spiegel.adapter.out.sparqlendpoint.service.ListQueries;
 import be.vlaanderen.omgeving.spiegel.adapter.out.sparqlendpoint.service.QueryCatalog;
 import be.vlaanderen.omgeving.spiegel.application.port.out.ResourceRepository;
 import be.vlaanderen.omgeving.spiegel.model.Profile;
@@ -13,6 +14,7 @@ import java.net.http.HttpClient;
 import java.net.http.HttpTimeoutException;
 import java.time.Duration;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
@@ -25,6 +27,7 @@ import org.apache.jena.query.QuerySolutionMap;
 import org.apache.jena.query.Syntax;
 import org.apache.jena.rdf.model.Model;
 import org.apache.jena.rdf.model.ModelFactory;
+import org.apache.jena.rdf.model.RDFNode;
 import org.apache.jena.rdf.model.ResourceFactory;
 import org.apache.jena.sparql.exec.http.QueryExecutionHTTP;
 import org.apache.jena.sparql.exec.http.QueryExecutionHTTPBuilder;
@@ -78,12 +81,85 @@ public class SparqlEndpointRepository implements ResourceRepository {
     // todo decide about the used template mechanism and where and how they are resolved to actual
     // queries. This is a temporary solution:
     List<String> queries = sparqlQueryCatalog.lookupQueries(spResource, profile);
-    QuerySolutionMap bindings = new QuerySolutionMap();
-    bindings.add("resource", ResourceFactory.createResource(toUri(spResource)));
+    QuerySolutionMap bindings = bindingsOf(spResource);
 
     Model model = executeConstructQueries(queries, bindings);
     Graph graph = mapper.toRdfGraph(model);
     return graph.size() > 0 ? Optional.of(graph) : Optional.empty();
+  }
+
+  /**
+   * Builds the binding map for the query templates of a resource: the resource IRI as {@code
+   * ?resource}, and every variable of the resource as an RDF term. The variables {@code property},
+   * {@code inverse} and {@code collection} of a list request hold full IRIs — the web side resolves
+   * the tenant's prefixed names against its configuration before it builds the resource — and the
+   * variables {@code page} and {@code pageSize} hold integers (ADR 0015, decision 3).
+   *
+   * <p>The paging window of the list templates (ADR 0015, decision 7) is derived from {@code page}
+   * and {@code pageSize} and bound as {@code ?listLimit} ({@code pageSize + 1}, the rows the page
+   * query fetches), {@code ?listOffset} ({@code (page - 1) * pageSize}), {@code ?pageSizeLimit}
+   * ({@code pageSize}, the members the page query emits — the extra row is dropped and serves only
+   * as the has-more marker), {@code ?hasMoreLimit} (1), {@code ?hasMoreOffset} ({@code page *
+   * pageSize}) and the count ceiling of the inverse overview as {@code ?countCeiling}. The SPARQL
+   * grammar does not allow a variable in a {@code LIMIT} or {@code OFFSET} clause, so the templates
+   * use these derived variables there and the bindings are substituted into the template text
+   * before the query is parsed.
+   */
+  QuerySolutionMap bindingsOf(SpResource spResource) {
+    QuerySolutionMap bindings = new QuerySolutionMap();
+    bindings.add("resource", ResourceFactory.createResource(toUri(spResource)));
+    Map<String, String> variables =
+        spResource.variables() != null ? spResource.variables() : Map.of();
+    variables.forEach((name, value) -> bindings.add(name, variableTerm(name, value)));
+    if (bindings.get(ListQueries.COLLECTION_VARIABLE) == null) {
+      // A list request that carries no collection variable: the document URI stands in, and the
+      // web side re-roots the page's triples at the list URI (doc URI plus query string).
+      bindings.add(
+          ListQueries.COLLECTION_VARIABLE, ResourceFactory.createResource(toUri(spResource)));
+    }
+    int page = intVariable(variables, ListQueries.PAGE_VARIABLE, ListQueries.DEFAULT_PAGE);
+    int pageSize =
+        intVariable(variables, ListQueries.PAGE_SIZE_VARIABLE, ListQueries.DEFAULT_PAGE_SIZE);
+    bindings.add("listLimit", ResourceFactory.createTypedLiteral(pageSize + 1L));
+    bindings.add("listOffset", ResourceFactory.createTypedLiteral((long) (page - 1) * pageSize));
+    bindings.add("pageSizeLimit", ResourceFactory.createTypedLiteral((long) pageSize));
+    bindings.add("hasMoreLimit", ResourceFactory.createTypedLiteral(1L));
+    bindings.add("hasMoreOffset", ResourceFactory.createTypedLiteral((long) page * pageSize));
+    bindings.add(
+        "countCeiling", ResourceFactory.createTypedLiteral((long) ListQueries.COUNT_CEILING));
+    return bindings;
+  }
+
+  /**
+   * Turns a variable of the resource into an RDF term: an integer typed literal for {@code page}
+   * and {@code pageSize}, an IRI resource for every other variable (a plain literal when the value
+   * is not a number, so that a malformed request fails as a refused query instead of silently
+   * binding the wrong term).
+   */
+  private static RDFNode variableTerm(String name, String value) {
+    if (ListQueries.PAGE_VARIABLE.equals(name) || ListQueries.PAGE_SIZE_VARIABLE.equals(name)) {
+      try {
+        return ResourceFactory.createTypedLiteral(Long.parseLong(value.trim()));
+      } catch (NumberFormatException e) {
+        return ResourceFactory.createPlainLiteral(value);
+      }
+    }
+    return ResourceFactory.createResource(value);
+  }
+
+  /**
+   * Reads an integer variable of the resource, or the given default when it is absent or malformed.
+   */
+  private static int intVariable(Map<String, String> variables, String name, int defaultValue) {
+    String value = variables.get(name);
+    if (value == null) {
+      return defaultValue;
+    }
+    try {
+      return Integer.parseInt(value.trim());
+    } catch (NumberFormatException e) {
+      return defaultValue;
+    }
   }
 
   private Model executeConstructQueries(List<String> queries, QuerySolutionMap bindings) {
@@ -93,8 +169,15 @@ public class SparqlEndpointRepository implements ResourceRepository {
   }
 
   private Model executeConstructQuery(String query, QuerySolutionMap bindings) {
-    Query parsedQuery = QueryFactory.create(query, Syntax.syntaxARQ);
-    return executeConstructQuery(parsedQuery, bindings);
+    // The bindings are substituted into the template text before it is parsed, so that a bound
+    // variable may also stand where the SPARQL grammar does not allow a variable, such as the
+    // LIMIT and OFFSET of the list templates (ADR 0015, decision 7). The numeric window variables
+    // are substituted as bare integers, because the grammar requires an INTEGER token there, not
+    // a literal.
+    String substituted = substituteWindowVariables(query, bindings);
+    substituted = new ParameterizedSparqlString(substituted, bindings).toString();
+    Query parsedQuery = QueryFactory.create(substituted, Syntax.syntaxARQ);
+    return executeConstructQuery(parsedQuery, new QuerySolutionMap());
   }
 
   public Model executeConstructQuery(Query query, QuerySolutionMap bindings) {
@@ -141,6 +224,27 @@ public class SparqlEndpointRepository implements ResourceRepository {
       }
     }
     return false;
+  }
+
+  private static final java.util.Set<String> WINDOW_VARIABLES =
+      java.util.Set.of(
+          "listLimit",
+          "listOffset",
+          "pageSizeLimit",
+          "hasMoreLimit",
+          "hasMoreOffset",
+          "countCeiling");
+
+  /** Replaces the numeric window variables in the template text by bare integers. */
+  public static String substituteWindowVariables(String query, QuerySolutionMap bindings) {
+    String result = query;
+    for (String name : WINDOW_VARIABLES) {
+      org.apache.jena.rdf.model.RDFNode value = bindings.get(name);
+      if (value != null && value.isLiteral()) {
+        result = result.replace("?" + name, value.asLiteral().getLexicalForm());
+      }
+    }
+    return result;
   }
 
   private Query buildQuery(Query query, QuerySolutionMap bindings) {

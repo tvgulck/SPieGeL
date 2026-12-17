@@ -1,6 +1,7 @@
 package be.vlaanderen.omgeving.spiegel.config;
 
 import java.net.URI;
+import java.util.List;
 import java.util.Map;
 
 /**
@@ -17,13 +18,39 @@ import java.util.Map;
  * @param jsonLdContext the path of the tenant's frozen JSON-LD context, served by SPieGeL itself
  *     (ADR 0017, decision 4), such as {@code /context/v1.jsonld}; may be omitted, in which case the
  *     tenant's descriptions refer to no context URI
+ * @param largeProperties the properties whose values are served as a paged Hydra list rather than
+ *     in the description, as prefixed names such as {@code skos:narrower} (ADR 0015); empty when
+ *     the tenant declares none
+ * @param pageSize the number of members per page of a large property's list (ADR 0015, decision 7);
+ *     {@link #DEFAULT_PAGE_SIZE} when omitted, at most {@link #MAX_PAGE_SIZE}
  */
 public record TenantProperties(
     URI base,
     Match match,
     String defaultDataSource,
     Map<String, EndpointProperties> endpoints,
-    String jsonLdContext) {
+    String jsonLdContext,
+    List<String> largeProperties,
+    Integer pageSize,
+    Map<String, String> prefixes) {
+
+  /**
+   * The page size of a large property's list when the tenant configures none (ADR 0015, decision
+   * 7).
+   */
+  public static final int DEFAULT_PAGE_SIZE = 100;
+
+  /** The largest page size a tenant may configure for a large property's list. */
+  public static final int MAX_PAGE_SIZE = 1000;
+
+  public TenantProperties {
+    if (largeProperties == null) {
+      largeProperties = List.of();
+    }
+    if (prefixes == null) {
+      prefixes = Map.of();
+    }
+  }
 
   /** The rule that matches an incoming request to this tenant. */
   public record Match(String host, String pathPrefix) {}

@@ -4,6 +4,7 @@ import be.vlaanderen.omgeving.spiegel.adapter.in.rest.configuration.EndpointConf
 import be.vlaanderen.omgeving.spiegel.adapter.in.rest.configuration.TenantConfiguration;
 import be.vlaanderen.omgeving.spiegel.adapter.in.rest.mapper.FramedJsonLdWriter;
 import be.vlaanderen.omgeving.spiegel.adapter.in.rest.mapper.RdfGraphToJenaMapper;
+import be.vlaanderen.omgeving.spiegel.adapter.in.rest.model.exception.InvalidRequestException;
 import be.vlaanderen.omgeving.spiegel.adapter.in.rest.model.exception.NotAcceptableException;
 import be.vlaanderen.omgeving.spiegel.application.port.in.GetResourceUseCase;
 import be.vlaanderen.omgeving.spiegel.application.port.out.DescriptionCache;
@@ -11,18 +12,23 @@ import be.vlaanderen.omgeving.spiegel.model.AccessLevel;
 import be.vlaanderen.omgeving.spiegel.model.Profile;
 import be.vlaanderen.omgeving.spiegel.model.SpResource;
 import be.vlaanderen.omgeving.spiegel.model.UserContext;
+import be.vlaanderen.omgeving.spiegel.model.exception.ResourceNotFoundException;
 import jakarta.servlet.http.HttpServletRequest;
 import java.io.ByteArrayOutputStream;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import org.apache.commons.rdf.api.Graph;
 import org.apache.jena.rdf.model.Model;
+import org.apache.jena.rdf.model.Property;
+import org.apache.jena.rdf.model.Resource;
+import org.apache.jena.rdf.model.Statement;
 import org.apache.jena.riot.Lang;
 import org.apache.jena.riot.RDFDataMgr;
 import org.apache.jena.sparql.vocabulary.FOAF;
@@ -40,33 +46,76 @@ import org.springframework.web.bind.annotation.PathVariable;
  * FR-URI-07). When the use case finds no resource, the {@code ResourceNotFoundException} propagates
  * and the advice turns it into a {@code 404} problem (AC-2.6).
  *
+ * <p>Feature 004 part 1 adds the paged Hydra lists of ADR 0015 on the same document URIs, selected
+ * by the reserved query parameters of {@link ListRequest}: {@code ?_property=co:element} for the
+ * values of a property the tenant declares large (any other property is not a list and gets the
+ * {@code 404} problem), {@code ?_inverse=imjv:stof} for the resources that refer to the resource
+ * through one predicate, bare {@code ?_inverse} for the overview of incoming predicates with a
+ * count each, and {@code &_page=N} for a further page. A list request is passed to the use case as
+ * the profile {@code list} on an {@link SpResource} whose variables carry the keys {@code
+ * property}, {@code inverse}, {@code collection}, {@code page} and {@code pageSize}; the SPARQL
+ * side turns those into its list queries and returns the raw page graph (members with their labels,
+ * ordered by IRI, plus the {@code hasMore} marker when it returned N+1 rows). This handler renders
+ * that graph as the page with {@link HydraListPage}: a {@code hydra:Collection} at the list URI
+ * with the {@code hydra:member} entries and a {@code hydra:PartialCollectionView} with {@code
+ * hydra:first}, {@code hydra:previous} and {@code hydra:next} (no {@code next} on the last page).
+ * The list's cache key profile string carries the list parameters, e.g. {@code
+ * list:_property=co:element:_page=2}, because the {@link DescriptionCache.CacheKey} has fixed
+ * fields; the profile passed to the use case stays plain {@code list}.
+ *
+ * <p>A description links to its lists (ADR 0015, decision 5): when it holds values of a large
+ * property, the document gets a {@code hydra:view} link to the list URI {@code
+ * <doc>?_property=...}. The web adapter cannot expand the tenant's prefixes (they live in the
+ * SPARQL-side configuration), so it recognises a large property in a description by the property's
+ * local name at the end of the predicate IRI ({@code #local} or {@code /local}).
+ *
  * <p>The response's format is negotiated here, not by Spring (story 3, FR-3): a format suffix, then
  * the {@code _format} parameter, then the {@code Accept} header weighed against SPieGeL's
  * preference order. A response negotiated by {@code Accept} carries {@code Vary: Accept} and {@code
  * Content-Location} (AC-3.7); a format-specific URL carries neither (AC-3.8). Every {@code 200}
- * carries a {@code Link} header with an {@code alternate} for each of the five formats (AC-3.9).
- * Feature 003 also accepts {@code application/json} (FR-CN-11): the same framed JSON-LD document as
- * {@code application/ld+json}, with the tenant's context in a {@code Link} header of its own
- * ({@code rel="http://www.w3.org/ns/json-ld#context"}, ADR 0017 decision 6).
+ * carries a {@code Link} header with an {@code alternate} for each of the five formats (AC-3.9); on
+ * a list request the alternates keep the list parameters, e.g. {@code
+ * /doc/x.ttl?_property=co:element}. Feature 003 also accepts {@code application/json} (FR-CN-11):
+ * the same framed JSON-LD document as {@code application/ld+json}, with the context in a {@code
+ * Link} header of its own ({@code rel="http://www.w3.org/ns/json-ld#context"}, ADR 0017 decision
+ * 6).
  *
- * <p>The JSON-LD variants are framed (ADR 0017, amended 2026-12-17): one {@code @context} — the
- * tenant's context URI — and an array {@code @graph} with the described resource as its first
- * object, written by the {@link FramedJsonLdWriter}.
+ * <p>The JSON-LD variants are framed (ADR 0017, amended 2026-12-17): one {@code @context} and an
+ * array {@code @graph} with the described resource as its first object, written by the {@link
+ * FramedJsonLdWriter}. Feature 004 part 1 changes the context of a list (ADR 0015, decision 10):
+ * when the rendered graph holds a {@code hydra:Collection}, the {@code @context} is the fixed Hydra
+ * context SPieGeL publishes at the tenant's base plus {@code /context/hydra.jsonld}, not the
+ * tenant's description context.
  *
- * <p>Every {@code 200} description also carries a weak {@code ETag} and {@code Cache-Control:
- * public, max-age=0, must-revalidate} (ADR 0020, NFR-OPS-03): the tag covers the SPieGeL version,
- * the tenant's configuration version, the per-boot data version and the variant (media type and
- * profile), so a client that revalidates gets {@code 304 Not Modified} after a rollout. A matching
- * {@code If-None-Match} is answered with {@code 304} before anything is queried or serialised.
+ * <p>Every {@code 200} description or list also carries a weak {@code ETag} and {@code
+ * Cache-Control: public, max-age=0, must-revalidate} (ADR 0020, NFR-OPS-03): the tag covers the
+ * SPieGeL version, the tenant's configuration version, the per-boot data version and the variant
+ * (media type and profile), so a client that revalidates gets {@code 304 Not Modified} after a
+ * rollout. A matching {@code If-None-Match} is answered with {@code 304} before anything is queried
+ * or serialised. Lists take part unchanged: their cache key — and thereby their tag — includes the
+ * list parameters.
  *
- * <p>The description itself is served from the {@link DescriptionCache} (ADR 0020, decision 1): the
- * media type is not part of the cache key, so one cached graph serves every format of the profile.
- * The use case runs only on a cache miss.
+ * <p>The description or list itself is served from the {@link DescriptionCache} (ADR 0020, decision
+ * 1): the media type is not part of the cache key, so one cached graph serves every format of the
+ * profile. The use case runs only on a cache miss.
  */
 public class DocumentEndpointHandler {
 
   /** The profile every document endpoint serves in feature 001/002 (ADR 0032). */
   private static final Profile PROFILE = new Profile("default");
+
+  /**
+   * The profile of every list request (ADR 0015): the SPARQL side's query catalog answers it with
+   * the list queries built from the {@link SpResource#variables() variables} {@code property},
+   * {@code inverse}, {@code page} and {@code pageSize}.
+   */
+  private static final Profile LIST_PROFILE = new Profile("list");
+
+  /**
+   * The fixed JSON-LD context of lists, published by SPieGeL at the tenant's base plus this path
+   * (ADR 0015, decision 10).
+   */
+  private static final String HYDRA_CONTEXT_PATH = "/context/hydra.jsonld";
 
   /** The access level of the public, unauthenticated requests of feature 001/002. */
   private static final String ACCESS_LEVEL = AccessLevel.PUBLIC.name().toLowerCase(Locale.ROOT);
@@ -105,8 +154,8 @@ public class DocumentEndpointHandler {
    * @param pathVariables the variables of the endpoint's path template
    * @param request the incoming request, with the tenant's prefix and format suffix already
    *     stripped by the filter
-   * @return the resource description in the negotiated variant: a Jena {@link Model} for the plain
-   *     RDF formats, the framed JSON-LD document as bytes for the JSON-LD variants
+   * @return the resource description or list page in the negotiated variant: a Jena {@link Model}
+   *     for the plain RDF formats, the framed JSON-LD document as bytes for the JSON-LD variants
    */
   public ResponseEntity<?> describe(
       @PathVariable Map<String, String> pathVariables, HttpServletRequest request) {
@@ -118,8 +167,19 @@ public class DocumentEndpointHandler {
           true);
     }
     String resourceUri = fillTemplate(pathVariables);
-    SpResource spResource = toSpResource(resourceUri, pathVariables);
-    DescriptionCache.CacheKey cacheKey = cacheKey(spResource);
+    ListRequest list = ListRequest.of(request);
+    String documentUri = tenant.base() + request.getRequestURI();
+    if (list != null
+        && list.property() != null
+        && !tenant.largeProperties().contains(list.property())) {
+      // ADR 0015, decision 4: only properties the tenant declares large are a list; any other
+      // property is part of the description and gets the 404 problem, before any query.
+      throw new ResourceNotFoundException(
+          toSpResource(resourceUri, pathVariables, null, documentUri));
+    }
+    SpResource spResource = toSpResource(resourceUri, pathVariables, list, documentUri);
+    Profile profile = list != null ? LIST_PROFILE : PROFILE;
+    DescriptionCache.CacheKey cacheKey = cacheKey(spResource, profileKey(list));
 
     // ADR 0020: the tag of the negotiated variant is computed from the key, the versions and the
     // variant alone, so a matching If-None-Match is answered without a query and serialisation.
@@ -132,22 +192,34 @@ public class DocumentEndpointHandler {
           .build();
     }
 
-    Graph description = cachedDescription(cacheKey, spResource);
-    Model model = mapper.toJenaModel(description);
-    String documentUri = tenant.base() + request.getRequestURI();
-    model.add(
-        model.createResource(documentUri), FOAF.primaryTopic, model.createResource(resourceUri));
-    model.add(model.createResource(resourceUri), FOAF.page, model.createResource(documentUri));
+    Graph graph = cachedGraph(cacheKey, spResource, profile);
+    Model model = mapper.toJenaModel(graph);
+    String rootUri;
+    if (list != null) {
+      // ADR 0015: the list URI is the document URI plus the list parameters; the page is rendered
+      // as a hydra:Collection at that URI.
+      String collectionUri = list.uri(documentUri);
+      HydraListPage.render(model, collectionUri, list, documentUri);
+      rootUri = collectionUri;
+    } else {
+      model.add(
+          model.createResource(documentUri), FOAF.primaryTopic, model.createResource(resourceUri));
+      model.add(model.createResource(resourceUri), FOAF.page, model.createResource(documentUri));
+      addListViewLinks(model, documentUri);
+      rootUri = resourceUri;
+    }
 
     RdfFormat.Variant variant = chooseWritableFormat(negotiation, model);
-    String contextUri = contextUri();
+    String contextUri = HydraListPage.isListPage(model) ? hydraContextUri() : contextUri();
+    String listQuery = list != null ? list.query() : null;
     ResponseEntity.BodyBuilder response =
         ResponseEntity.ok()
             .contentType(variant.mediaType())
             .header(HttpHeaders.ETAG, entityTags.weakTag(cacheKey, variant.mediaType()))
             .header(HttpHeaders.CACHE_CONTROL, CACHE_CONTROL)
             .header(
-                HttpHeaders.LINK, linkHeaders(request, variant, contextUri).toArray(new String[0]))
+                HttpHeaders.LINK,
+                linkHeaders(request, variant, contextUri, listQuery).toArray(new String[0]))
             .header(HttpHeaders.ACCESS_CONTROL_ALLOW_ORIGIN, "*")
             .header(HttpHeaders.ACCESS_CONTROL_EXPOSE_HEADERS, "Link, Location, Content-Location");
     if (negotiation.byAccept()) {
@@ -155,16 +227,17 @@ public class DocumentEndpointHandler {
       // URL; a format-specific URL carries neither (AC-3.8).
       response
           .header(HttpHeaders.VARY, HttpHeaders.ACCEPT)
-          .header(HttpHeaders.CONTENT_LOCATION, suffixUrl(request, variant.format()));
+          .header(HttpHeaders.CONTENT_LOCATION, suffixUrl(request, variant.format(), listQuery));
     }
     // AC-3.10: HEAD answers with the same status and headers as GET, and an empty body.
     if (HttpMethod.HEAD.matches(request.getMethod())) {
       return response.body(null);
     }
     if (variant.format() == RdfFormat.JSON_LD) {
-      // ADR 0017, amended 2026-12-17: the JSON-LD variants are framed, with the tenant's context.
+      // ADR 0017, amended 2026-12-17: the JSON-LD variants are framed, with the tenant's context;
+      // ADR 0015, decision 10: a list uses the fixed Hydra context instead.
       return response.body(
-          framedJsonLd.write(model, resourceUri, contextUri).getBytes(StandardCharsets.UTF_8));
+          framedJsonLd.write(model, rootUri, contextUri).getBytes(StandardCharsets.UTF_8));
     }
     return response.body(model);
   }
@@ -182,47 +255,124 @@ public class DocumentEndpointHandler {
   }
 
   /**
-   * Returns the cached description, querying the use case only on a miss and storing its result in
-   * the cache (ADR 0020, decision 1). The media type is not part of the key, so the first format
-   * asked for fills the entry for every format of the profile.
+   * The fixed context URI of a list (ADR 0015, decision 10): the tenant's base plus {@code
+   * /context/hydra.jsonld}, published by SPieGeL itself.
    */
-  private Graph cachedDescription(DescriptionCache.CacheKey cacheKey, SpResource spResource) {
+  private String hydraContextUri() {
+    return tenant.base() + HYDRA_CONTEXT_PATH;
+  }
+
+  /**
+   * Adds the {@code hydra:view} links from the document to its lists (ADR 0015, decision 5): for
+   * every large property the tenant declares whose values the description holds, one triple {@code
+   * <doc> hydra:view <doc?_property=...>}.
+   */
+  private void addListViewLinks(Model model, String documentUri) {
+    Property view = model.createProperty(HydraListPage.NS, "view");
+    Resource document = model.createResource(documentUri);
+    for (String largeProperty : tenant.largeProperties()) {
+      String localName = localNameOf(largeProperty);
+      if (localName != null && hasPredicateWithLocalName(model, localName)) {
+        model.add(
+            document,
+            view,
+            model.createResource(new ListRequest(largeProperty, null, 1).uri(documentUri)));
+      }
+    }
+  }
+
+  /** The local part of a prefixed name, or {@code null} when it has no {@code :}. */
+  private static String localNameOf(String prefixedName) {
+    int colon = prefixedName.indexOf(':');
+    return colon >= 0 && colon < prefixedName.length() - 1
+        ? prefixedName.substring(colon + 1)
+        : null;
+  }
+
+  /**
+   * Whether the model has a predicate whose IRI ends at {@code #local} or {@code /local}. The web
+   * adapter cannot expand the tenant's prefixes, so it recognises a large property in a description
+   * by its local name at the end of the predicate IRI.
+   */
+  private static boolean hasPredicateWithLocalName(Model model, String localName) {
+    for (Statement statement : model.listStatements().toList()) {
+      String predicate = statement.getPredicate().getURI();
+      if (predicate != null
+          && (predicate.endsWith("#" + localName) || predicate.endsWith("/" + localName))) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /**
+   * Returns the cached graph, querying the use case only on a miss and storing its result in the
+   * cache (ADR 0020, decision 1). The media type is not part of the key, so the first format asked
+   * for fills the entry for every format of the profile.
+   */
+  private Graph cachedGraph(
+      DescriptionCache.CacheKey cacheKey, SpResource spResource, Profile profile) {
     return descriptionCache
         .get(cacheKey)
         .orElseGet(
             () -> {
-              Graph description =
+              Graph graph =
                   useCase.getResourceDescription(
-                      UserContext.of("anonymous", Set.of()), spResource, PROFILE);
-              descriptionCache.put(cacheKey, description);
-              return description;
+                      UserContext.of("anonymous", Set.of()), spResource, profile);
+              descriptionCache.put(cacheKey, graph);
+              return graph;
             });
   }
 
   /**
-   * The cache key of the description (ADR 0020, amended 2026-12-17): tenant, endpoint, the
+   * The cache key of the description or list (ADR 0020, amended 2026-12-17): tenant, endpoint, the
    * resource's namespace/pad/localid, profile and access level. The endpoint key is the resource's
    * {@code configid}, {@code tenantId:path}.
+   *
+   * <p>For a list the profile field carries the list parameters, e.g. {@code
+   * list:_property=co:element:_page=2}: the {@link DescriptionCache.CacheKey} has fixed fields, so
+   * the parameters go into the profile string, which keeps every page and every list in its own
+   * cache entry and its own entity tag.
    */
-  private DescriptionCache.CacheKey cacheKey(SpResource spResource) {
+  private DescriptionCache.CacheKey cacheKey(SpResource spResource, String profileKey) {
     return new DescriptionCache.CacheKey(
         tenant.id(),
         spResource.configid(),
         spResource.namespace(),
         spResource.pad(),
         spResource.localid(),
-        PROFILE.name(),
+        profileKey,
         ACCESS_LEVEL);
   }
 
   /**
-   * Picks the first candidate that the description can be written in. RDF/XML is checked before
-   * anything is sent, because Jena's RDF/XML writer fails on predicates that are not valid XML;
-   * when RDF/XML was only negotiated among other acceptable formats, the next acceptable format is
-   * chosen instead (AC-3.15).
+   * The profile string of the cache key: {@code default} for a description; for a list the profile
+   * name {@code list} followed by the list parameters, so that the key — and with it the entity tag
+   * — differs per property, inverse and page. The profile passed to the use case itself stays plain
+   * {@code list}.
+   */
+  private static String profileKey(ListRequest list) {
+    if (list == null) {
+      return PROFILE.name();
+    }
+    StringBuilder key = new StringBuilder(LIST_PROFILE.name());
+    if (list.property() != null) {
+      key.append(":_property=").append(list.property());
+    }
+    if (list.inverse() != null) {
+      key.append(list.inverse().isEmpty() ? ":_inverse" : ":_inverse=" + list.inverse());
+    }
+    return key.append(":_page=").append(list.page()).toString();
+  }
+
+  /**
+   * Picks the first candidate that the graph can be written in. RDF/XML is checked before anything
+   * is sent, because Jena's RDF/XML writer fails on predicates that are not valid XML; when RDF/XML
+   * was only negotiated among other acceptable formats, the next acceptable format is chosen
+   * instead (AC-3.15).
    *
-   * @throws NotAcceptableException when every candidate is an RDF/XML the description cannot be
-   *     expressed in (AC-3.14)
+   * @throws NotAcceptableException when every candidate is an RDF/XML the graph cannot be expressed
+   *     in (AC-3.14)
    */
   private RdfFormat.Variant chooseWritableFormat(
       ContentNegotiator.Negotiation negotiation, Model model) {
@@ -250,13 +400,14 @@ public class DocumentEndpointHandler {
 
   /**
    * The {@code Link} header values: an {@code alternate} for each of the five formats (AC-3.9), and
-   * for the plain JSON variant of JSON-LD also the tenant's context, as JSON-LD 1.1 allows for a
-   * document served as {@code application/json} (ADR 0017, decision 6). Plain JSON is not an
-   * alternate of its own: {@code .jsonld} stays the bookmarkable URL of the JSON-LD description.
+   * for the plain JSON variant of JSON-LD also the context, as JSON-LD 1.1 allows for a document
+   * served as {@code application/json} (ADR 0017, decision 6). Plain JSON is not an alternate of
+   * its own: {@code .jsonld} stays the bookmarkable URL of the JSON-LD document. On a list request
+   * the alternates keep the list parameters.
    */
   private List<String> linkHeaders(
-      HttpServletRequest request, RdfFormat.Variant variant, String contextUri) {
-    List<String> links = new ArrayList<>(alternateLinks(request));
+      HttpServletRequest request, RdfFormat.Variant variant, String contextUri, String listQuery) {
+    List<String> links = new ArrayList<>(alternateLinks(request, listQuery));
     if (variant.plainJson() && contextUri != null) {
       links.add("<" + contextUri + ">; rel=\"http://www.w3.org/ns/json-ld#context\"");
     }
@@ -264,12 +415,12 @@ public class DocumentEndpointHandler {
   }
 
   /** The {@code Link} header values with an {@code alternate} for each of the five formats. */
-  private List<String> alternateLinks(HttpServletRequest request) {
+  private List<String> alternateLinks(HttpServletRequest request, String listQuery) {
     return Arrays.stream(RdfFormat.values())
         .map(
             format ->
                 "<"
-                    + suffixUrl(request, format)
+                    + suffixUrl(request, format, listQuery)
                     + ">; rel=\"alternate\"; type=\""
                     + format.mediaType()
                     + "\"")
@@ -277,11 +428,15 @@ public class DocumentEndpointHandler {
   }
 
   /**
-   * The absolute format-specific URL of the requested document: the tenant's base, the request path
-   * (tenant prefix and suffix already stripped) and the format's suffix.
+   * The absolute format-specific URL of the requested document or list: the tenant's base, the
+   * request path (tenant prefix and suffix already stripped), the format's suffix and, on a list
+   * request, the list's query parameters, e.g. {@code /doc/x.ttl?_property=co:element}.
    */
-  private String suffixUrl(HttpServletRequest request, RdfFormat format) {
-    return tenant.base() + request.getRequestURI() + format.suffix();
+  private String suffixUrl(HttpServletRequest request, RdfFormat format, String listQuery) {
+    return tenant.base()
+        + request.getRequestURI()
+        + format.suffix()
+        + (listQuery == null || listQuery.isEmpty() ? "" : "?" + listQuery);
   }
 
   /** Fills the endpoint's resource URI template with the path variables and the tenant's base. */
@@ -296,15 +451,48 @@ public class DocumentEndpointHandler {
   /**
    * Splits the resource URI into a {@link SpResource} (ADR 0031, decision 11): the namespace is the
    * scheme and host, the local id is what follows the last {@code /} of the path, query and
-   * fragment included, and the pad is the path in between, without the last {@code /}.
+   * fragment included, and the pad is the path in between, without the last {@code /}. A list
+   * request adds the variables of the SPARQL-side contract (ADR 0015, decision 3): {@code property}
+   * and {@code inverse} carry the prefixed names expanded to full IRIs with the tenant's prefix map
+   * (FR-SPARQL-03), {@code collection} carries the list URI, and {@code page} and {@code pageSize}
+   * carry the paging window, next to the path variables.
    */
-  private SpResource toSpResource(String resourceUri, Map<String, String> pathVariables) {
+  private SpResource toSpResource(
+      String resourceUri, Map<String, String> pathVariables, ListRequest list, String documentUri) {
     URI uri = URI.create(resourceUri);
     String namespace = uri.getScheme() + "://" + uri.getHost();
     String path = uri.getRawPath();
     String pad = path.substring(0, path.lastIndexOf('/'));
     String localid = resourceUri.substring(resourceUri.lastIndexOf('/') + 1);
+    Map<String, String> variables = new LinkedHashMap<>(pathVariables);
+    if (list != null) {
+      if (list.property() != null) {
+        variables.put("property", expand(tenant, list.property()));
+      }
+      if (list.inverse() != null && !list.inverse().isEmpty()) {
+        variables.put("inverse", expand(tenant, list.inverse()));
+      }
+      variables.put("collection", list.uri(documentUri));
+      variables.put("page", String.valueOf(list.page()));
+      variables.put("pageSize", String.valueOf(tenant.pageSize()));
+    }
     return new SpResource(
-        namespace, pad, localid, "document", pathVariables, tenant.id() + ":" + endpoint.path());
+        namespace, pad, localid, "document", variables, tenant.id() + ":" + endpoint.path());
+  }
+
+  /**
+   * Expands a prefixed name ({@code co:element}) to a full IRI with the tenant's prefix map
+   * (FR-SPARQL-03).
+   *
+   * @throws InvalidRequestException when the prefix is not configured
+   */
+  private static String expand(TenantConfiguration tenant, String prefixedName) {
+    int colon = prefixedName.indexOf(':');
+    String prefix = colon > 0 ? prefixedName.substring(0, colon) : null;
+    String namespace = prefix != null ? tenant.prefixes().get(prefix) : null;
+    if (namespace == null) {
+      throw new InvalidRequestException("Unknown prefix in '" + prefixedName + "'");
+    }
+    return namespace + prefixedName.substring(colon + 1);
   }
 }

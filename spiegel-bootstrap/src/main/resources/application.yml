@@ -61,9 +61,25 @@ spiegel:
     omgeving:
       base: https://data.omgeving.vlaanderen.be
       default-data-source: store
+      prefixes:
+        rdf: http://www.w3.org/1999/02/22-rdf-syntax-ns#
+        rdfs: http://www.w3.org/2000/01/rdf-schema#
+        skos: http://www.w3.org/2004/02/skos/core#
+        dcat: http://www.w3.org/ns/dcat#
+        dct: http://purl.org/dc/terms/
+        foaf: http://xmlns.com/foaf/0.1/
+        co: https://data.omgeving.vlaanderen.be/ns/co#
+        imjv: https://data.omgeving.vlaanderen.be/ns/imjv#
       # The tenant's frozen JSON-LD context, served by SPieGeL itself under this path (ADR 0017,
       # decision 4); /context/v1.jsonld resolves to the context shipped in resources/context.
       json-ld-context: /context/v1.jsonld
+      # Properties whose values are served as a paged Hydra list instead of in the description
+      # (ADR 0015): prefixed names, listed under reserved query parameters and serialised with
+      # the terms of the shipped /context/hydra.jsonld.
+      large-properties: ["skos:narrower", "dcat:dataset"]
+      # Members per page of a large property's list (ADR 0015, decision 7): 100 by default,
+      # at most 1000.
+      page-size: 100
       endpoints:
         # The default redirect /id/{concept}/{id} -> /doc/{concept}/{id} (ADR 0031, decision 13),
         # spelled out so the static endpoint below can be added next to it.

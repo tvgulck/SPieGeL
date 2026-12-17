@@ -17,6 +17,11 @@ class ConfigDrivenQueryCatalogTest {
         "https://data.example.org", "/doc/organisatie", "42", "organisation", Map.of(), configid);
   }
 
+  private static SpResource listResource(Map<String, String> variables) {
+    return new SpResource(
+        "https://data.example.org", "/doc/stof", "benzeen", "stof", variables, ENDPOINT_KEY);
+  }
+
   @Test
   void configuredQueriesAreReturnedForEndpointKeyAndProfile() {
     List<String> fullQueries = List.of("CONSTRUCT { ?resource ?p ?o } WHERE { ?resource ?p ?o }");
@@ -56,5 +61,53 @@ class ConfigDrivenQueryCatalogTest {
 
     assertThat(catalog.lookupQueries(resource(ENDPOINT_KEY), new Profile("default")))
         .isEqualTo(DefaultQueries.DEFAULT_QUERIES);
+  }
+
+  @Test
+  void listProfileReturnsThePropertyListQueriesForAPropertyVariable() {
+    ConfigDrivenQueryCatalog catalog = new ConfigDrivenQueryCatalog(Map.of());
+    SpResource resource =
+        listResource(
+            Map.of(
+                "property", "https://data.example.org/ns#element",
+                "collection", "https://data.example.org/doc/stof/benzeen?_property=co:element",
+                "page", "1",
+                "pageSize", "100"));
+
+    assertThat(catalog.lookupQueries(resource, new Profile("list")))
+        .isEqualTo(ListQueries.propertyListQueries());
+  }
+
+  @Test
+  void listProfileReturnsTheInverseListQueriesForAnInverseVariable() {
+    ConfigDrivenQueryCatalog catalog = new ConfigDrivenQueryCatalog(Map.of());
+    SpResource resource =
+        listResource(
+            Map.of(
+                "inverse", "https://data.example.org/ns#stof",
+                "page", "2",
+                "pageSize", "50"));
+
+    assertThat(catalog.lookupQueries(resource, new Profile("list")))
+        .isEqualTo(ListQueries.inverseListQueries());
+  }
+
+  @Test
+  void listProfileReturnsTheOverviewForABareInverseVariable() {
+    ConfigDrivenQueryCatalog catalog = new ConfigDrivenQueryCatalog(Map.of());
+    SpResource resource = listResource(Map.of("inverse", "", "page", "1", "pageSize", "100"));
+
+    assertThat(catalog.lookupQueries(resource, new Profile("list")))
+        .isEqualTo(ListQueries.inverseOverviewQueries());
+  }
+
+  @Test
+  void configuredQueriesForTheListProfileTakePrecedenceOverTheShippedListQueries() {
+    List<String> configured = List.of("CONSTRUCT { ?resource ?p ?o } WHERE { ?resource ?p ?o }");
+    ConfigDrivenQueryCatalog catalog =
+        new ConfigDrivenQueryCatalog(Map.of(ENDPOINT_KEY, Map.of("list", configured)));
+    SpResource resource = listResource(Map.of("property", "https://data.example.org/ns#element"));
+
+    assertThat(catalog.lookupQueries(resource, new Profile("list"))).isEqualTo(configured);
   }
 }
