@@ -10,9 +10,9 @@ import org.apache.commons.rdf.simple.SimpleRDF;
 
 /**
  * In-memory implementation of the {@link DescriptionCache} port (ADR 0020, decisions 2 and 3): a
- * {@link ConcurrentHashMap} keyed by the {@link CacheKey}, bound to one deployment — the boot id
- * it is created with. Entries never outlive the JVM and never cross a restart, so a new boot
- * always starts with an empty cache and its own entity tags.
+ * {@link ConcurrentHashMap} keyed by the {@link CacheKey}, bound to one deployment — the boot id it
+ * is created with. Entries never outlive the JVM and never cross a restart, so a new boot always
+ * starts with an empty cache and its own entity tags.
  *
  * <p>The cache holds descriptions (RDF graphs), never their serialisation; the media type is not
  * part of the key and is applied after the cache, when the response is rendered (ADR 0020, decision

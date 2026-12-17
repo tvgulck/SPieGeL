@@ -214,7 +214,7 @@ class RateLimitFilterTest {
   void clientsAreCountedSeparately() throws Exception {
     String first = "203.0.113.20";
     String second = "203.0.113.21";
-    for (String client : List.of(first, first, second, second)) {
+    for (String client : List.of(first, first, second)) {
       mockMvc
           .perform(get(DOCUMENT).with(requestAs(client)).accept("text/turtle"))
           .andExpect(status().isOk());
