@@ -1,0 +1,11 @@
+# Development profile (spec 001 "Local development", ADR 0030 decision 6).
+# Does not change the production-looking default in application.yml; activate with:
+#
+#   mvn -pl spiegel-bootstrap spring-boot:run -Dspring-boot.run.profiles=dev
+#
+# Points the SPARQL data source at the Fuseki container started by
+# spring-boot-docker-compose from compose.yaml at the repository root.
+spiegel:
+  data-sources:
+    store:
+      url: http://localhost:3030/test/sparql

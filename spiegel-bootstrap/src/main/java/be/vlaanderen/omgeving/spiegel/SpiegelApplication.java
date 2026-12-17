@@ -1,5 +1,6 @@
 package be.vlaanderen.omgeving.spiegel;
 
+import be.vlaanderen.omgeving.spiegel.config.SpiegelProperties;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
@@ -9,7 +10,7 @@ import org.springframework.boot.context.properties.EnableConfigurationProperties
  * module.
  */
 @SpringBootApplication
-@EnableConfigurationProperties(ApplicationProperties.class)
+@EnableConfigurationProperties(SpiegelProperties.class)
 public class SpiegelApplication {
 
   public static void main(String[] args) {

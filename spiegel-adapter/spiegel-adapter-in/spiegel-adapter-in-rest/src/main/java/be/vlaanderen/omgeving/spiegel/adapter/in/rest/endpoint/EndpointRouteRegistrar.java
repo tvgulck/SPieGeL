@@ -1,0 +1,93 @@
+package be.vlaanderen.omgeving.spiegel.adapter.in.rest.endpoint;
+
+import be.vlaanderen.omgeving.spiegel.adapter.in.rest.configuration.EndpointConfiguration;
+import be.vlaanderen.omgeving.spiegel.adapter.in.rest.configuration.TenantConfiguration;
+import be.vlaanderen.omgeving.spiegel.adapter.in.rest.configuration.WebAdapterConfiguration;
+import be.vlaanderen.omgeving.spiegel.adapter.in.rest.tenant.TenantRequestCondition;
+import be.vlaanderen.omgeving.spiegel.application.port.in.GetResourceUseCase;
+import jakarta.servlet.http.HttpServletRequest;
+import java.lang.reflect.Method;
+import java.util.Map;
+import org.springframework.beans.factory.SmartInitializingSingleton;
+import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.stereotype.Component;
+import org.springframework.util.ReflectionUtils;
+import org.springframework.web.bind.annotation.RequestMethod;
+import org.springframework.web.servlet.mvc.method.RequestMappingInfo;
+import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandlerMapping;
+
+/**
+ * Registers every configured endpoint as a Spring MVC route at start-up (ADR 0031, decision 8), one
+ * handler instance per endpoint. Each kind has its own handler class; feature 001 registers the
+ * {@code redirect} and {@code document} kinds.
+ */
+@Component
+public class EndpointRouteRegistrar implements SmartInitializingSingleton {
+
+  private final RequestMappingHandlerMapping handlerMapping;
+  private final WebAdapterConfiguration configuration;
+  private final GetResourceUseCase useCase;
+
+  public EndpointRouteRegistrar(
+      @Qualifier("requestMappingHandlerMapping") RequestMappingHandlerMapping handlerMapping,
+      WebAdapterConfiguration configuration,
+      GetResourceUseCase useCase) {
+    this.handlerMapping = handlerMapping;
+    this.configuration = configuration;
+    this.useCase = useCase;
+  }
+
+  @Override
+  public void afterSingletonsInstantiated() {
+    for (TenantConfiguration tenant : configuration.tenants()) {
+      for (EndpointConfiguration endpoint : tenant.endpoints()) {
+        if (endpoint.kind() == EndpointConfiguration.Kind.REDIRECT) {
+          registerRedirect(tenant, endpoint);
+        } else if (endpoint.kind() == EndpointConfiguration.Kind.DOCUMENT) {
+          registerDocument(tenant, endpoint);
+        }
+      }
+    }
+    registerFallback();
+  }
+
+  private void registerFallback() {
+    NotFoundFallbackHandler handler = new NotFoundFallbackHandler();
+    Method method =
+        ReflectionUtils.findMethod(
+            NotFoundFallbackHandler.class, "handle", HttpServletRequest.class);
+    // No methods condition, so the fallback matches every method: GET and HEAD are answered with
+    // 404, every other method with 405 and Allow: GET, HEAD (AC-4.6).
+    RequestMappingInfo info = RequestMappingInfo.paths("/{*path}").build();
+    handlerMapping.registerMapping(info, handler, method);
+  }
+
+  private void registerRedirect(TenantConfiguration tenant, EndpointConfiguration endpoint) {
+    RedirectEndpointHandler handler = new RedirectEndpointHandler(tenant, endpoint);
+    Method method =
+        ReflectionUtils.findMethod(
+            RedirectEndpointHandler.class, "redirect", Map.class, HttpServletRequest.class);
+    RequestMappingInfo info =
+        RequestMappingInfo.paths(endpoint.path())
+            .methods(RequestMethod.GET, RequestMethod.HEAD)
+            .customCondition(new TenantRequestCondition(tenant))
+            .build();
+    handlerMapping.registerMapping(info, handler, method);
+  }
+
+  private void registerDocument(TenantConfiguration tenant, EndpointConfiguration endpoint) {
+    DocumentEndpointHandler handler = new DocumentEndpointHandler(tenant, endpoint, useCase);
+    Method method =
+        ReflectionUtils.findMethod(
+            DocumentEndpointHandler.class, "describe", Map.class, HttpServletRequest.class);
+    // No produces condition: the handler negotiates the format itself (story 3, FR-3), so a
+    // request with an Accept header that matches no offered format reaches the handler and is
+    // answered with 406, not with the 404 of the fallback.
+    RequestMappingInfo info =
+        RequestMappingInfo.paths(endpoint.path())
+            .methods(RequestMethod.GET, RequestMethod.HEAD)
+            .customCondition(new TenantRequestCondition(tenant))
+            .build();
+    handlerMapping.registerMapping(info, handler, method);
+  }
+}

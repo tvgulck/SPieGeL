@@ -1,0 +1,70 @@
+# SPieGeL - local development environment (spec 001 "Local development", ADR 0030 decision 6).
+#
+# Spring Boot's spring-boot-docker-compose support finds this file automatically
+# (spring.docker.compose.file defaults to compose.yaml in the working directory),
+# so running from the REPOSITORY ROOT is enough:
+#
+#   mvn -pl spiegel-bootstrap spring-boot:run
+#
+# Starting SPieGeL then starts Fuseki and loads the invented test dataset;
+# stopping SPieGeL stops the containers again. Automated tests do not need Docker
+# (spring.docker.compose.skip.in-tests=true).
+#
+# The local store is reached at http://localhost:3030/test/sparql (SPARQL endpoint)
+# and http://localhost:3030/test (Graph Store Protocol). Point the application at it
+# with the "dev" Spring profile, which overrides only the store URL:
+#
+#   mvn -pl spiegel-bootstrap spring-boot:run -Dspring-boot.run.profiles=dev
+#
+# Manual use, without Spring Boot:
+#
+#   docker compose up fuseki load-dataset
+#
+# The admin password is a local placeholder only. This file contains no real
+# credentials and no internal host names, because the repository is public.
+
+services:
+  fuseki:
+    # Public Jena Fuseki image (Apache Jena project).
+    image: stain/jena-fuseki:5.1.0
+    ports:
+      - "3030:3030"
+    environment:
+      # Local development placeholder - override with the FUSEKI_ADMIN_PASSWORD env var if desired.
+      ADMIN_PASSWORD: ${FUSEKI_ADMIN_PASSWORD:-local-dev-only}
+    volumes:
+      - fuseki-data:/fuseki
+      # Init directory with the invented test dataset.
+      - ./spiegel-bootstrap/src/main/resources/dataset:/init:ro
+
+  load-dataset:
+    # One-shot job: creates the dataset and loads the test data into the named graph
+    # <https://data.omgeving.vlaanderen.be/graph/test> via Fuseki's GSP endpoint.
+    image: curlimages/curl:latest
+    depends_on:
+      - fuseki
+    environment:
+      FUSEKI_ADMIN_PASSWORD: ${FUSEKI_ADMIN_PASSWORD:-local-dev-only}
+    volumes:
+      - ./spiegel-bootstrap/src/main/resources/dataset:/init:ro
+    command:
+      - sh
+      - -c
+      - |
+        set -e
+        FUSEKI=http://fuseki:3030
+        AUTH="admin:$${FUSEKI_ADMIN_PASSWORD}"
+        echo "Waiting for Fuseki..."
+        until curl -fsS "$$FUSEKI/$$/ping" >/dev/null 2>&1; do sleep 2; done
+        if ! curl -fsS -u "$$AUTH" "$$FUSEKI/$$/datasets" | grep -q '/test'; then
+          echo "Creating dataset 'test' (TDB2)..."
+          curl -fsS -u "$$AUTH" -X POST -d 'dbName=test&dbType=tdb2' "$$FUSEKI/$$/datasets" >/dev/null
+        fi
+        echo "Loading test dataset into <https://data.omgeving.vlaanderen.be/graph/test> ..."
+        curl -fsS -u "$$AUTH" -X PUT -H 'Content-Type: text/turtle' \
+          --data-binary @/init/test-data.ttl \
+          "$$FUSEKI/test?graph=https%3A%2F%2Fdata.omgeving.vlaanderen.be%2Fgraph%2Ftest"
+        echo "Done. SPARQL endpoint: $$FUSEKI/test/sparql"
+
+volumes:
+  fuseki-data:

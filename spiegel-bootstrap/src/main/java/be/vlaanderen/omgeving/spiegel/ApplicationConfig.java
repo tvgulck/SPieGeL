@@ -1,35 +1,87 @@
 package be.vlaanderen.omgeving.spiegel;
 
-import be.vlaanderen.omgeving.spiegel.adapter.in.rest.configuration.RestAdapterConfiguration;
+import be.vlaanderen.omgeving.spiegel.adapter.in.rest.configuration.EndpointConfiguration;
+import be.vlaanderen.omgeving.spiegel.adapter.in.rest.configuration.TenantConfiguration;
+import be.vlaanderen.omgeving.spiegel.adapter.in.rest.configuration.WebAdapterConfiguration;
 import be.vlaanderen.omgeving.spiegel.adapter.out.sparqlendpoint.repository.SparqlEndpointRepository;
+import be.vlaanderen.omgeving.spiegel.adapter.out.sparqlendpoint.service.ConfigDrivenQueryCatalog;
 import be.vlaanderen.omgeving.spiegel.adapter.out.sparqlendpoint.service.QueryCatalog;
 import be.vlaanderen.omgeving.spiegel.application.port.in.GetResourceUseCase;
 import be.vlaanderen.omgeving.spiegel.application.port.out.ResourceRepository;
 import be.vlaanderen.omgeving.spiegel.application.service.GetResourceService;
-import be.vlaanderen.omgeving.spiegel.model.Profile;
-import be.vlaanderen.omgeving.spiegel.model.SpResource;
+import be.vlaanderen.omgeving.spiegel.config.ConfigurationValidator;
+import be.vlaanderen.omgeving.spiegel.config.DataSourceProperties;
+import be.vlaanderen.omgeving.spiegel.config.EndpointProperties;
+import be.vlaanderen.omgeving.spiegel.config.SpiegelProperties;
+import be.vlaanderen.omgeving.spiegel.config.TenantProperties;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.ComponentScan;
 import org.springframework.context.annotation.Configuration;
 
 /**
  * Configures, instantiates, and wires the (framework-free) application services, in- and outbound
- * adapters into the Spring context.
+ * adapters into the Spring context. Maps the YAML properties to the adapters' own configuration
+ * types (ADR 0028, decision 4).
  */
 @Configuration
 @ComponentScan(basePackages = {"be.vlaanderen.omgeving.spiegel"})
 public class ApplicationConfig {
 
-  private final ApplicationProperties applicationProperties;
+  private final SpiegelProperties properties;
 
-  public ApplicationConfig(ApplicationProperties applicationProperties) {
-    this.applicationProperties = applicationProperties;
+  public ApplicationConfig(SpiegelProperties properties) {
+    this.properties = properties;
   }
 
+  private TenantProperties firstTenant() {
+    return properties.tenants().values().iterator().next();
+  }
+
+  private DataSourceProperties defaultDataSource() {
+    return properties.dataSources().get(firstTenant().defaultDataSource());
+  }
+
+  /** Maps the YAML tenant configuration to the web adapter's configuration type. */
   @Bean
-  RestAdapterConfiguration dummyRestConfiguration() {
-    return new RestAdapterConfiguration(applicationProperties.getBaseUrl());
+  WebAdapterConfiguration webAdapterConfiguration() {
+    List<TenantConfiguration> tenants =
+        properties.tenants().entrySet().stream().map(this::toTenantConfiguration).toList();
+    return new WebAdapterConfiguration(tenants, properties.trustedProxies());
+  }
+
+  private TenantConfiguration toTenantConfiguration(Map.Entry<String, TenantProperties> entry) {
+    TenantProperties tenant = entry.getValue();
+    TenantProperties.Match match = tenant.match();
+    List<EndpointConfiguration> endpointConfigurations =
+        endpointsOf(tenant).values().stream()
+            .map(ApplicationConfig::toEndpointConfiguration)
+            .toList();
+    return new TenantConfiguration(
+        entry.getKey(),
+        tenant.base(),
+        match != null ? match.host() : null,
+        match != null ? match.pathPrefix() : null,
+        endpointConfigurations);
+  }
+
+  private static Map<String, EndpointProperties> endpointsOf(TenantProperties tenant) {
+    return tenant.endpoints() == null || tenant.endpoints().isEmpty()
+        ? Map.of(
+            "id", ConfigurationValidator.DEFAULT_REDIRECT,
+            "doc", ConfigurationValidator.DEFAULT_DOCUMENT)
+        : tenant.endpoints();
+  }
+
+  private static EndpointConfiguration toEndpointConfiguration(EndpointProperties endpoint) {
+    return new EndpointConfiguration(
+        EndpointConfiguration.Kind.valueOf(endpoint.kind().name()),
+        endpoint.path(),
+        endpoint.location(),
+        endpoint.status() != null ? endpoint.status() : 303,
+        endpoint.resource());
   }
 
   @Bean
@@ -37,92 +89,38 @@ public class ApplicationConfig {
     return new GetResourceService(resourceRepository);
   }
 
+  /**
+   * Maps the profiles and queries of every configured endpoint to a {@link QueryCatalog} for the
+   * SPARQL endpoint adapter (ADR 0032). The key of an endpoint is {@code tenantName:endpointPath};
+   * an endpoint without profiles contributes nothing, so the catalog falls back to the shipped
+   * default queries for it.
+   */
   @Bean
-  ResourceRepository resourceRepository() {
-    return new SparqlEndpointRepository(
-        applicationProperties.getSparqlEndpointURI(), null, dummyQueryCatalog());
+  QueryCatalog queryCatalog() {
+    Map<String, Map<String, List<String>>> catalog = new HashMap<>();
+    properties
+        .tenants()
+        .forEach(
+            (tenantName, tenant) ->
+                endpointsOf(tenant)
+                    .forEach(
+                        (endpointName, endpoint) -> {
+                          if (endpoint.profiles() != null && !endpoint.profiles().isEmpty()) {
+                            Map<String, List<String>> profiles = new HashMap<>();
+                            endpoint
+                                .profiles()
+                                .forEach(
+                                    (profileName, profile) ->
+                                        profiles.put(profileName, profile.queries()));
+                            catalog.put(tenantName + ":" + endpoint.path(), profiles);
+                          }
+                        }));
+    return new ConfigDrivenQueryCatalog(catalog);
   }
 
-  private QueryCatalog dummyQueryCatalog() {
-    return new QueryCatalog() {
-      @Override
-      public List<String> lookupQueries(SpResource resource, Profile profile) {
-        return List.of(PROPEERTIES, OUTGOING_RELATIONS, INCOMING_RELATIONS);
-      }
-    };
+  @Bean
+  ResourceRepository resourceRepository(QueryCatalog queryCatalog) {
+    DataSourceProperties dataSource = defaultDataSource();
+    return new SparqlEndpointRepository(dataSource.url(), null, queryCatalog, dataSource.timeout());
   }
-
-  private static final String INCOMING_RELATIONS =
-      """
-           PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>
-           PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
-           PREFIX skos: <http://www.w3.org/2004/02/skos/core#>
-
-           CONSTRUCT {
-                 ?s ?p ?resource.
-                 ?s rdfs:label ?lbl.
-                 ?s skos:prefLabel ?slbl.
-                 ?p rdfs:label ?plbl.
-                 ?p skos:prefLabel ?pslbl.
-           }
-           WHERE {
-              ?s ?p ?resource.
-              OPTIONAL {?s rdfs:label ?lbl.}
-              OPTIONAL {?s skos:prefLabel ?slbl.}
-              OPTIONAL {?p rdfs:label ?plbl.}
-              OPTIONAL {?p skos:prefLabel ?pslbl.}
-           }
-           """;
-
-  private static final String OUTGOING_RELATIONS =
-      """
-            PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>
-            PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
-            PREFIX skos: <http://www.w3.org/2004/02/skos/core#>
-
-            CONSTRUCT {
-            	?resource ?p ?o.
-            	?p rdfs:label ?plbl.
-            	?p skos:prefLabel ?pslbl.
-            	?p rdf:type ?ptype.
-
-            	?o rdfs:label ?olbl.
-            	?o skos:prefLabel ?oslbl.
-
-            }
-            WHERE {
-            	  ?resource ?p ?o.
-            	  FILTER (isURI(?o))
-
-            	  OPTIONAL {?p rdfs:label ?plbl.}
-            	  OPTIONAL {?p skos:prefLabel ?pslbl.}
-            	  OPTIONAL {?p rdf:type ?ptype.}
-
-            	  OPTIONAL {?o rdfs:label ?olbl.}
-            	  OPTIONAL {?o skos:prefLabel ?oslbl.}
-            }
-            """;
-  private static final String PROPEERTIES =
-      """
-
-            PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>
-            PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
-            PREFIX skos: <http://www.w3.org/2004/02/skos/core#>
-
-            CONSTRUCT {
-                ?resource ?p ?v.
-
-                ?p rdfs:label ?plbl.
-                ?p skos:prefLabel ?pslbl.
-                ?p rdf:type ?ptype.
-            }
-            WHERE {
-                ?resource ?p ?v.
-                FILTER (isLiteral(?v))
-
-                OPTIONAL {?p rdfs:label ?plbl.}
-                OPTIONAL {?p skos:prefLabel ?pslbl.}
-                OPTIONAL {?p rdf:type ?ptype.}
-            }
-            """;
 }

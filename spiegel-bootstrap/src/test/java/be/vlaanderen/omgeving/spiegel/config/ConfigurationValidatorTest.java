@@ -1,0 +1,248 @@
+package be.vlaanderen.omgeving.spiegel.config;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import be.vlaanderen.omgeving.spiegel.config.EndpointProperties.Kind;
+import java.net.URI;
+import java.time.Duration;
+import java.util.List;
+import java.util.Map;
+import org.junit.jupiter.api.Test;
+
+class ConfigurationValidatorTest {
+
+  private static final DataSourceProperties SPARQL_STORE =
+      new DataSourceProperties("sparql", URI.create("https://example.org/sparql"), null, null);
+
+  private static EndpointProperties redirect(String path, String location) {
+    return new EndpointProperties(Kind.REDIRECT, path, location, 303, null, null, null, null, null);
+  }
+
+  private static EndpointProperties document(String path, String resource) {
+    return new EndpointProperties(
+        Kind.DOCUMENT, path, null, null, resource, null, null, null, null);
+  }
+
+  private static TenantProperties tenant(Map<String, EndpointProperties> endpoints) {
+    return new TenantProperties(URI.create("https://data.example.org"), null, "store", endpoints);
+  }
+
+  private static SpiegelProperties properties(TenantProperties tenant) {
+    return new SpiegelProperties(
+        Map.of("store", SPARQL_STORE), Map.of("example", tenant), List.of());
+  }
+
+  @Test
+  void validConfigurationPasses() {
+    SpiegelProperties props =
+        properties(
+            tenant(
+                Map.of(
+                    "id", redirect("/id/{concept}/{id}", "/doc/{concept}/{id}"),
+                    "doc", document("/doc/{concept}/{id}", "{base}/id/{concept}/{id}"))));
+    assertThat(ConfigurationValidator.validate(props)).isEmpty();
+  }
+
+  @Test
+  void tenantWithoutEndpointsGetsDefaultsThatPass() {
+    assertThat(ConfigurationValidator.validate(properties(tenant(Map.of())))).isEmpty();
+  }
+
+  @Test
+  void endpointWithoutPathIsRefused() {
+    SpiegelProperties props =
+        properties(tenant(Map.of("broken", redirect(null, "/doc/{concept}/{id}"))));
+    assertThat(ConfigurationValidator.validate(props))
+        .anyMatch(v -> v.contains("endpoint 'broken'") && v.contains("path is required"));
+  }
+
+  @Test
+  void patternThatDoesNotCompileIsRefused() {
+    SpiegelProperties props =
+        properties(tenant(Map.of("doc", document("/doc/{id:[}", "{base}/id/{id}"))));
+    assertThat(ConfigurationValidator.validate(props))
+        .anyMatch(v -> v.contains("does not compile"));
+  }
+
+  @Test
+  void unknownDataSourceIsRefused() {
+    TenantProperties tenant =
+        new TenantProperties(
+            URI.create("https://data.example.org"),
+            null,
+            "missing",
+            Map.of("doc", document("/doc/{id}", "{base}/id/{id}")));
+    assertThat(ConfigurationValidator.validate(properties(tenant)))
+        .anyMatch(v -> v.contains("default-data-source 'missing'") && v.contains("AC-5.7"));
+  }
+
+  @Test
+  void endpointNamingUnknownDataSourceIsRefused() {
+    EndpointProperties doc =
+        new EndpointProperties(
+            Kind.DOCUMENT, "/doc/{id}", null, null, "{base}/id/{id}", null, "missing", null, null);
+    assertThat(ConfigurationValidator.validate(properties(tenant(Map.of("doc", doc)))))
+        .anyMatch(v -> v.contains("data source 'missing'") && v.contains("AC-5.7"));
+  }
+
+  @Test
+  void severalTenantsRequireMatchOnEach() {
+    TenantProperties withMatch =
+        new TenantProperties(
+            URI.create("https://a.example.org"),
+            new TenantProperties.Match("a.example.org", null),
+            "store",
+            Map.of());
+    TenantProperties withoutMatch = tenant(Map.of());
+    SpiegelProperties props =
+        new SpiegelProperties(
+            Map.of("store", SPARQL_STORE), Map.of("a", withMatch, "b", withoutMatch), List.of());
+    assertThat(ConfigurationValidator.validate(props))
+        .anyMatch(v -> v.contains("tenant 'b' has no match") && v.contains("AC-5.9"));
+  }
+
+  @Test
+  void singleTenantNeedsNoMatch() {
+    assertThat(ConfigurationValidator.validate(properties(tenant(Map.of())))).isEmpty();
+  }
+
+  @Test
+  void kindNotBuiltByFeature001IsRefused() {
+    EndpointProperties sparql =
+        new EndpointProperties(Kind.SPARQL, "/sparql", null, null, null, null, null, null, null);
+    assertThat(ConfigurationValidator.validate(properties(tenant(Map.of("sparql", sparql)))))
+        .anyMatch(v -> v.contains("kind 'SPARQL'") && v.contains("AC-5.10"));
+  }
+
+  @Test
+  void severalProfilesRequireDefaultProfile() {
+    EndpointProperties doc =
+        new EndpointProperties(
+            Kind.DOCUMENT,
+            "/doc/{id}",
+            null,
+            null,
+            "{base}/id/{id}",
+            null,
+            null,
+            null,
+            Map.of(
+                "summary",
+                    new ProfileProperties(
+                        List.of("CONSTRUCT { ?resource ?p ?o } WHERE { ?resource ?p ?o }")),
+                "full",
+                    new ProfileProperties(
+                        List.of("CONSTRUCT { ?s ?p ?resource } WHERE { ?s ?p ?resource }"))));
+    assertThat(ConfigurationValidator.validate(properties(tenant(Map.of("doc", doc)))))
+        .anyMatch(v -> v.contains("default-profile") && v.contains("AC-5.11"));
+  }
+
+  @Test
+  void defaultProfileMustBeOneOfTheProfiles() {
+    EndpointProperties doc =
+        new EndpointProperties(
+            Kind.DOCUMENT,
+            "/doc/{id}",
+            null,
+            null,
+            "{base}/id/{id}",
+            null,
+            null,
+            "other",
+            Map.of(
+                "summary", new ProfileProperties(List.of()),
+                "full", new ProfileProperties(List.of())));
+    assertThat(ConfigurationValidator.validate(properties(tenant(Map.of("doc", doc)))))
+        .anyMatch(v -> v.contains("default-profile 'other'") && v.contains("AC-5.11"));
+  }
+
+  @Test
+  void oneProfileIsTheDefaultWithoutNamingIt() {
+    EndpointProperties doc =
+        new EndpointProperties(
+            Kind.DOCUMENT,
+            "/doc/{id}",
+            null,
+            null,
+            "{base}/id/{id}",
+            null,
+            null,
+            null,
+            Map.of("full", new ProfileProperties(List.of())));
+    assertThat(ConfigurationValidator.validate(properties(tenant(Map.of("doc", doc))))).isEmpty();
+  }
+
+  @Test
+  void overlappingEndpointsWithEqualPrecedenceAreRefused() {
+    SpiegelProperties props =
+        properties(
+            tenant(
+                Map.of(
+                    "a", document("/x/{a}/c", "{base}/x/{a}/c"),
+                    "b", document("/x/b/{z}", "{base}/x/b/{z}"))));
+    assertThat(ConfigurationValidator.validate(props))
+        .anyMatch(
+            v ->
+                (v.contains("'a'")
+                    && v.contains("'b'")
+                    && v.contains("equal precedence")
+                    && v.contains("AC-5.6")));
+  }
+
+  @Test
+  void moreSpecificTemplateThanAnotherIsAccepted() {
+    SpiegelProperties props =
+        properties(
+            tenant(
+                Map.of(
+                    "generic", document("/doc/{concept}/{id}", "{base}/id/{concept}/{id}"),
+                    "specific", document("/doc/emissie/{id}", "{base}/id/emissie/{id}"))));
+    assertThat(ConfigurationValidator.validate(props)).isEmpty();
+  }
+
+  @Test
+  void redirectRequiresLocation() {
+    EndpointProperties redirect =
+        new EndpointProperties(Kind.REDIRECT, "/id/{id}", null, 303, null, null, null, null, null);
+    assertThat(ConfigurationValidator.validate(properties(tenant(Map.of("id", redirect)))))
+        .anyMatch(v -> v.contains("requires a location template"));
+  }
+
+  @Test
+  void documentRequiresResourceTemplate() {
+    EndpointProperties doc =
+        new EndpointProperties(
+            Kind.DOCUMENT, "/doc/{id}", null, null, null, null, null, null, null);
+    assertThat(ConfigurationValidator.validate(properties(tenant(Map.of("doc", doc)))))
+        .anyMatch(v -> v.contains("requires a resource URI template"));
+  }
+
+  @Test
+  void templateVariableNotDeclaredInPathIsRefused() {
+    EndpointProperties doc = document("/doc/{id}", "{base}/id/{id}/{extra}");
+    assertThat(ConfigurationValidator.validate(properties(tenant(Map.of("doc", doc)))))
+        .anyMatch(v -> v.contains("{extra}") && v.contains("does not declare"));
+  }
+
+  @Test
+  void missingTenantIsRefused() {
+    SpiegelProperties props =
+        new SpiegelProperties(Map.of("store", SPARQL_STORE), Map.of(), List.of());
+    assertThat(ConfigurationValidator.validate(props))
+        .anyMatch(v -> v.contains("at least one tenant"));
+  }
+
+  @Test
+  void timeoutDefaultsToTenSeconds() {
+    assertThat(SPARQL_STORE.timeout()).isEqualTo(Duration.ofSeconds(10));
+  }
+
+  @Test
+  void constructorThrowsNamingAllViolations() {
+    SpiegelProperties props = new SpiegelProperties(null, Map.of(), List.of());
+    assertThatThrownBy(() -> new ConfigurationValidator(props))
+        .isInstanceOf(InvalidConfigurationException.class)
+        .hasMessageContaining("at least one tenant");
+  }
+}

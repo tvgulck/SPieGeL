@@ -1,0 +1,23 @@
+package be.vlaanderen.omgeving.spiegel.adapter.in.rest.configuration;
+
+/**
+ * One endpoint of a tenant, as the web adapter needs it (ADR 0031). The bootstrap maps the YAML
+ * properties to this type; the adapter does not depend on {@code spiegel-bootstrap}.
+ *
+ * @param kind the kind of endpoint; the web adapter registers a handler per kind
+ * @param path the URI template of the endpoint, with typed variables such as {@code
+ *     /doc/emissie/{id:[0-9]+}}
+ * @param location the location template of a {@code redirect} endpoint
+ * @param status the redirect status of a {@code redirect} endpoint; {@code 303} by default
+ * @param resource the resource URI template of a {@code document} endpoint, with variables such as
+ *     {@code {base}/id/{concept}/{id}}; the filled-in template is the URI of the described resource
+ */
+public record EndpointConfiguration(
+    Kind kind, String path, String location, int status, String resource) {
+
+  /** The endpoint kinds the web adapter can register (ADR 0031, decision 2). */
+  public enum Kind {
+    REDIRECT,
+    DOCUMENT
+  }
+}

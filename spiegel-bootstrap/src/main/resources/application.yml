@@ -4,6 +4,10 @@ spring:
   mvc:
     problemdetails:
       enabled: true
+    throw-exception-if-no-handler-found: true
+  web:
+    resources:
+      add-mappings: false
     contentnegotiation:
       favor-parameter: true
       parameter-name: _format
@@ -27,5 +31,12 @@ management:
         enabled: true
 
 spiegel:
-  baseUrl: https://data.omgeving.vlaanderen.be
-  sparqlEndpointUrl: https://data-ontwikkel.omgeving.vlaanderen.be/sparql
+  data-sources:
+    store:
+      kind: sparql
+      url: https://data-ontwikkel.omgeving.vlaanderen.be/sparql
+  tenants:
+    omgeving:
+      base: https://data.omgeving.vlaanderen.be
+      default-data-source: store
+      # no endpoints: the defaults /id/{concept}/{id} -> /doc/{concept}/{id} apply (ADR 0031)

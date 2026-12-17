@@ -1,0 +1,259 @@
+package be.vlaanderen.omgeving.spiegel.config;
+
+import be.vlaanderen.omgeving.spiegel.config.EndpointProperties.Kind;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import org.springframework.stereotype.Component;
+
+/**
+ * Validates the YAML configuration at start-up (ADR 0028, decision 3). One violation stops
+ * start-up; all violations are named (AC-5.4).
+ *
+ * <p>Checks what Bean Validation cannot: references between data sources, tenants and endpoints,
+ * templates whose variable patterns compile, overlapping endpoints with equal precedence (AC-5.6)
+ * and the rules on profiles (AC-5.11). Query templates are trusted configuration and are not
+ * checked (ADR 0011, amended 2026-12-17).
+ */
+@Component
+public class ConfigurationValidator {
+
+  /** The default endpoints of a tenant that configures none (ADR 0031, decision 13). */
+  public static final EndpointProperties DEFAULT_REDIRECT =
+      new EndpointProperties(
+          Kind.REDIRECT,
+          "/id/{concept}/{id}",
+          "/doc/{concept}/{id}",
+          303,
+          null,
+          null,
+          null,
+          null,
+          null);
+
+  public static final EndpointProperties DEFAULT_DOCUMENT =
+      new EndpointProperties(
+          Kind.DOCUMENT,
+          "/doc/{concept}/{id}",
+          null,
+          null,
+          "{base}/id/{concept}/{id}",
+          null,
+          null,
+          null,
+          null);
+
+  public ConfigurationValidator(SpiegelProperties properties) {
+    List<String> violations = validate(properties);
+    if (!violations.isEmpty()) {
+      throw new InvalidConfigurationException(violations);
+    }
+  }
+
+  /**
+   * Validates the configuration.
+   *
+   * @param properties the bound properties
+   * @return every violation found, empty when the configuration is valid
+   */
+  public static List<String> validate(SpiegelProperties properties) {
+    List<String> violations = new ArrayList<>();
+    Map<String, DataSourceProperties> dataSources =
+        properties.dataSources() == null ? Map.of() : properties.dataSources();
+    Map<String, TenantProperties> tenants =
+        properties.tenants() == null ? Map.of() : properties.tenants();
+
+    if (tenants.isEmpty()) {
+      violations.add("at least one tenant is required under spiegel.tenants");
+    }
+    if (tenants.size() > 1) {
+      tenants.forEach(
+          (name, tenant) -> {
+            if (tenant.match() == null) {
+              violations.add(
+                  "tenant '"
+                      + name
+                      + "' has no match: required when several tenants are configured (AC-5.9)");
+            }
+          });
+    }
+    dataSources.forEach(
+        (name, dataSource) -> {
+          if (!"sparql".equals(dataSource.kind())) {
+            violations.add(
+                "data source '"
+                    + name
+                    + "' has unsupported kind '"
+                    + dataSource.kind()
+                    + "': only 'sparql' is supported in feature 001");
+          }
+          if (dataSource.url() == null) {
+            violations.add("data source '" + name + "' has no url");
+          }
+        });
+    tenants.forEach(
+        (tenantName, tenant) -> validateTenant(tenantName, tenant, dataSources, violations));
+    return violations;
+  }
+
+  private static void validateTenant(
+      String tenantName,
+      TenantProperties tenant,
+      Map<String, DataSourceProperties> dataSources,
+      List<String> violations) {
+    String prefix = "tenant '" + tenantName + "': ";
+    if (tenant.base() == null) {
+      violations.add(prefix + "base is required");
+    }
+    if (tenant.defaultDataSource() != null
+        && !dataSources.containsKey(tenant.defaultDataSource())) {
+      violations.add(
+          prefix
+              + "default-data-source '"
+              + tenant.defaultDataSource()
+              + "' is not a configured data source (AC-5.7)");
+    }
+
+    Map<String, EndpointProperties> endpoints =
+        tenant.endpoints() == null || tenant.endpoints().isEmpty()
+            ? Map.of("id", DEFAULT_REDIRECT, "doc", DEFAULT_DOCUMENT)
+            : tenant.endpoints();
+
+    List<Map.Entry<String, EndpointProperties>> parsed = new ArrayList<>();
+    endpoints.forEach(
+        (endpointName, endpoint) -> {
+          String ep = prefix + "endpoint '" + endpointName + "': ";
+          if (endpoint.kind() == null) {
+            violations.add(ep + "kind is required");
+            return;
+          }
+          if (endpoint.kind() != Kind.REDIRECT && endpoint.kind() != Kind.DOCUMENT) {
+            violations.add(
+                ep + "kind '" + endpoint.kind() + "' is not built by feature 001 (AC-5.10)");
+            return;
+          }
+          if (endpoint.path() == null || endpoint.path().isBlank()) {
+            violations.add(ep + "path is required (AC-5.4)");
+            return;
+          }
+          PathTemplate template;
+          try {
+            template = PathTemplate.parse(endpoint.path());
+          } catch (IllegalArgumentException e) {
+            violations.add(ep + e.getMessage());
+            return;
+          }
+          parsed.add(Map.entry(endpointName, endpoint));
+          validateEndpoint(ep, endpoint, template, tenant, dataSources, violations);
+        });
+
+    // AC-5.6: no two endpoints of a tenant may match the same path with equal precedence.
+    for (int i = 0; i < parsed.size(); i++) {
+      for (int j = i + 1; j < parsed.size(); j++) {
+        PathTemplate a = safeParse(parsed.get(i).getValue().path());
+        PathTemplate b = safeParse(parsed.get(j).getValue().path());
+        if (a != null && b != null && PathTemplate.canMatchSamePathWithEqualPrecedence(a, b)) {
+          violations.add(
+              prefix
+                  + "endpoints '"
+                  + parsed.get(i).getKey()
+                  + "' and '"
+                  + parsed.get(j).getKey()
+                  + "' match the same path with equal precedence (AC-5.6)");
+        }
+      }
+    }
+  }
+
+  private static PathTemplate safeParse(String path) {
+    try {
+      return PathTemplate.parse(path);
+    } catch (IllegalArgumentException e) {
+      return null;
+    }
+  }
+
+  private static void validateEndpoint(
+      String ep,
+      EndpointProperties endpoint,
+      PathTemplate template,
+      TenantProperties tenant,
+      Map<String, DataSourceProperties> dataSources,
+      List<String> violations) {
+    Set<String> pathVariables = template.variableNames();
+    if (endpoint.kind() == Kind.REDIRECT) {
+      if (endpoint.location() == null || endpoint.location().isBlank()) {
+        violations.add(ep + "a redirect endpoint requires a location template");
+      } else {
+        checkTemplateVariables(ep + "location", endpoint.location(), pathVariables, violations);
+      }
+      if (endpoint.status() != null && (endpoint.status() < 300 || endpoint.status() >= 400)) {
+        violations.add(ep + "redirect status must be a 3xx status");
+      }
+    }
+    if (endpoint.kind() == Kind.DOCUMENT) {
+      if (endpoint.resource() == null || endpoint.resource().isBlank()) {
+        violations.add(ep + "a document endpoint requires a resource URI template");
+      } else {
+        checkTemplateVariables(ep + "resource", endpoint.resource(), pathVariables, violations);
+      }
+      if (endpoint.describes() != null
+          && !endpoint.describes().equals("resource")
+          && !endpoint.describes().equals("document-and-fragments")) {
+        violations.add(ep + "describes must be 'resource' or 'document-and-fragments'");
+      }
+      Map<String, ProfileProperties> profiles = endpoint.profiles();
+      if (profiles != null && profiles.size() > 1) {
+        if (endpoint.defaultProfile() == null) {
+          violations.add(ep + "several profiles require a default-profile (AC-5.11)");
+        } else if (!profiles.containsKey(endpoint.defaultProfile())) {
+          violations.add(
+              ep
+                  + "default-profile '"
+                  + endpoint.defaultProfile()
+                  + "' is not one of the endpoint's profiles (AC-5.11)");
+        }
+      }
+    }
+    String dataSource =
+        endpoint.dataSource() != null ? endpoint.dataSource() : tenant.defaultDataSource();
+    if (dataSource != null && !dataSources.containsKey(dataSource)) {
+      violations.add(
+          ep + "data source '" + dataSource + "' is not a configured data source (AC-5.7)");
+    }
+  }
+
+  private static void checkTemplateVariables(
+      String what, String template, Set<String> pathVariables, List<String> violations) {
+    for (String variable : templateVariablesOf(template)) {
+      if (!pathVariables.contains(variable) && !variable.equals("base")) {
+        violations.add(
+            what + " uses variable {" + variable + "} that the endpoint's path does not declare");
+      }
+    }
+  }
+
+  private static Set<String> templateVariablesOf(String template) {
+    Set<String> names = new java.util.TreeSet<>();
+    int from = 0;
+    while (true) {
+      int open = template.indexOf('{', from);
+      if (open < 0) {
+        break;
+      }
+      int close = template.indexOf('}', open);
+      if (close < 0) {
+        break;
+      }
+      String inner = template.substring(open + 1, close);
+      if (inner.startsWith("*")) {
+        inner = inner.substring(1);
+      }
+      int colon = inner.indexOf(':');
+      names.add(colon < 0 ? inner : inner.substring(0, colon));
+      from = close + 1;
+    }
+    return names;
+  }
+}

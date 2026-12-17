@@ -6,10 +6,16 @@ import be.vlaanderen.omgeving.spiegel.application.port.out.ResourceRepository;
 import be.vlaanderen.omgeving.spiegel.model.Profile;
 import be.vlaanderen.omgeving.spiegel.model.SpResource;
 import be.vlaanderen.omgeving.spiegel.model.UserContext;
+import be.vlaanderen.omgeving.spiegel.model.exception.SourceException;
+import be.vlaanderen.omgeving.spiegel.model.exception.SourceTimeoutException;
 import java.net.URI;
 import java.net.http.HttpClient;
+import java.net.http.HttpTimeoutException;
+import java.time.Duration;
 import java.util.List;
 import java.util.Optional;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import org.apache.commons.rdf.api.Graph;
 import org.apache.jena.query.ParameterizedSparqlString;
 import org.apache.jena.query.Query;
@@ -27,21 +33,43 @@ import org.apache.jena.sparql.exec.http.QueryExecutionHTTPBuilder;
  * ResourceRepository that reads resources from a generic SPARQL endpoint using the standard SPARQL
  * 1.1 Protocol
  *
+ * <p>Failures of the endpoint are reported as the typed exceptions of the shared contract: {@link
+ * SourceException} for HTTP errors, refused queries and unparseable results, {@link
+ * SourceTimeoutException} when the endpoint does not answer within the configured time-out.
+ *
  * <p>Todo: Configure this repository instance with the appropriate configuration class(es) during
  * bootstrap.
  */
 public class SparqlEndpointRepository implements ResourceRepository {
 
-  private URI sparqlQueryEndpoint;
-  private HttpClient httpClient;
-  private QueryCatalog sparqlQueryCatalog;
-  private JenaModelMapper mapper = new JenaModelMapper();
+  /** Time-out used by the compatibility constructor; matches the platform default (AC-5.5). */
+  private static final Duration DEFAULT_TIMEOUT = Duration.ofSeconds(10);
+
+  private final URI sparqlQueryEndpoint;
+  private final HttpClient httpClient;
+  private final QueryCatalog sparqlQueryCatalog;
+  private final Duration timeout;
+  private final JenaModelMapper mapper = new JenaModelMapper();
 
   public SparqlEndpointRepository(
       URI sparqlQueryEndpoint, HttpClient httpClient, QueryCatalog sparqlQueryCatalog) {
+    this(sparqlQueryEndpoint, httpClient, sparqlQueryCatalog, DEFAULT_TIMEOUT);
+  }
+
+  public SparqlEndpointRepository(
+      URI sparqlQueryEndpoint,
+      HttpClient httpClient,
+      QueryCatalog sparqlQueryCatalog,
+      Duration timeout) {
     this.sparqlQueryEndpoint = sparqlQueryEndpoint;
-    this.httpClient = httpClient;
+    this.httpClient = httpClient != null ? httpClient : defaultHttpClient(timeout);
     this.sparqlQueryCatalog = sparqlQueryCatalog;
+    this.timeout = timeout;
+  }
+
+  /** Builds the HTTP client used when none is supplied, with the configured connect time-out. */
+  private static HttpClient defaultHttpClient(Duration timeout) {
+    return HttpClient.newBuilder().connectTimeout(timeout).build();
   }
 
   @Override
@@ -75,17 +103,44 @@ public class SparqlEndpointRepository implements ResourceRepository {
     String sparqlEndpointUrl = sparqlQueryEndpoint.toString();
 
     QueryExecutionHTTPBuilder service = QueryExecutionHTTP.service(sparqlEndpointUrl);
-    if (httpClient != null) {
-      service.httpClient(httpClient);
-    }
+    service.httpClient(httpClient);
+    // Applies the configured time-out to every request sent to the endpoint.
+    service.timeout(timeout.toMillis(), TimeUnit.MILLISECONDS);
 
-    try (QueryExecution queryExecution = service.query(query).timeout(-1).build()) {
+    try (QueryExecution queryExecution = service.query(query).build()) {
       //   TODO   if (modelContentType != null)
       // queryExecution.setModelContentType(modelContentType);
       return queryExecution.execConstruct();
-    } catch (Exception e) {
+    } catch (SourceException | SourceTimeoutException e) {
       throw e;
+    } catch (Exception e) {
+      throw translate(e);
     }
+  }
+
+  /**
+   * Maps a failure of the SPARQL endpoint onto the typed exceptions of the shared contract. The
+   * data source's own message is kept only as the cause; the propagated message stays generic so
+   * the store's raw message never reaches the logs at the web layer (FR-4, AC-4.2).
+   */
+  private static RuntimeException translate(Exception e) {
+    if (hasTimeoutCause(e)) {
+      return new SourceTimeoutException(
+          "The SPARQL endpoint did not answer within the configured time-out.", e);
+    }
+    return new SourceException("The SPARQL endpoint could not be queried.", e);
+  }
+
+  private static boolean hasTimeoutCause(Throwable throwable) {
+    for (Throwable cause = throwable; cause != null; cause = cause.getCause()) {
+      if (cause instanceof TimeoutException || cause instanceof HttpTimeoutException) {
+        return true;
+      }
+      if (cause.getCause() == cause) {
+        break;
+      }
+    }
+    return false;
   }
 
   private Query buildQuery(Query query, QuerySolutionMap bindings) {

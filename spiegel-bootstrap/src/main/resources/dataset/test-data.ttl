@@ -1,0 +1,24 @@
+# Invented test dataset for local development (spec 001 "Local development",
+# ADR 0030 decision 6). Loaded by compose.yaml into the Fuseki named graph
+# <https://data.omgeving.vlaanderen.be/graph/test>.
+#
+# All data is invented: the organisations below do not exist and no personal data
+# is included. The subjects match the tenant base https://data.omgeving.vlaanderen.be,
+# so that GET /doc/organisatie/42 finds <https://data.omgeving.vlaanderen.be/id/organisatie/42>.
+
+@prefix rdf:  <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix dct:  <http://purl.org/dc/terms/> .
+@prefix org:  <http://www.w3.org/ns/org#> .
+@prefix org-id: <https://data.omgeving.vlaanderen.be/id/organisatie/> .
+
+org-id:42 a org:Organization ;
+    rdfs:label "Voorbeeldorganisatie De Test"@nl ;
+    rdfs:label "Example Organisation The Test"@en ;
+    dct:identifier "42" ;
+    org:linkedTo org-id:7 .
+
+org-id:7 a org:Organization ;
+    rdfs:label "Tweede voorbeeldorganisatie"@nl ;
+    rdfs:label "Second Example Organisation"@en ;
+    dct:identifier "7" .
