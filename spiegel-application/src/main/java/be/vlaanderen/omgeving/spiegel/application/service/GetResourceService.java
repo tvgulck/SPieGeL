@@ -8,6 +8,8 @@ import be.vlaanderen.omgeving.spiegel.model.UserContext;
 import be.vlaanderen.omgeving.spiegel.model.exception.ResourceNotFoundException;
 import java.util.Objects;
 import org.apache.commons.rdf.api.Graph;
+import org.apache.commons.rdf.api.Triple;
+import org.apache.commons.rdf.simple.SimpleRDF;
 
 /**
  * Application service that implements {@link GetResourceUseCase}.
@@ -16,23 +18,100 @@ import org.apache.commons.rdf.api.Graph;
  * and throws a {@link ResourceNotFoundException} when the repository does not have a description
  * for the requested resource.
  *
+ * <p>Caps every description at the ceiling of its tenant (NFR-OPS-09, ADR 0032 decision 2): a
+ * description larger than the ceiling is not a failure, it is cut off at the ceiling and marked as
+ * incomplete with one extra triple, {@code <resource> <https://w3id.org/spiegel/ns/incomplete>
+ * "true"}, so that it is never cut off silently. A description within the ceiling is returned
+ * untouched.
+ *
  * <p>Todo: Configure this service with the appropriate configuration class(es) during bootstrap.
  * Todo: For a given resource, determine the specific {@link ResourceRepository} adapter instance to
  * use based on that configuration.
  */
 public class GetResourceService implements GetResourceUseCase {
 
-  private final ResourceRepository resourceRepository;
+  /**
+   * The predicate of the triple that marks a description as incomplete when it reached the ceiling
+   * (NFR-OPS-09, ADR 0032 decision 2). The triple is {@code <resource IRI>
+   * <https://w3id.org/spiegel/ns/incomplete> "true"}: its subject is the described resource, its
+   * object the plain literal {@code "true"}.
+   */
+  public static final String INCOMPLETE_PREDICATE = "https://w3id.org/spiegel/ns/incomplete";
 
+  private final ResourceRepository resourceRepository;
+  private final DescriptionCeiling ceiling;
+
+  /**
+   * Creates the service with the shipped ceiling of {@link DescriptionCeiling#DEFAULT_MAX_TRIPLES}
+   * triples per description.
+   */
   public GetResourceService(ResourceRepository resourceRepository) {
+    this(resourceRepository, DescriptionCeiling.defaults());
+  }
+
+  /** Creates the service with one ceiling for every tenant. */
+  public GetResourceService(ResourceRepository resourceRepository, int maxDescriptionTriples) {
+    this(resourceRepository, DescriptionCeiling.of(maxDescriptionTriples));
+  }
+
+  /** Creates the service with the given ceiling per tenant. */
+  public GetResourceService(ResourceRepository resourceRepository, DescriptionCeiling ceiling) {
     this.resourceRepository = Objects.requireNonNull(resourceRepository, "resourceRepository");
+    this.ceiling = Objects.requireNonNull(ceiling, "ceiling");
   }
 
   @Override
   public Graph getResourceDescription(
       UserContext userContext, SpResource resource, Profile profile) {
-    return resourceRepository
-        .findByResource(userContext, resource, profile)
-        .orElseThrow(() -> new ResourceNotFoundException(resource));
+    Graph description =
+        resourceRepository
+            .findByResource(userContext, resource, profile)
+            .orElseThrow(() -> new ResourceNotFoundException(resource));
+    return capAtCeiling(description, resource);
+  }
+
+  /**
+   * Caps the description at the ceiling of the resource's tenant: keeps its first {@code max}
+   * triples in the graph's iteration order and adds the incomplete mark, or returns it untouched
+   * when it is within the ceiling. The description of the repository is never modified.
+   */
+  private Graph capAtCeiling(Graph description, SpResource resource) {
+    int max = ceiling.maxFor(tenantIdOf(resource));
+    if (description.size() <= max) {
+      return description;
+    }
+    SimpleRDF rdf = new SimpleRDF();
+    Graph capped = rdf.createGraph();
+    int kept = 0;
+    for (Triple triple : description.iterate()) {
+      if (kept >= max) {
+        break;
+      }
+      capped.add(triple);
+      kept++;
+    }
+    capped.add(
+        rdf.createIRI(resourceUriOf(resource)),
+        rdf.createIRI(INCOMPLETE_PREDICATE),
+        rdf.createLiteral("true"));
+    return capped;
+  }
+
+  /**
+   * The tenant of the resource: the part before the {@code :} of its config id, which the inbound
+   * adapter sets to {@code tenantId:endpointPath}.
+   */
+  private static String tenantIdOf(SpResource resource) {
+    String configId = resource.configid();
+    if (configId == null) {
+      return null;
+    }
+    int colon = configId.indexOf(':');
+    return colon > 0 ? configId.substring(0, colon) : null;
+  }
+
+  /** The resource's URI, rebuilt from its namespace, pad and local id. */
+  private static String resourceUriOf(SpResource resource) {
+    return resource.namespace() + resource.pad() + "/" + resource.localid();
   }
 }

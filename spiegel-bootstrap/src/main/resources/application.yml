@@ -31,6 +31,28 @@ management:
         enabled: true
 
 spiegel:
+  # Optional edge settings (feature 002, ADR 0022 and NFR-OPS-09); the values below are the
+  # defaults and may be omitted.
+  # Number of nodes SPieGeL runs on: every node counts up to a rate limit divided by this number
+  # (ADR 0022, decision 7).
+  nodes: 1
+  defaults:
+    # Ceiling on the number of triples of one description (NFR-OPS-09): a description that reaches
+    # it is served, marked as incomplete in the RDF.
+    max-description-triples: 10000
+    # Fixed window of the rate limiter in seconds; also the Retry-After of a 429.
+    limits-window-seconds: 60
+    # Requests per window per client, tenant and kind, divided by spiegel.nodes; the kind "default"
+    # applies to every kind without an entry of its own, and sparql is stricter (NFR-OPS-08).
+    limits:
+      default: 600
+      sparql: 60
+    # Optional overrides per tenant, e.g.:
+    # tenants:
+    #   omgeving:
+    #     max-description-triples: 20000
+    #     limits:
+    #       default: 1200
   data-sources:
     store:
       kind: sparql

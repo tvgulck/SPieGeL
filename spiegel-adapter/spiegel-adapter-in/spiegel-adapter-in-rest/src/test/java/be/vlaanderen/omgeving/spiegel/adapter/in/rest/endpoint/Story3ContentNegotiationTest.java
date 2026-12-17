@@ -8,6 +8,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import be.vlaanderen.omgeving.spiegel.adapter.in.rest.configuration.DeploymentInfo;
 import be.vlaanderen.omgeving.spiegel.adapter.in.rest.configuration.EndpointConfiguration;
 import be.vlaanderen.omgeving.spiegel.adapter.in.rest.configuration.TenantConfiguration;
 import be.vlaanderen.omgeving.spiegel.adapter.in.rest.configuration.WebAdapterConfiguration;
@@ -17,6 +18,7 @@ import be.vlaanderen.omgeving.spiegel.adapter.in.rest.model.exception.ResourceNo
 import be.vlaanderen.omgeving.spiegel.adapter.in.rest.tenant.TenantFilter;
 import be.vlaanderen.omgeving.spiegel.adapter.in.rest.tenant.TenantResolver;
 import be.vlaanderen.omgeving.spiegel.application.port.in.GetResourceUseCase;
+import be.vlaanderen.omgeving.spiegel.application.port.out.DescriptionCache;
 import be.vlaanderen.omgeving.spiegel.model.exception.ResourceNotFoundException;
 import java.io.ByteArrayInputStream;
 import java.net.URI;
@@ -97,6 +99,16 @@ class Story3ContentNegotiationTest {
                       0,
                       "{base}/id/{concept}/{id}")));
       return new WebAdapterConfiguration(List.of(example), List.of());
+    }
+
+    @Bean
+    DeploymentInfo deploymentInfo() {
+      return new DeploymentInfo("test-boot");
+    }
+
+    @Bean
+    DescriptionCache descriptionCache() {
+      return new StubDescriptionCache();
     }
 
     /**

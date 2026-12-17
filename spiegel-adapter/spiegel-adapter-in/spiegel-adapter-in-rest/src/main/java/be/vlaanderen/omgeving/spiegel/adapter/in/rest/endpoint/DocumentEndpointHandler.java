@@ -5,6 +5,8 @@ import be.vlaanderen.omgeving.spiegel.adapter.in.rest.configuration.TenantConfig
 import be.vlaanderen.omgeving.spiegel.adapter.in.rest.mapper.RdfGraphToJenaMapper;
 import be.vlaanderen.omgeving.spiegel.adapter.in.rest.model.exception.NotAcceptableException;
 import be.vlaanderen.omgeving.spiegel.application.port.in.GetResourceUseCase;
+import be.vlaanderen.omgeving.spiegel.application.port.out.DescriptionCache;
+import be.vlaanderen.omgeving.spiegel.model.AccessLevel;
 import be.vlaanderen.omgeving.spiegel.model.Profile;
 import be.vlaanderen.omgeving.spiegel.model.SpResource;
 import be.vlaanderen.omgeving.spiegel.model.UserContext;
@@ -13,6 +15,7 @@ import java.io.ByteArrayOutputStream;
 import java.net.URI;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import org.apache.commons.rdf.api.Graph;
@@ -22,6 +25,7 @@ import org.apache.jena.riot.RDFDataMgr;
 import org.apache.jena.sparql.vocabulary.FOAF;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.PathVariable;
 
@@ -38,20 +42,50 @@ import org.springframework.web.bind.annotation.PathVariable;
  * preference order. A response negotiated by {@code Accept} carries {@code Vary: Accept} and {@code
  * Content-Location} (AC-3.7); a format-specific URL carries neither (AC-3.8). Every {@code 200}
  * carries a {@code Link} header with an {@code alternate} for each of the five formats (AC-3.9).
+ *
+ * <p>Every {@code 200} description also carries a weak {@code ETag} and {@code Cache-Control:
+ * public, max-age=0, must-revalidate} (ADR 0020, NFR-OPS-03): the tag covers the SPieGeL version,
+ * the tenant's configuration version, the per-boot data version and the variant (media type and
+ * profile), so a client that revalidates gets {@code 304 Not Modified} after a rollout. A matching
+ * {@code If-None-Match} is answered with {@code 304} before anything is queried or serialised.
+ *
+ * <p>The description itself is served from the {@link DescriptionCache} (ADR 0020, decision 1): the
+ * media type is not part of the cache key, so one cached graph serves every format of the profile.
+ * The use case runs only on a cache miss.
  */
 public class DocumentEndpointHandler {
+
+  /** The profile every document endpoint serves in feature 001/002 (ADR 0032). */
+  private static final Profile PROFILE = new Profile("default");
+
+  /** The access level of the public, unauthenticated requests of feature 001/002. */
+  private static final String ACCESS_LEVEL = AccessLevel.PUBLIC.name().toLowerCase(Locale.ROOT);
+
+  /**
+   * Revalidation is always required: the tag decides whether the cached representation is still
+   * valid, so no fixed lifetime is promised (ADR 0020, NFR-OPS-03).
+   */
+  private static final String CACHE_CONTROL = "public, max-age=0, must-revalidate";
 
   private final TenantConfiguration tenant;
   private final EndpointConfiguration endpoint;
   private final GetResourceUseCase useCase;
+  private final DescriptionCache descriptionCache;
+  private final EntityTags entityTags;
   private final ContentNegotiator negotiator = new ContentNegotiator();
   private final RdfGraphToJenaMapper mapper = new RdfGraphToJenaMapper();
 
   public DocumentEndpointHandler(
-      TenantConfiguration tenant, EndpointConfiguration endpoint, GetResourceUseCase useCase) {
+      TenantConfiguration tenant,
+      EndpointConfiguration endpoint,
+      GetResourceUseCase useCase,
+      DescriptionCache descriptionCache,
+      EntityTags entityTags) {
     this.tenant = tenant;
     this.endpoint = endpoint;
     this.useCase = useCase;
+    this.descriptionCache = descriptionCache;
+    this.entityTags = entityTags;
   }
 
   /**
@@ -73,9 +107,20 @@ public class DocumentEndpointHandler {
     }
     String resourceUri = fillTemplate(pathVariables);
     SpResource spResource = toSpResource(resourceUri, pathVariables);
-    Graph description =
-        useCase.getResourceDescription(
-            UserContext.of("anonymous", Set.of()), spResource, new Profile("default"));
+    DescriptionCache.CacheKey cacheKey = cacheKey(spResource);
+
+    // ADR 0020: the tag of the negotiated variant is computed from the key, the versions and the
+    // variant alone, so a matching If-None-Match is answered without a query and serialisation.
+    String etag = entityTags.weakTag(cacheKey, negotiation.candidates().get(0));
+    String ifNoneMatch = request.getHeader(HttpHeaders.IF_NONE_MATCH);
+    if (ifNoneMatch != null && EntityTags.matches(ifNoneMatch, etag)) {
+      return ResponseEntity.status(HttpStatus.NOT_MODIFIED)
+          .header(HttpHeaders.ETAG, etag)
+          .header(HttpHeaders.CACHE_CONTROL, CACHE_CONTROL)
+          .build();
+    }
+
+    Graph description = cachedDescription(cacheKey, spResource);
     Model model = mapper.toJenaModel(description);
     String documentUri = tenant.base() + request.getRequestURI();
     model.add(
@@ -86,6 +131,8 @@ public class DocumentEndpointHandler {
     ResponseEntity.BodyBuilder response =
         ResponseEntity.ok()
             .contentType(format.mediaType())
+            .header(HttpHeaders.ETAG, entityTags.weakTag(cacheKey, format))
+            .header(HttpHeaders.CACHE_CONTROL, CACHE_CONTROL)
             .header(HttpHeaders.LINK, alternateLinks(request).toArray(new String[0]))
             .header(HttpHeaders.ACCESS_CONTROL_ALLOW_ORIGIN, "*")
             .header(HttpHeaders.ACCESS_CONTROL_EXPOSE_HEADERS, "Link, Location, Content-Location");
@@ -98,6 +145,40 @@ public class DocumentEndpointHandler {
     }
     // AC-3.10: HEAD answers with the same status and headers as GET, and an empty body.
     return response.body(HttpMethod.HEAD.matches(request.getMethod()) ? null : model);
+  }
+
+  /**
+   * Returns the cached description, querying the use case only on a miss and storing its result in
+   * the cache (ADR 0020, decision 1). The media type is not part of the key, so the first format
+   * asked for fills the entry for every format of the profile.
+   */
+  private Graph cachedDescription(DescriptionCache.CacheKey cacheKey, SpResource spResource) {
+    return descriptionCache
+        .get(cacheKey)
+        .orElseGet(
+            () -> {
+              Graph description =
+                  useCase.getResourceDescription(
+                      UserContext.of("anonymous", Set.of()), spResource, PROFILE);
+              descriptionCache.put(cacheKey, description);
+              return description;
+            });
+  }
+
+  /**
+   * The cache key of the description (ADR 0020, amended 2026-12-17): tenant, endpoint, the
+   * resource's namespace/pad/localid, profile and access level. The endpoint key is the resource's
+   * {@code configid}, {@code tenantId:path}.
+   */
+  private DescriptionCache.CacheKey cacheKey(SpResource spResource) {
+    return new DescriptionCache.CacheKey(
+        tenant.id(),
+        spResource.configid(),
+        spResource.namespace(),
+        spResource.pad(),
+        spResource.localid(),
+        PROFILE.name(),
+        ACCESS_LEVEL);
   }
 
   /**

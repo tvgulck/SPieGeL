@@ -1,5 +1,6 @@
 package be.vlaanderen.omgeving.spiegel;
 
+import be.vlaanderen.omgeving.spiegel.adapter.in.rest.configuration.DeploymentInfo;
 import be.vlaanderen.omgeving.spiegel.adapter.in.rest.configuration.EndpointConfiguration;
 import be.vlaanderen.omgeving.spiegel.adapter.in.rest.configuration.TenantConfiguration;
 import be.vlaanderen.omgeving.spiegel.adapter.in.rest.configuration.WebAdapterConfiguration;
@@ -7,8 +8,11 @@ import be.vlaanderen.omgeving.spiegel.adapter.out.sparqlendpoint.repository.Spar
 import be.vlaanderen.omgeving.spiegel.adapter.out.sparqlendpoint.service.ConfigDrivenQueryCatalog;
 import be.vlaanderen.omgeving.spiegel.adapter.out.sparqlendpoint.service.QueryCatalog;
 import be.vlaanderen.omgeving.spiegel.application.port.in.GetResourceUseCase;
+import be.vlaanderen.omgeving.spiegel.application.port.out.DescriptionCache;
 import be.vlaanderen.omgeving.spiegel.application.port.out.ResourceRepository;
+import be.vlaanderen.omgeving.spiegel.application.service.DescriptionCeiling;
 import be.vlaanderen.omgeving.spiegel.application.service.GetResourceService;
+import be.vlaanderen.omgeving.spiegel.cache.InMemoryDescriptionCache;
 import be.vlaanderen.omgeving.spiegel.config.ConfigurationValidator;
 import be.vlaanderen.omgeving.spiegel.config.DataSourceProperties;
 import be.vlaanderen.omgeving.spiegel.config.EndpointProperties;
@@ -17,6 +21,7 @@ import be.vlaanderen.omgeving.spiegel.config.TenantProperties;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.ComponentScan;
 import org.springframework.context.annotation.Configuration;
@@ -85,8 +90,28 @@ public class ApplicationConfig {
   }
 
   @Bean
-  GetResourceUseCase getResourceUseCase(ResourceRepository resourceRepository) {
-    return new GetResourceService(resourceRepository);
+  GetResourceUseCase getResourceUseCase(
+      ResourceRepository resourceRepository, DescriptionCeiling descriptionCeiling) {
+    return new GetResourceService(resourceRepository, descriptionCeiling);
+  }
+
+  /**
+   * The identity of this deployment: a random id per boot (ADR 0020, decision 3). It bounds the
+   * in-memory description cache to this boot and is the per-boot data version of every entity tag,
+   * so a restart never serves another version's descriptions or tags.
+   */
+  @Bean
+  DeploymentInfo deploymentInfo() {
+    return new DeploymentInfo(UUID.randomUUID().toString());
+  }
+
+  /**
+   * The description cache of this deployment (ADR 0020): in memory, keyed by tenant, endpoint,
+   * resource, profile and access level, holding descriptions (graphs), never their serialisation.
+   */
+  @Bean
+  DescriptionCache descriptionCache(DeploymentInfo deploymentInfo) {
+    return new InMemoryDescriptionCache(deploymentInfo.bootId());
   }
 
   /**

@@ -1,10 +1,12 @@
 package be.vlaanderen.omgeving.spiegel.adapter.in.rest.endpoint;
 
+import be.vlaanderen.omgeving.spiegel.adapter.in.rest.configuration.DeploymentInfo;
 import be.vlaanderen.omgeving.spiegel.adapter.in.rest.configuration.EndpointConfiguration;
 import be.vlaanderen.omgeving.spiegel.adapter.in.rest.configuration.TenantConfiguration;
 import be.vlaanderen.omgeving.spiegel.adapter.in.rest.configuration.WebAdapterConfiguration;
 import be.vlaanderen.omgeving.spiegel.adapter.in.rest.tenant.TenantRequestCondition;
 import be.vlaanderen.omgeving.spiegel.application.port.in.GetResourceUseCase;
+import be.vlaanderen.omgeving.spiegel.application.port.out.DescriptionCache;
 import jakarta.servlet.http.HttpServletRequest;
 import java.lang.reflect.Method;
 import java.util.Map;
@@ -19,7 +21,9 @@ import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandl
 /**
  * Registers every configured endpoint as a Spring MVC route at start-up (ADR 0031, decision 8), one
  * handler instance per endpoint. Each kind has its own handler class; feature 001 registers the
- * {@code redirect} and {@code document} kinds.
+ * {@code redirect} and {@code document} kinds. A {@code document} handler gets the {@link
+ * DescriptionCache} (feature 002) and an {@link EntityTags} for its tenant, which computes the
+ * entity tags of its responses (ADR 0020).
  */
 @Component
 public class EndpointRouteRegistrar implements SmartInitializingSingleton {
@@ -27,14 +31,20 @@ public class EndpointRouteRegistrar implements SmartInitializingSingleton {
   private final RequestMappingHandlerMapping handlerMapping;
   private final WebAdapterConfiguration configuration;
   private final GetResourceUseCase useCase;
+  private final DescriptionCache descriptionCache;
+  private final DeploymentInfo deploymentInfo;
 
   public EndpointRouteRegistrar(
       @Qualifier("requestMappingHandlerMapping") RequestMappingHandlerMapping handlerMapping,
       WebAdapterConfiguration configuration,
-      GetResourceUseCase useCase) {
+      GetResourceUseCase useCase,
+      DescriptionCache descriptionCache,
+      DeploymentInfo deploymentInfo) {
     this.handlerMapping = handlerMapping;
     this.configuration = configuration;
     this.useCase = useCase;
+    this.descriptionCache = descriptionCache;
+    this.deploymentInfo = deploymentInfo;
   }
 
   @Override
@@ -76,7 +86,9 @@ public class EndpointRouteRegistrar implements SmartInitializingSingleton {
   }
 
   private void registerDocument(TenantConfiguration tenant, EndpointConfiguration endpoint) {
-    DocumentEndpointHandler handler = new DocumentEndpointHandler(tenant, endpoint, useCase);
+    DocumentEndpointHandler handler =
+        new DocumentEndpointHandler(
+            tenant, endpoint, useCase, descriptionCache, new EntityTags(deploymentInfo, tenant));
     Method method =
         ReflectionUtils.findMethod(
             DocumentEndpointHandler.class, "describe", Map.class, HttpServletRequest.class);
