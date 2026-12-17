@@ -48,8 +48,10 @@ import org.springframework.test.web.servlet.request.RequestPostProcessor;
  * Integration tests for content negotiation over RDF formats (feature 001, story 3, FR-3): every
  * description is offered in Turtle, N-Triples, RDF/XML, JSON-LD and RDF/JSON, chosen by format
  * suffix, then {@code _format}, then a manually parsed {@code Accept} header weighed against
- * SPieGeL's preference order. The stub use case describes local id {@code 42} with a small graph
- * and local id {@code 43} with a predicate that cannot be written as RDF/XML.
+ * SPieGeL's preference order. Feature 003 (FR-CN-11) adds plain {@code application/json} as a
+ * variant of the JSON-LD format, so it is accepted where feature 001 answered {@code 406}. The stub
+ * use case describes local id {@code 42} with a small graph and local id {@code 43} with a
+ * predicate that cannot be written as RDF/XML.
  */
 @SpringBootTest(
     classes = Story3ContentNegotiationTest.TestApp.class,
@@ -343,16 +345,40 @@ class Story3ContentNegotiationTest {
   }
 
   @Test
-  void rejectsHtmlOnlyOrJsonOnlyAcceptWithNotAcceptable() throws Exception {
-    // AC-3.11: Accept: text/html only, or application/json only, gives 406 not-acceptable; RDF/JSON
-    // is never offered as application/json.
-    for (String accept : new String[] {"text/html", "application/json"}) {
-      mockMvc
-          .perform(get(DOCUMENT).with(serverName("data.example.org")).header("Accept", accept))
-          .andExpect(status().isNotAcceptable())
-          .andExpect(content().contentTypeCompatibleWith("application/problem+json"))
-          .andExpect(jsonPath("$.type").value(NOT_ACCEPTABLE_TYPE));
-    }
+  void rejectsHtmlOnlyAcceptWithNotAcceptableButAcceptsPlainJson() throws Exception {
+    // AC-3.11, amended by feature 003: Accept: text/html only gives 406 not-acceptable; plain
+    // application/json is now accepted (FR-CN-11, ADR 0017 decision 6) and is served the same
+    // framed
+    // JSON-LD document as application/ld+json — this tenant configures no context, so the two
+    // bodies
+    // are identical and neither carries a context Link header.
+    mockMvc
+        .perform(get(DOCUMENT).with(serverName("data.example.org")).header("Accept", "text/html"))
+        .andExpect(status().isNotAcceptable())
+        .andExpect(content().contentTypeCompatibleWith("application/problem+json"))
+        .andExpect(jsonPath("$.type").value(NOT_ACCEPTABLE_TYPE));
+    MvcResult json =
+        mockMvc
+            .perform(
+                get(DOCUMENT)
+                    .with(serverName("data.example.org"))
+                    .header("Accept", "application/json"))
+            .andExpect(status().isOk())
+            .andExpect(content().contentTypeCompatibleWith("application/json"))
+            .andReturn();
+    MvcResult jsonLd =
+        mockMvc
+            .perform(
+                get(DOCUMENT)
+                    .with(serverName("data.example.org"))
+                    .header("Accept", "application/ld+json"))
+            .andExpect(status().isOk())
+            .andExpect(content().contentTypeCompatibleWith("application/ld+json"))
+            .andReturn();
+    assertThat(json.getResponse().getContentAsString())
+        .isEqualTo(jsonLd.getResponse().getContentAsString());
+    // Plain JSON is not an alternate suffix format: still exactly five alternates.
+    assertThat(json.getResponse().getHeaders("Link")).hasSize(5);
   }
 
   @Test

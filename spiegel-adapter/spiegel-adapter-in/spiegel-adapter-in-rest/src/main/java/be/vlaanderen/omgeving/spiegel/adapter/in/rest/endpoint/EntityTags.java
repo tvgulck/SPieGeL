@@ -7,6 +7,7 @@ import be.vlaanderen.omgeving.spiegel.application.port.out.DescriptionCache;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import org.springframework.http.MediaType;
 
 /**
  * Computes the weak entity tags of document responses (ADR 0020, decisions 4 and 5). A tag covers
@@ -51,10 +52,11 @@ public final class EntityTags {
    *
    * @param key the cache key of the described resource: tenant, endpoint, resource, profile and
    *     access level
-   * @param format the negotiated media type of the response
+   * @param mediaType the media type of the response variant, e.g. {@code text/turtle}, {@code
+   *     application/ld+json} or plain {@code application/json}
    * @return the weak tag, e.g. {@code W/"0123456789abcdef"}
    */
-  public String weakTag(DescriptionCache.CacheKey key, RdfFormat format) {
+  public String weakTag(DescriptionCache.CacheKey key, MediaType mediaType) {
     return "W/\""
         + shortHash(
             spiegelVersion,
@@ -67,7 +69,7 @@ public final class EntityTags {
             key.localid(),
             key.profile(),
             key.accessLevel(),
-            format.mediaType().toString())
+            mediaType.toString())
         + "\"";
   }
 

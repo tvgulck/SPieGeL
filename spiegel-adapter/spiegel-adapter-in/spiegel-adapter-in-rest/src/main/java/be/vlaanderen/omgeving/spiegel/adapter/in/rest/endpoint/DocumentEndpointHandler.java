@@ -2,6 +2,7 @@ package be.vlaanderen.omgeving.spiegel.adapter.in.rest.endpoint;
 
 import be.vlaanderen.omgeving.spiegel.adapter.in.rest.configuration.EndpointConfiguration;
 import be.vlaanderen.omgeving.spiegel.adapter.in.rest.configuration.TenantConfiguration;
+import be.vlaanderen.omgeving.spiegel.adapter.in.rest.mapper.FramedJsonLdWriter;
 import be.vlaanderen.omgeving.spiegel.adapter.in.rest.mapper.RdfGraphToJenaMapper;
 import be.vlaanderen.omgeving.spiegel.adapter.in.rest.model.exception.NotAcceptableException;
 import be.vlaanderen.omgeving.spiegel.application.port.in.GetResourceUseCase;
@@ -13,6 +14,8 @@ import be.vlaanderen.omgeving.spiegel.model.UserContext;
 import jakarta.servlet.http.HttpServletRequest;
 import java.io.ByteArrayOutputStream;
 import java.net.URI;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
@@ -42,6 +45,13 @@ import org.springframework.web.bind.annotation.PathVariable;
  * preference order. A response negotiated by {@code Accept} carries {@code Vary: Accept} and {@code
  * Content-Location} (AC-3.7); a format-specific URL carries neither (AC-3.8). Every {@code 200}
  * carries a {@code Link} header with an {@code alternate} for each of the five formats (AC-3.9).
+ * Feature 003 also accepts {@code application/json} (FR-CN-11): the same framed JSON-LD document as
+ * {@code application/ld+json}, with the tenant's context in a {@code Link} header of its own
+ * ({@code rel="http://www.w3.org/ns/json-ld#context"}, ADR 0017 decision 6).
+ *
+ * <p>The JSON-LD variants are framed (ADR 0017, amended 2026-12-17): one {@code @context} — the
+ * tenant's context URI — and an array {@code @graph} with the described resource as its first
+ * object, written by the {@link FramedJsonLdWriter}.
  *
  * <p>Every {@code 200} description also carries a weak {@code ETag} and {@code Cache-Control:
  * public, max-age=0, must-revalidate} (ADR 0020, NFR-OPS-03): the tag covers the SPieGeL version,
@@ -74,6 +84,7 @@ public class DocumentEndpointHandler {
   private final EntityTags entityTags;
   private final ContentNegotiator negotiator = new ContentNegotiator();
   private final RdfGraphToJenaMapper mapper = new RdfGraphToJenaMapper();
+  private final FramedJsonLdWriter framedJsonLd = new FramedJsonLdWriter();
 
   public DocumentEndpointHandler(
       TenantConfiguration tenant,
@@ -94,15 +105,16 @@ public class DocumentEndpointHandler {
    * @param pathVariables the variables of the endpoint's path template
    * @param request the incoming request, with the tenant's prefix and format suffix already
    *     stripped by the filter
-   * @return the resource description in the negotiated format
+   * @return the resource description in the negotiated variant: a Jena {@link Model} for the plain
+   *     RDF formats, the framed JSON-LD document as bytes for the JSON-LD variants
    */
-  public ResponseEntity<Model> describe(
+  public ResponseEntity<?> describe(
       @PathVariable Map<String, String> pathVariables, HttpServletRequest request) {
     ContentNegotiator.Negotiation negotiation = negotiator.negotiate(request);
     if (negotiation.candidates().isEmpty()) {
       throw new NotAcceptableException(
-          "None of the offered RDF formats (Turtle, JSON-LD, N-Triples, RDF/XML, RDF/JSON) is"
-              + " acceptable to the client",
+          "None of the offered formats (Turtle, JSON-LD also as plain application/json, N-Triples,"
+              + " RDF/XML, RDF/JSON) is acceptable to the client",
           true);
     }
     String resourceUri = fillTemplate(pathVariables);
@@ -111,7 +123,7 @@ public class DocumentEndpointHandler {
 
     // ADR 0020: the tag of the negotiated variant is computed from the key, the versions and the
     // variant alone, so a matching If-None-Match is answered without a query and serialisation.
-    String etag = entityTags.weakTag(cacheKey, negotiation.candidates().get(0));
+    String etag = entityTags.weakTag(cacheKey, negotiation.candidates().get(0).mediaType());
     String ifNoneMatch = request.getHeader(HttpHeaders.IF_NONE_MATCH);
     if (ifNoneMatch != null && EntityTags.matches(ifNoneMatch, etag)) {
       return ResponseEntity.status(HttpStatus.NOT_MODIFIED)
@@ -127,13 +139,15 @@ public class DocumentEndpointHandler {
         model.createResource(documentUri), FOAF.primaryTopic, model.createResource(resourceUri));
     model.add(model.createResource(resourceUri), FOAF.page, model.createResource(documentUri));
 
-    RdfFormat format = chooseWritableFormat(negotiation, model);
+    RdfFormat.Variant variant = chooseWritableFormat(negotiation, model);
+    String contextUri = contextUri();
     ResponseEntity.BodyBuilder response =
         ResponseEntity.ok()
-            .contentType(format.mediaType())
-            .header(HttpHeaders.ETAG, entityTags.weakTag(cacheKey, format))
+            .contentType(variant.mediaType())
+            .header(HttpHeaders.ETAG, entityTags.weakTag(cacheKey, variant.mediaType()))
             .header(HttpHeaders.CACHE_CONTROL, CACHE_CONTROL)
-            .header(HttpHeaders.LINK, alternateLinks(request).toArray(new String[0]))
+            .header(
+                HttpHeaders.LINK, linkHeaders(request, variant, contextUri).toArray(new String[0]))
             .header(HttpHeaders.ACCESS_CONTROL_ALLOW_ORIGIN, "*")
             .header(HttpHeaders.ACCESS_CONTROL_EXPOSE_HEADERS, "Link, Location, Content-Location");
     if (negotiation.byAccept()) {
@@ -141,10 +155,30 @@ public class DocumentEndpointHandler {
       // URL; a format-specific URL carries neither (AC-3.8).
       response
           .header(HttpHeaders.VARY, HttpHeaders.ACCEPT)
-          .header(HttpHeaders.CONTENT_LOCATION, suffixUrl(request, format));
+          .header(HttpHeaders.CONTENT_LOCATION, suffixUrl(request, variant.format()));
     }
     // AC-3.10: HEAD answers with the same status and headers as GET, and an empty body.
-    return response.body(HttpMethod.HEAD.matches(request.getMethod()) ? null : model);
+    if (HttpMethod.HEAD.matches(request.getMethod())) {
+      return response.body(null);
+    }
+    if (variant.format() == RdfFormat.JSON_LD) {
+      // ADR 0017, amended 2026-12-17: the JSON-LD variants are framed, with the tenant's context.
+      return response.body(
+          framedJsonLd.write(model, resourceUri, contextUri).getBytes(StandardCharsets.UTF_8));
+    }
+    return response.body(model);
+  }
+
+  /**
+   * The tenant's context URI: its base followed by the configured context path, or {@code null}
+   * when the tenant configures no JSON-LD context.
+   */
+  private String contextUri() {
+    String path = tenant.jsonLdContext();
+    if (path == null || path.isBlank()) {
+      return null;
+    }
+    return tenant.base() + (path.startsWith("/") ? path : "/" + path);
   }
 
   /**
@@ -190,9 +224,10 @@ public class DocumentEndpointHandler {
    * @throws NotAcceptableException when every candidate is an RDF/XML the description cannot be
    *     expressed in (AC-3.14)
    */
-  private RdfFormat chooseWritableFormat(ContentNegotiator.Negotiation negotiation, Model model) {
-    for (RdfFormat candidate : negotiation.candidates()) {
-      if (candidate.lang() != Lang.RDFXML || canBeWrittenAsRdfXml(model)) {
+  private RdfFormat.Variant chooseWritableFormat(
+      ContentNegotiator.Negotiation negotiation, Model model) {
+    for (RdfFormat.Variant candidate : negotiation.candidates()) {
+      if (candidate.format().lang() != Lang.RDFXML || canBeWrittenAsRdfXml(model)) {
         return candidate;
       }
     }
@@ -211,6 +246,21 @@ public class DocumentEndpointHandler {
     } catch (RuntimeException exception) {
       return false;
     }
+  }
+
+  /**
+   * The {@code Link} header values: an {@code alternate} for each of the five formats (AC-3.9), and
+   * for the plain JSON variant of JSON-LD also the tenant's context, as JSON-LD 1.1 allows for a
+   * document served as {@code application/json} (ADR 0017, decision 6). Plain JSON is not an
+   * alternate of its own: {@code .jsonld} stays the bookmarkable URL of the JSON-LD description.
+   */
+  private List<String> linkHeaders(
+      HttpServletRequest request, RdfFormat.Variant variant, String contextUri) {
+    List<String> links = new ArrayList<>(alternateLinks(request));
+    if (variant.plainJson() && contextUri != null) {
+      links.add("<" + contextUri + ">; rel=\"http://www.w3.org/ns/json-ld#context\"");
+    }
+    return links;
   }
 
   /** The {@code Link} header values with an {@code alternate} for each of the five formats. */

@@ -6,12 +6,13 @@ import java.util.Map;
  * One configured endpoint of a tenant (ADR 0031). Every request is mapped to exactly one endpoint,
  * and the endpoint's configuration holds all that is needed to handle the request.
  *
- * @param kind the kind of endpoint; feature 001 builds only {@code redirect} and {@code document}
- *     (AC-5.10)
+ * @param kind the kind of endpoint; {@code redirect} and {@code document} are built by feature 001,
+ *     {@code static} by feature 003 (AC-5.10)
  * @param path the URI template of the endpoint, with typed variables such as {@code
  *     /doc/emissie/{id:[0-9]+}}; required (AC-5.4)
  * @param location the location template of a {@code redirect} endpoint, with the same variables as
- *     its path
+ *     its path; for a {@code static} endpoint, the directory the static files are served from, such
+ *     as {@code classpath:/context/}
  * @param status the redirect status; {@code 303} by default, {@code 301} for a moved URI pattern
  * @param resource the resource URI template of a {@code document} endpoint, filled in with the
  *     variables of the path; may contain {@code {base}} and end in a fixed fragment

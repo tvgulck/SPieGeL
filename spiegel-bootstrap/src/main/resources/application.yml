@@ -61,4 +61,24 @@ spiegel:
     omgeving:
       base: https://data.omgeving.vlaanderen.be
       default-data-source: store
-      # no endpoints: the defaults /id/{concept}/{id} -> /doc/{concept}/{id} apply (ADR 0031)
+      # The tenant's frozen JSON-LD context, served by SPieGeL itself under this path (ADR 0017,
+      # decision 4); /context/v1.jsonld resolves to the context shipped in resources/context.
+      json-ld-context: /context/v1.jsonld
+      endpoints:
+        # The default redirect /id/{concept}/{id} -> /doc/{concept}/{id} (ADR 0031, decision 13),
+        # spelled out so the static endpoint below can be added next to it.
+        id:
+          kind: redirect
+          path: "/id/{concept}/{id}"
+          location: "/doc/{concept}/{id}"
+          status: 303
+        doc:
+          kind: document
+          path: "/doc/{concept}/{id}"
+          resource: "{base}/id/{concept}/{id}"
+        # Static files served as they are, e.g. the shipped JSON-LD context at /context/v1.jsonld;
+        # location is the directory the files are served from.
+        context:
+          kind: static
+          path: "/context/{*file}"
+          location: "classpath:/context/"

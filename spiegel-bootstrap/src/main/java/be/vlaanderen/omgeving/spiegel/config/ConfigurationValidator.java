@@ -114,6 +114,10 @@ public class ConfigurationValidator {
               + tenant.defaultDataSource()
               + "' is not a configured data source (AC-5.7)");
     }
+    if (tenant.jsonLdContext() != null && !tenant.jsonLdContext().startsWith("/")) {
+      violations.add(
+          prefix + "json-ld-context must start with '/' when present: " + tenant.jsonLdContext());
+    }
 
     Map<String, EndpointProperties> endpoints =
         tenant.endpoints() == null || tenant.endpoints().isEmpty()
@@ -128,9 +132,14 @@ public class ConfigurationValidator {
             violations.add(ep + "kind is required");
             return;
           }
-          if (endpoint.kind() != Kind.REDIRECT && endpoint.kind() != Kind.DOCUMENT) {
+          if (endpoint.kind() != Kind.REDIRECT
+              && endpoint.kind() != Kind.DOCUMENT
+              && endpoint.kind() != Kind.STATIC) {
             violations.add(
-                ep + "kind '" + endpoint.kind() + "' is not built by feature 001 (AC-5.10)");
+                ep
+                    + "kind '"
+                    + endpoint.kind()
+                    + "' is not supported by the built endpoints (AC-5.10)");
             return;
           }
           if (endpoint.path() == null || endpoint.path().isBlank()) {
@@ -214,6 +223,11 @@ public class ConfigurationValidator {
                   + endpoint.defaultProfile()
                   + "' is not one of the endpoint's profiles (AC-5.11)");
         }
+      }
+    }
+    if (endpoint.kind() == Kind.STATIC) {
+      if (endpoint.location() == null || endpoint.location().isBlank()) {
+        violations.add(ep + "a static endpoint requires a location directory");
       }
     }
     String dataSource =

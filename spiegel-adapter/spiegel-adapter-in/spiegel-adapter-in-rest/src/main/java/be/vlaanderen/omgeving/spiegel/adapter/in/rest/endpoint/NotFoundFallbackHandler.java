@@ -61,6 +61,17 @@ public class NotFoundFallbackHandler {
    * @return the {@code 404} problem response
    */
   private ResponseEntity<ProblemDetail> notFound(HttpServletRequest request) {
+    return notFoundResponse(request);
+  }
+
+  /**
+   * The {@code 404} problem response for a request that no endpoint or file matched, reused by the
+   * {@code static} endpoint kind for a missing file (FR-4).
+   *
+   * @param request the incoming request
+   * @return the {@code 404} problem response with the stable {@code not-found} type
+   */
+  static ResponseEntity<ProblemDetail> notFoundResponse(HttpServletRequest request) {
     ProblemDetail problem =
         ProblemDetail.forStatusAndDetail(HttpStatus.NOT_FOUND, "No endpoint matches this request");
     problem.setType(NOT_FOUND_TYPE);

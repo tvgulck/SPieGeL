@@ -69,7 +69,8 @@ public class ApplicationConfig {
         tenant.base(),
         match != null ? match.host() : null,
         match != null ? match.pathPrefix() : null,
-        endpointConfigurations);
+        endpointConfigurations,
+        tenant.jsonLdContext());
   }
 
   private static Map<String, EndpointProperties> endpointsOf(TenantProperties tenant) {

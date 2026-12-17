@@ -24,8 +24,18 @@ class ConfigurationValidatorTest {
         Kind.DOCUMENT, path, null, null, resource, null, null, null, null);
   }
 
+  private static EndpointProperties staticEndpoint(String path, String location) {
+    return new EndpointProperties(Kind.STATIC, path, location, null, null, null, null, null, null);
+  }
+
   private static TenantProperties tenant(Map<String, EndpointProperties> endpoints) {
-    return new TenantProperties(URI.create("https://data.example.org"), null, "store", endpoints);
+    return tenant(endpoints, null);
+  }
+
+  private static TenantProperties tenant(
+      Map<String, EndpointProperties> endpoints, String jsonLdContext) {
+    return new TenantProperties(
+        URI.create("https://data.example.org"), null, "store", endpoints, jsonLdContext);
   }
 
   private static SpiegelProperties properties(TenantProperties tenant) {
@@ -72,7 +82,8 @@ class ConfigurationValidatorTest {
             URI.create("https://data.example.org"),
             null,
             "missing",
-            Map.of("doc", document("/doc/{id}", "{base}/id/{id}")));
+            Map.of("doc", document("/doc/{id}", "{base}/id/{id}")),
+            null);
     assertThat(ConfigurationValidator.validate(properties(tenant)))
         .anyMatch(v -> v.contains("default-data-source 'missing'") && v.contains("AC-5.7"));
   }
@@ -93,7 +104,8 @@ class ConfigurationValidatorTest {
             URI.create("https://a.example.org"),
             new TenantProperties.Match("a.example.org", null),
             "store",
-            Map.of());
+            Map.of(),
+            null);
     TenantProperties withoutMatch = tenant(Map.of());
     SpiegelProperties props =
         new SpiegelProperties(
@@ -236,6 +248,41 @@ class ConfigurationValidatorTest {
   @Test
   void timeoutDefaultsToTenSeconds() {
     assertThat(SPARQL_STORE.timeout()).isEqualTo(Duration.ofSeconds(10));
+  }
+
+  @Test
+  void jsonLdContextWithoutLeadingSlashIsRefused() {
+    SpiegelProperties props = properties(tenant(Map.of(), "context/v1.jsonld"));
+    assertThat(ConfigurationValidator.validate(props))
+        .anyMatch(
+            v ->
+                v.contains("tenant 'example'")
+                    && v.contains("json-ld-context")
+                    && v.contains("must start with '/'"));
+  }
+
+  @Test
+  void jsonLdContextWithLeadingSlashIsAccepted() {
+    SpiegelProperties props = properties(tenant(Map.of(), "/context/v1.jsonld"));
+    assertThat(ConfigurationValidator.validate(props)).isEmpty();
+  }
+
+  @Test
+  void staticEndpointWithLocationDirectoryIsAccepted() {
+    EndpointProperties context = staticEndpoint("/context/{*file}", "classpath:/context/");
+    SpiegelProperties props = properties(tenant(Map.of("context", context)));
+    assertThat(ConfigurationValidator.validate(props)).isEmpty();
+  }
+
+  @Test
+  void staticEndpointRequiresLocationDirectory() {
+    SpiegelProperties props =
+        properties(tenant(Map.of("context", staticEndpoint("/context/{*file}", null))));
+    assertThat(ConfigurationValidator.validate(props))
+        .anyMatch(
+            v ->
+                v.contains("endpoint 'context'")
+                    && v.contains("a static endpoint requires a location directory"));
   }
 
   @Test

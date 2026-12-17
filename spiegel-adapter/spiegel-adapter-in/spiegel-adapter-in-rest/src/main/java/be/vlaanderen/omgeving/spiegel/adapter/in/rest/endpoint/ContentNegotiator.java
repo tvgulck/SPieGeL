@@ -10,6 +10,7 @@ import java.util.List;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
 
 /**
  * Chooses the RDF format of a description, manually and in SPieGeL's own order (FR-3, FR-CN-02): a
@@ -23,15 +24,20 @@ import org.springframework.http.HttpHeaders;
  * invalid-request} (AC-3.17); media type parameters such as a JSON-LD {@code profile} are accepted
  * and ignored (AC-3.16). With no {@code Accept} header, or only {@code * /*}, every format is
  * equally acceptable and Turtle wins by preference (AC-3.4).
+ *
+ * <p>Feature 003 also accepts {@code application/json} (FR-CN-11, ADR 0017 decision 6): it is the
+ * plain JSON variant of the JSON-LD format, served with the same framed document and the context in
+ * a {@code Link} header. When both {@code application/json} and {@code application/ld+json} match
+ * with equal quality, the RDF media type {@code application/ld+json} wins.
  */
 public class ContentNegotiator {
 
   /** The outcome of negotiating the request's format. */
-  public record Negotiation(List<RdfFormat> candidates, boolean byAccept) {
+  public record Negotiation(List<RdfFormat.Variant> candidates, boolean byAccept) {
 
     /**
-     * The formats to try, best first. A suffix or {@code _format} gives exactly one candidate; an
-     * {@code Accept} header gives every acceptable format, best first.
+     * The variants to try, best first. A suffix or {@code _format} gives exactly one variant; an
+     * {@code Accept} header gives every acceptable variant, best first.
      */
     public Negotiation {}
   }
@@ -54,7 +60,7 @@ public class ContentNegotiator {
     RdfFormat parameterFormat = parameterFormat(request);
     if (suffixFormat != null || parameterFormat != null) {
       RdfFormat explicit = suffixFormat != null ? suffixFormat : parameterFormat;
-      return new Negotiation(List.of(explicit), false);
+      return new Negotiation(List.of(new RdfFormat.Variant(explicit)), false);
     }
     return new Negotiation(rankByAccept(request.getHeader(HttpHeaders.ACCEPT)), true);
   }
@@ -97,18 +103,21 @@ public class ContentNegotiator {
    * SPieGeL's preference order (AC-3.6).
    *
    * @param accept the {@code Accept} header, or {@code null} when absent
-   * @return the acceptable formats, best first; empty when the client accepts none of them
+   * @return the acceptable variants, best first; empty when the client accepts none of them
    * @throws InvalidRequestException when the header cannot be parsed (AC-3.17)
    */
-  public List<RdfFormat> rankByAccept(String accept) {
+  public List<RdfFormat.Variant> rankByAccept(String accept) {
     List<MediaRange> ranges = parseAccept(accept);
-    List<RdfFormat> ranked = new ArrayList<>();
+    List<RdfFormat.Variant> ranked = new ArrayList<>();
     for (RdfFormat format : RdfFormat.values()) {
-      if (qualityOf(format, ranges) > 0) {
-        ranked.add(format);
+      RdfFormat.Variant variant = variantOf(format, ranges);
+      if (variant != null) {
+        ranked.add(variant);
       }
     }
-    ranked.sort(Comparator.comparingDouble((RdfFormat format) -> -qualityOf(format, ranges)));
+    // The sort is stable, so formats of equal quality keep SPieGeL's preference order (AC-3.6).
+    ranked.sort(
+        Comparator.comparingDouble((RdfFormat.Variant variant) -> -qualityOf(variant, ranges)));
     return ranked;
   }
 
@@ -161,19 +170,15 @@ public class ContentNegotiator {
   }
 
   /**
-   * The quality a format is offered with: the quality of the most specific media range that matches
-   * it (RFC 9110), or {@code 0} when no range matches.
+   * The quality a variant is offered with: the quality of the most specific media range that
+   * matches it (RFC 9110), or {@code 0} when no range matches.
    */
-  private static double qualityOf(RdfFormat format, List<MediaRange> ranges) {
-    String type = format.mediaType().getType();
-    String subtype = format.mediaType().getSubtype();
+  private static double qualityOf(RdfFormat.Variant variant, List<MediaRange> ranges) {
     int bestSpecificity = -1;
     double bestQuality = 0;
     for (MediaRange range : ranges) {
-      boolean typeMatches = range.type.equals("*") || range.type.equalsIgnoreCase(type);
-      boolean subtypeMatches = range.subtype.equals("*") || range.subtype.equalsIgnoreCase(subtype);
-      if (typeMatches && subtypeMatches) {
-        int specificity = (range.type.equals("*") ? 0 : 2) + (range.subtype.equals("*") ? 0 : 1);
+      if (matches(variant.mediaType(), range)) {
+        int specificity = specificityOf(range);
         if (specificity > bestSpecificity) {
           bestSpecificity = specificity;
           bestQuality = range.quality;
@@ -183,6 +188,76 @@ public class ContentNegotiator {
       }
     }
     return bestSpecificity < 0 ? 0 : bestQuality;
+  }
+
+  /**
+   * The variant a format is offered in, decided by the {@code Accept} media ranges: the format's
+   * own media type, and for the JSON-LD format also plain {@code application/json} (FR-CN-11). The
+   * most specific matching range decides, as RFC 9110 says; when {@code application/json} and
+   * {@code application/ld+json} match with equal specificity and quality, the RDF media type wins.
+   *
+   * @return the variant with its quality above zero, or {@code null} when no range matches the
+   *     format acceptably
+   */
+  private static RdfFormat.Variant variantOf(RdfFormat format, List<MediaRange> ranges) {
+    int bestSpecificity = -1;
+    double bestQuality = 0;
+    MediaType bestMediaType = null;
+    for (MediaRange range : ranges) {
+      MediaType matched = matchedMediaType(format, range);
+      if (matched == null) {
+        continue;
+      }
+      int specificity = specificityOf(range);
+      boolean better =
+          specificity > bestSpecificity
+              || (specificity == bestSpecificity
+                  && (bestMediaType == null
+                      || range.quality > bestQuality
+                      || (range.quality == bestQuality
+                          && matched.equals(format.mediaType())
+                          && !bestMediaType.equals(format.mediaType()))));
+      if (better) {
+        bestSpecificity = specificity;
+        bestQuality = range.quality;
+        bestMediaType = matched;
+      }
+    }
+    if (bestMediaType == null || bestQuality <= 0) {
+      return null;
+    }
+    return new RdfFormat.Variant(format, bestMediaType);
+  }
+
+  /**
+   * The media type of the format that a media range matches: the format's own media type, or, for
+   * the JSON-LD format only, plain {@code application/json} (ADR 0017, decision 6).
+   */
+  private static MediaType matchedMediaType(RdfFormat format, MediaRange range) {
+    if (matches(format.mediaType(), range)) {
+      return format.mediaType();
+    }
+    if (format == RdfFormat.JSON_LD && matches(RdfFormat.JSON_MEDIA_TYPE, range)) {
+      return RdfFormat.JSON_MEDIA_TYPE;
+    }
+    return null;
+  }
+
+  /** Whether a media range matches a media type. */
+  private static boolean matches(MediaType mediaType, MediaRange range) {
+    boolean typeMatches =
+        range.type.equals("*") || range.type.equalsIgnoreCase(mediaType.getType());
+    boolean subtypeMatches =
+        range.subtype.equals("*") || range.subtype.equalsIgnoreCase(mediaType.getSubtype());
+    return typeMatches && subtypeMatches;
+  }
+
+  /**
+   * The specificity of a media range: {@code 0} for {@code *}&#47;{@code *}, 2 for {@code type/*}
+   * and 3 for a full media type.
+   */
+  private static int specificityOf(MediaRange range) {
+    return (range.type.equals("*") ? 0 : 2) + (range.subtype.equals("*") ? 0 : 1);
   }
 
   /** One media range of an {@code Accept} header, with its quality. */

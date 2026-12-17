@@ -131,3 +131,5 @@ nav:
           - Specification: specs/001-dereference-resource-as-rdf/spec.md
           - API contract: specs/001-dereference-resource-as-rdf/contracts/api.md
           - Content negotiation by Spring MVC: specs/001-dereference-resource-as-rdf/spring-content-negotiation.md
+      - 003 Framed JSON-LD and plain JSON:
+          - Specification: specs/003-framed-json-ld-and-plain-json/spec.md

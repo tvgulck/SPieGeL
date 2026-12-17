@@ -12,10 +12,26 @@ import java.util.List;
  * @param matchPathPrefix the internal path prefix the reverse proxy forwards for this tenant,
  *     dropped before endpoint matching; {@code null} when matched by host only
  * @param endpoints the tenant's endpoints
+ * @param jsonLdContext the path of the tenant's JSON-LD context on its own host, e.g. {@code
+ *     /context/v1.jsonld}, referred to by the {@code @context} of its framed JSON-LD descriptions
+ *     and by the {@code Link} header of their plain JSON variant (ADR 0017); {@code null} when the
+ *     tenant configures none
  */
 public record TenantConfiguration(
     String id,
     URI base,
     String matchHost,
     String matchPathPrefix,
-    List<EndpointConfiguration> endpoints) {}
+    List<EndpointConfiguration> endpoints,
+    String jsonLdContext) {
+
+  /** Constructor without a JSON-LD context; the description then refers to no context URI. */
+  public TenantConfiguration(
+      String id,
+      URI base,
+      String matchHost,
+      String matchPathPrefix,
+      List<EndpointConfiguration> endpoints) {
+    this(id, base, matchHost, matchPathPrefix, endpoints, null);
+  }
+}

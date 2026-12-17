@@ -1,0 +1,18 @@
+{
+  "@context": {
+    "@version": 1.1,
+    "id": "@id",
+    "rdf": "http://www.w3.org/1999/02/22-rdf-syntax-ns#",
+    "rdfs": "http://www.w3.org/2000/01/rdf-schema#",
+    "skos": "http://www.w3.org/2004/02/skos/core#",
+    "dct": "http://purl.org/dc/terms/",
+    "foaf": "http://xmlns.com/foaf/0.1/",
+    "schema": "https://schema.org/",
+    "label": "rdfs:label",
+    "prefLabel": "skos:prefLabel",
+    "title": "dct:title",
+    "type": { "@id": "rdf:type", "@type": "@id" },
+    "primaryTopic": { "@id": "foaf:primaryTopic", "@type": "@id" },
+    "page": { "@id": "foaf:page", "@type": "@id" }
+  }
+}

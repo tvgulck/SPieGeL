@@ -1,5 +1,6 @@
 package be.vlaanderen.omgeving.spiegel.adapter.in.rest.tenant;
 
+import be.vlaanderen.omgeving.spiegel.adapter.in.rest.configuration.EndpointConfiguration;
 import be.vlaanderen.omgeving.spiegel.adapter.in.rest.configuration.TenantConfiguration;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
@@ -9,16 +10,21 @@ import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import org.springframework.core.Ordered;
 import org.springframework.core.annotation.Order;
+import org.springframework.http.server.PathContainer;
 import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
+import org.springframework.web.util.pattern.PathPattern;
+import org.springframework.web.util.pattern.PathPatternParser;
 
 /**
  * Prepares an incoming request for endpoint matching: resolves the tenant, drops its path prefix
  * (never shown in a response, FR-EP-04 / AC-1.8) and takes a format suffix off the last path
- * segment, for document and redirect endpoints (FR-3). The tenant and the suffix are set as request
- * attributes.
+ * segment, for document and redirect endpoints (FR-3, ADR 0031 decision 9: the other kinds are
+ * matched on the path as sent, so a static file such as {@code /context/v3.jsonld} keeps its name).
+ * The tenant and the suffix are set as request attributes.
  */
 @Component
 @Order(Ordered.HIGHEST_PRECEDENCE + 10)
@@ -29,6 +35,9 @@ public class TenantFilter extends OncePerRequestFilter {
 
   /** The recognised format suffixes (FR-3). */
   public static final Set<String> FORMAT_SUFFIXES = Set.of("ttl", "nt", "rdf", "jsonld", "rj");
+
+  /** The parsed path templates of the endpoint paths, cached by template. */
+  private static final ConcurrentHashMap<String, PathPattern> PATTERNS = new ConcurrentHashMap<>();
 
   private final TenantResolver tenantResolver;
 
@@ -48,7 +57,7 @@ public class TenantFilter extends OncePerRequestFilter {
       if (prefix != null && path.startsWith(prefix)) {
         path = path.substring(prefix.length());
       }
-      String suffix = takeFormatSuffix(path);
+      String suffix = suffixOf(tenant.get(), path);
       if (suffix != null) {
         path = path.substring(0, path.length() - suffix.length());
       }
@@ -59,6 +68,41 @@ public class TenantFilter extends OncePerRequestFilter {
       }
     }
     chain.doFilter(effective, response);
+  }
+
+  /**
+   * The format suffix to take off the path, or {@code null}. A suffix is taken off only when the
+   * path, or the path without the suffix, matches a {@code document} or {@code redirect} endpoint
+   * of the tenant (ADR 0031, decision 9): a {@code static} endpoint such as {@code
+   * /context/{*file}} is matched on the path as sent, so {@code /context/v1.jsonld} keeps its name.
+   */
+  private static String suffixOf(TenantConfiguration tenant, String path) {
+    String suffix = takeFormatSuffix(path);
+    if (suffix == null) {
+      return null;
+    }
+    if (matchesKind(tenant, path)
+        || matchesKind(tenant, path.substring(0, path.length() - suffix.length()))) {
+      return suffix;
+    }
+    return null;
+  }
+
+  /** Whether the path matches an endpoint of one of the given kinds of the tenant. */
+  private static boolean matchesKind(TenantConfiguration tenant, String path) {
+    PathContainer container = PathContainer.parsePath(path);
+    for (EndpointConfiguration endpoint : tenant.endpoints()) {
+      if (endpoint.kind() == EndpointConfiguration.Kind.DOCUMENT
+          || endpoint.kind() == EndpointConfiguration.Kind.REDIRECT) {
+        if (PATTERNS
+            .computeIfAbsent(
+                endpoint.path(), template -> PathPatternParser.defaultInstance.parse(template))
+            .matches(container)) {
+          return true;
+        }
+      }
+    }
+    return false;
   }
 
   private static String takeFormatSuffix(String path) {

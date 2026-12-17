@@ -1,0 +1,15 @@
+{
+  "@context": {
+    "id": "@id",
+    "type": "@type",
+    "p": "http://example.org/p",
+    "q": "http://example.org/q",
+    "blank": "http://example.org/blank",
+    "link": "http://example.org/link",
+    "label": "http://example.org/label",
+    "stof": "http://example.org/stof",
+    "ref": "http://example.org/ref",
+    "primaryTopic": "http://xmlns.com/foaf/0.1/primaryTopic",
+    "page": "http://xmlns.com/foaf/0.1/page"
+  }
+}

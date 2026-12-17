@@ -20,10 +20,10 @@ import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandl
 
 /**
  * Registers every configured endpoint as a Spring MVC route at start-up (ADR 0031, decision 8), one
- * handler instance per endpoint. Each kind has its own handler class; feature 001 registers the
- * {@code redirect} and {@code document} kinds. A {@code document} handler gets the {@link
- * DescriptionCache} (feature 002) and an {@link EntityTags} for its tenant, which computes the
- * entity tags of its responses (ADR 0020).
+ * handler instance per endpoint. Each kind has its own handler class; features 001 to 003 register
+ * the {@code redirect}, {@code document} and {@code static} kinds. A {@code document} handler gets
+ * the {@link DescriptionCache} (feature 002) and an {@link EntityTags} for its tenant, which
+ * computes the entity tags of its responses (ADR 0020).
  */
 @Component
 public class EndpointRouteRegistrar implements SmartInitializingSingleton {
@@ -55,6 +55,8 @@ public class EndpointRouteRegistrar implements SmartInitializingSingleton {
           registerRedirect(tenant, endpoint);
         } else if (endpoint.kind() == EndpointConfiguration.Kind.DOCUMENT) {
           registerDocument(tenant, endpoint);
+        } else if (endpoint.kind() == EndpointConfiguration.Kind.STATIC) {
+          registerStatic(tenant, endpoint);
         }
       }
     }
@@ -95,6 +97,24 @@ public class EndpointRouteRegistrar implements SmartInitializingSingleton {
     // No produces condition: the handler negotiates the format itself (story 3, FR-3), so a
     // request with an Accept header that matches no offered format reaches the handler and is
     // answered with 406, not with the 404 of the fallback.
+    RequestMappingInfo info =
+        RequestMappingInfo.paths(endpoint.path())
+            .methods(RequestMethod.GET, RequestMethod.HEAD)
+            .customCondition(new TenantRequestCondition(tenant))
+            .build();
+    handlerMapping.registerMapping(info, handler, method);
+  }
+
+  /**
+   * Registers a {@code static} endpoint: files from the endpoint's location directory, matched on
+   * the path as sent, so a file such as {@code /context/v1.jsonld} keeps its format suffix (ADR
+   * 0031, decision 9).
+   */
+  private void registerStatic(TenantConfiguration tenant, EndpointConfiguration endpoint) {
+    StaticEndpointHandler handler = new StaticEndpointHandler(tenant, endpoint);
+    Method method =
+        ReflectionUtils.findMethod(
+            StaticEndpointHandler.class, "serve", Map.class, HttpServletRequest.class);
     RequestMappingInfo info =
         RequestMappingInfo.paths(endpoint.path())
             .methods(RequestMethod.GET, RequestMethod.HEAD)

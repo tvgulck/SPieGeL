@@ -6,8 +6,11 @@ package be.vlaanderen.omgeving.spiegel.adapter.in.rest.configuration;
  *
  * @param kind the kind of endpoint; the web adapter registers a handler per kind
  * @param path the URI template of the endpoint, with typed variables such as {@code
- *     /doc/emissie/{id:[0-9]+}}
- * @param location the location template of a {@code redirect} endpoint
+ *     /doc/emissie/{id:[0-9]+}}; a {@code static} endpoint may end in a multi-segment variable,
+ *     such as {@code /context/{*file}}
+ * @param location the location template of a {@code redirect} endpoint; of a {@code static}
+ *     endpoint, the directory its files are served from, e.g. {@code contexts/}, resolved against
+ *     the classpath first and otherwise on the file system (see {@code StaticEndpointHandler})
  * @param status the redirect status of a {@code redirect} endpoint; {@code 303} by default
  * @param resource the resource URI template of a {@code document} endpoint, with variables such as
  *     {@code {base}/id/{concept}/{id}}; the filled-in template is the URI of the described resource
@@ -18,6 +21,7 @@ public record EndpointConfiguration(
   /** The endpoint kinds the web adapter can register (ADR 0031, decision 2). */
   public enum Kind {
     REDIRECT,
-    DOCUMENT
+    DOCUMENT,
+    STATIC
   }
 }

@@ -14,9 +14,16 @@ import java.util.Map;
  *     name one
  * @param endpoints the tenant's endpoints by name. When empty, SPieGeL applies the default set (ADR
  *     0031, decision 13)
+ * @param jsonLdContext the path of the tenant's frozen JSON-LD context, served by SPieGeL itself
+ *     (ADR 0017, decision 4), such as {@code /context/v1.jsonld}; may be omitted, in which case the
+ *     tenant's descriptions refer to no context URI
  */
 public record TenantProperties(
-    URI base, Match match, String defaultDataSource, Map<String, EndpointProperties> endpoints) {
+    URI base,
+    Match match,
+    String defaultDataSource,
+    Map<String, EndpointProperties> endpoints,
+    String jsonLdContext) {
 
   /** The rule that matches an incoming request to this tenant. */
   public record Match(String host, String pathPrefix) {}
