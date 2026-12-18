@@ -128,6 +128,7 @@ nav:
       - 0033 Dataset description and operations: adr/0033-dataset-description-and-operations.md
       - 0034 Negotiate the profile per request: adr/0034-negotiate-the-profile-per-request.md
       - 0035 The SPARQL endpoint and its query policy: adr/0035-the-sparql-endpoint-and-its-query-policy-in-the-web-adapter.md
+      - 0036 The URI policy is configuration: adr/0036-the-uri-policy-is-configuration-ns-fragments-skolem-eli.md
       - Template: adr/template.md
   - Specifications:
       - 001 Dereference a resource as RDF:
@@ -146,3 +147,5 @@ nav:
           - Specification: specs/007-profiles/spec.md
       - 008 The public SPARQL endpoint per domain:
           - Specification: specs/008-sparql-endpoint/spec.md
+      - 009 URI policy as configuration: ns, Skolem, ELI:
+          - Specification: specs/009-uri-policy-ns-skolem-eli/spec.md
