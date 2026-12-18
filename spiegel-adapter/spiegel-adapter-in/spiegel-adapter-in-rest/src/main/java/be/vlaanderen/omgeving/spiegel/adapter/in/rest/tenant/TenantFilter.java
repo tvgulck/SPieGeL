@@ -91,11 +91,28 @@ public class TenantFilter extends OncePerRequestFilter {
     String withoutSuffix = path.substring(0, path.length() - suffix.length());
     if (matchesKind(tenant, path)
         || matchesKind(tenant, withoutSuffix)
-        || withoutSuffix.equals(DatasetDescriptionHandler.PATH)) {
-      // Feature 006: the dataset description at /.well-known/void also takes a format suffix.
+        || withoutSuffix.equals(DatasetDescriptionHandler.PATH)
+        || matchesSparql(tenant, withoutSuffix)) {
+      // Feature 006/008: the dataset description at /.well-known/void and the /sparql endpoint also
+      // take a format suffix.
       return suffix;
     }
     return null;
+  }
+
+  /** Whether the path matches a {@code sparql} endpoint of the tenant. */
+  private static boolean matchesSparql(TenantConfiguration tenant, String path) {
+    PathContainer container = PathContainer.parsePath(path);
+    for (EndpointConfiguration endpoint : tenant.endpoints()) {
+      if (endpoint.kind() == EndpointConfiguration.Kind.SPARQL
+          && PATTERNS
+              .computeIfAbsent(
+                  endpoint.path(), template -> PathPatternParser.defaultInstance.parse(template))
+              .matches(container)) {
+        return true;
+      }
+    }
+    return false;
   }
 
   /** Whether the path matches an endpoint of one of the given kinds of the tenant. */

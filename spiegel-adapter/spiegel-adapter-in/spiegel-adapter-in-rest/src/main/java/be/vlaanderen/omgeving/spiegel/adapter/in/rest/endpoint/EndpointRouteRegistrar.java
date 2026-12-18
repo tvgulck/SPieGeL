@@ -1,5 +1,6 @@
 package be.vlaanderen.omgeving.spiegel.adapter.in.rest.endpoint;
 
+import be.vlaanderen.omgeving.spiegel.adapter.in.rest.configuration.DataSourceBinding;
 import be.vlaanderen.omgeving.spiegel.adapter.in.rest.configuration.DeploymentInfo;
 import be.vlaanderen.omgeving.spiegel.adapter.in.rest.configuration.EndpointConfiguration;
 import be.vlaanderen.omgeving.spiegel.adapter.in.rest.configuration.TenantConfiguration;
@@ -11,6 +12,7 @@ import be.vlaanderen.omgeving.spiegel.application.port.out.DescriptionCache;
 import jakarta.servlet.http.HttpServletRequest;
 import java.lang.reflect.Method;
 import java.util.Map;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.SmartInitializingSingleton;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Component;
@@ -36,6 +38,7 @@ public class EndpointRouteRegistrar implements SmartInitializingSingleton {
   private final DescriptionCache descriptionCache;
   private final DeploymentInfo deploymentInfo;
   private final MetricsRecorder metricsRecorder;
+  private final Map<String, DataSourceBinding> dataSources;
 
   public EndpointRouteRegistrar(
       @Qualifier("requestMappingHandlerMapping") RequestMappingHandlerMapping handlerMapping,
@@ -44,7 +47,8 @@ public class EndpointRouteRegistrar implements SmartInitializingSingleton {
       GetResourceUseCase useCase,
       DescriptionCache descriptionCache,
       DeploymentInfo deploymentInfo,
-      MetricsRecorder metricsRecorder) {
+      MetricsRecorder metricsRecorder,
+      ObjectProvider<Map<String, DataSourceBinding>> dataSources) {
     this.handlerMapping = handlerMapping;
     this.configuration = configuration;
     this.templateEngine = templateEngine;
@@ -52,6 +56,7 @@ public class EndpointRouteRegistrar implements SmartInitializingSingleton {
     this.descriptionCache = descriptionCache;
     this.deploymentInfo = deploymentInfo;
     this.metricsRecorder = metricsRecorder;
+    this.dataSources = dataSources.getIfAvailable(Map::of);
   }
 
   @Override
@@ -64,6 +69,8 @@ public class EndpointRouteRegistrar implements SmartInitializingSingleton {
           registerDocument(tenant, endpoint);
         } else if (endpoint.kind() == EndpointConfiguration.Kind.STATIC) {
           registerStatic(tenant, endpoint);
+        } else if (endpoint.kind() == EndpointConfiguration.Kind.SPARQL) {
+          registerSparql(tenant, endpoint);
         }
       }
       // Feature 006 (FR-META-01): every tenant also serves its dataset description at the fixed
@@ -71,6 +78,37 @@ public class EndpointRouteRegistrar implements SmartInitializingSingleton {
       registerDatasetDescription(tenant);
     }
     registerFallback();
+  }
+
+  /**
+   * Registers a {@code sparql} endpoint (FR-SPARQL-01): caller's queries on the endpoint's data
+   * source, policy-checked (ADR 0011), and the service description (FR-META-03) when no query is
+   * given.
+   */
+  private void registerSparql(TenantConfiguration tenant, EndpointConfiguration endpoint) {
+    String dataSourceName =
+        endpoint.dataSource() != null ? endpoint.dataSource() : tenant.defaultDataSource();
+    DataSourceBinding binding = dataSources.get(dataSourceName);
+    if (binding == null) {
+      throw new IllegalStateException(
+          "SPARQL endpoint "
+              + endpoint.path()
+              + " of tenant '"
+              + tenant.id()
+              + "' names data source '"
+              + dataSourceName
+              + "', which is not configured");
+    }
+    SparqlEndpointHandler handler =
+        new SparqlEndpointHandler(tenant, endpoint, binding, templateEngine);
+    Method method =
+        ReflectionUtils.findMethod(SparqlEndpointHandler.class, "handle", HttpServletRequest.class);
+    RequestMappingInfo info =
+        RequestMappingInfo.paths(endpoint.path())
+            .methods(RequestMethod.GET, RequestMethod.HEAD, RequestMethod.POST)
+            .customCondition(new TenantRequestCondition(tenant))
+            .build();
+    handlerMapping.registerMapping(info, handler, method);
   }
 
   /**

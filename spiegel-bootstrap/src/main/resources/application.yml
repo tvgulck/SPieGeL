@@ -114,3 +114,8 @@ spiegel:
           kind: static
           path: "/context/{*file}"
           location: "classpath:/context/"
+        # Public read-only SPARQL endpoint (feature 008, FR-SPARQL-01) on the tenant's default
+        # data source; without a query it serves the service description (FR-META-03).
+        sparql:
+          kind: sparql
+          path: "/sparql"

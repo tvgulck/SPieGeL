@@ -35,7 +35,8 @@ public record TenantConfiguration(
     List<String> largeProperties,
     int pageSize,
     java.util.Map<String, String> prefixes,
-    DatasetMetadata dataset) {
+    DatasetMetadata dataset,
+    String defaultDataSource) {
 
   /**
    * The dataset metadata of a tenant: the fixed facts of its dataset description at {@code
@@ -83,6 +84,7 @@ public record TenantConfiguration(
         List.of(),
         DEFAULT_PAGE_SIZE,
         java.util.Map.of(),
+        null,
         null);
   }
 
@@ -106,6 +108,7 @@ public record TenantConfiguration(
         largeProperties,
         pageSize,
         java.util.Map.of(),
+        null,
         null);
   }
 
@@ -130,6 +133,7 @@ public record TenantConfiguration(
         largeProperties,
         pageSize,
         prefixes,
+        null,
         null);
   }
 
@@ -152,6 +156,7 @@ public record TenantConfiguration(
         largeProperties,
         DEFAULT_PAGE_SIZE,
         java.util.Map.of(),
+        null,
         null);
   }
 }

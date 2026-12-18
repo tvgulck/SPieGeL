@@ -99,7 +99,8 @@ class MetaOpsIntegrationTest {
                   "An example dataset",
                   URI.create("https://example.org/publisher"),
                   URI.create(LICENCE),
-                  URI.create("https://sparql.example.org/sparql")));
+                  URI.create("https://sparql.example.org/sparql")),
+              "store");
       return new WebAdapterConfiguration(List.of(example), List.of());
     }
 

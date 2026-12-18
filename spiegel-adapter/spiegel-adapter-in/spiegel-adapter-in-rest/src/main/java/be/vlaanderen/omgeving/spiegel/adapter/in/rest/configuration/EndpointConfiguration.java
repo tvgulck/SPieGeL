@@ -18,6 +18,8 @@ package be.vlaanderen.omgeving.spiegel.adapter.in.rest.configuration;
  *     0032); empty when the endpoint serves only the default profile
  * @param defaultProfile the profile served when the client asks for none or an unknown one (ADR
  *     0032, decision 4); {@code default} when the endpoint configures no profiles
+ * @param dataSource the name of the data source this endpoint uses (ADR 0031, decision 10); {@code
+ *     null} for the tenant's default data source
  */
 public record EndpointConfiguration(
     Kind kind,
@@ -26,18 +28,32 @@ public record EndpointConfiguration(
     int status,
     String resource,
     java.util.List<String> profiles,
-    String defaultProfile) {
+    String defaultProfile,
+    String dataSource) {
 
   /** Constructor without profiles: only the {@code default} profile (ADR 0032, decision 4). */
   public EndpointConfiguration(
       Kind kind, String path, String location, int status, String resource) {
-    this(kind, path, location, status, resource, java.util.List.of(), "default");
+    this(kind, path, location, status, resource, java.util.List.of(), "default", null);
+  }
+
+  /** Constructor without a data source: the tenant's default data source. */
+  public EndpointConfiguration(
+      Kind kind,
+      String path,
+      String location,
+      int status,
+      String resource,
+      java.util.List<String> profiles,
+      String defaultProfile) {
+    this(kind, path, location, status, resource, profiles, defaultProfile, null);
   }
 
   /** The endpoint kinds the web adapter can register (ADR 0031, decision 2). */
   public enum Kind {
     REDIRECT,
     DOCUMENT,
-    STATIC
+    STATIC,
+    SPARQL
   }
 }

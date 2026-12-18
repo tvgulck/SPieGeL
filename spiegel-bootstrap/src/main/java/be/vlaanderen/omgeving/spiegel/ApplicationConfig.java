@@ -5,6 +5,7 @@ import be.vlaanderen.omgeving.spiegel.adapter.in.rest.configuration.EndpointConf
 import be.vlaanderen.omgeving.spiegel.adapter.in.rest.configuration.TenantConfiguration;
 import be.vlaanderen.omgeving.spiegel.adapter.in.rest.configuration.WebAdapterConfiguration;
 import be.vlaanderen.omgeving.spiegel.adapter.out.sparqlendpoint.repository.SparqlEndpointRepository;
+import be.vlaanderen.omgeving.spiegel.adapter.out.sparqlendpoint.repository.SparqlQueryPort;
 import be.vlaanderen.omgeving.spiegel.adapter.out.sparqlendpoint.service.ConfigDrivenQueryCatalog;
 import be.vlaanderen.omgeving.spiegel.adapter.out.sparqlendpoint.service.QueryCatalog;
 import be.vlaanderen.omgeving.spiegel.application.port.in.GetResourceUseCase;
@@ -36,6 +37,11 @@ import org.springframework.context.annotation.Configuration;
 @Configuration
 @ComponentScan(basePackages = {"be.vlaanderen.omgeving.spiegel"})
 public class ApplicationConfig {
+
+  /**
+   * The default maximum number of results of one caller's query (NFR-OPS-02, ADR 0011, decision 9).
+   */
+  private static final int MAX_QUERY_RESULTS = 10_000;
 
   private final SpiegelProperties properties;
 
@@ -76,7 +82,8 @@ public class ApplicationConfig {
         tenant.largeProperties(),
         tenant.pageSize() != null ? tenant.pageSize() : TenantProperties.DEFAULT_PAGE_SIZE,
         tenant.prefixes(),
-        datasetMetadataOf(tenant, properties.dataSources()));
+        datasetMetadataOf(tenant, properties.dataSources()),
+        tenant.defaultDataSource());
   }
 
   /**
@@ -108,7 +115,8 @@ public class ApplicationConfig {
     return tenant.endpoints() == null || tenant.endpoints().isEmpty()
         ? Map.of(
             "id", ConfigurationValidator.DEFAULT_REDIRECT,
-            "doc", ConfigurationValidator.DEFAULT_DOCUMENT)
+            "doc", ConfigurationValidator.DEFAULT_DOCUMENT,
+            "sparql", ConfigurationValidator.DEFAULT_SPARQL)
         : tenant.endpoints();
   }
 
@@ -135,7 +143,8 @@ public class ApplicationConfig {
         endpoint.status() != null ? endpoint.status() : 303,
         endpoint.resource(),
         profiles,
-        defaultProfile);
+        defaultProfile,
+        endpoint.dataSource());
   }
 
   @Bean
@@ -190,6 +199,33 @@ public class ApplicationConfig {
                           }
                         }));
     return new ConfigDrivenQueryCatalog(catalog);
+  }
+
+  /**
+   * The binding of every configured data source for the web adapter (feature 008, FR-SPARQL-01):
+   * the port that runs caller's queries on it, its time-out and the maximum number of results per
+   * query (ADR 0011, decision 9).
+   */
+  @Bean
+  Map<String, be.vlaanderen.omgeving.spiegel.adapter.in.rest.configuration.DataSourceBinding>
+      dataSourceBindings() {
+    Map<String, be.vlaanderen.omgeving.spiegel.adapter.in.rest.configuration.DataSourceBinding>
+        bindings = new HashMap<>();
+    properties
+        .dataSources()
+        .forEach(
+            (name, dataSource) -> {
+              if ("sparql".equals(dataSource.kind())) {
+                bindings.put(
+                    name,
+                    new be.vlaanderen.omgeving.spiegel.adapter.in.rest.configuration
+                        .DataSourceBinding(
+                        new SparqlQueryPort(dataSource.url(), null),
+                        dataSource.timeout(),
+                        MAX_QUERY_RESULTS));
+              }
+            });
+    return bindings;
   }
 
   @Bean

@@ -1,5 +1,6 @@
 package be.vlaanderen.omgeving.spiegel.adapter.in.rest.model.exception;
 
+import be.vlaanderen.omgeving.spiegel.adapter.in.rest.endpoint.QueryPolicy;
 import be.vlaanderen.omgeving.spiegel.adapter.in.rest.request.RequestIdFilter;
 import be.vlaanderen.omgeving.spiegel.model.exception.SourceException;
 import be.vlaanderen.omgeving.spiegel.model.exception.SourceTimeoutException;
@@ -101,6 +102,32 @@ public class ProblemDetailAdvice {
     return ResponseEntity.status(HttpStatus.GATEWAY_TIMEOUT)
         .contentType(MediaType.APPLICATION_PROBLEM_JSON)
         .header(HttpHeaders.CACHE_CONTROL, "no-store")
+        .body(problem);
+  }
+
+  /**
+   * A caller's query that breaks the query policy (ADR 0011) is refused with {@code 400} before it
+   * reaches a store; the browser gets the HTML error page (FR-CN-10).
+   */
+  @ExceptionHandler(QueryPolicy.QueryViolation.class)
+  public ResponseEntity<?> handleQueryViolation(
+      QueryPolicy.QueryViolation exception, HttpServletRequest request) {
+    if (HtmlErrorPages.prefersHtml(request)) {
+      return HtmlErrorPages.render(
+          templateEngine,
+          request,
+          HttpStatus.BAD_REQUEST,
+          "Bad Request",
+          exception.getMessage(),
+          RequestIdFilter.instanceOf(request).toString());
+    }
+    ProblemDetail problem =
+        ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, exception.getMessage());
+    problem.setType(URI.create("https://w3id.org/spiegel/problem/query-policy-violation"));
+    problem.setTitle("Bad Request");
+    problem.setInstance(RequestIdFilter.instanceOf(request));
+    return ResponseEntity.status(HttpStatus.BAD_REQUEST)
+        .contentType(MediaType.APPLICATION_PROBLEM_JSON)
         .body(problem);
   }
 

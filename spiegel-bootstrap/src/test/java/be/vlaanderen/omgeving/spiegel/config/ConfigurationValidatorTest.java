@@ -153,11 +153,12 @@ class ConfigurationValidatorTest {
   }
 
   @Test
-  void kindNotBuiltByFeature001IsRefused() {
-    EndpointProperties sparql =
-        new EndpointProperties(Kind.SPARQL, "/sparql", null, null, null, null, null, null, null);
-    assertThat(ConfigurationValidator.validate(properties(tenant(Map.of("sparql", sparql)))))
-        .anyMatch(v -> v.contains("kind 'SPARQL'") && v.contains("AC-5.10"));
+  void kindNotBuiltYetIsRefused() {
+    // Feature 008 builds SPARQL; PAGE and COLLECTION are still reserved (ADR 0031, decision 2).
+    EndpointProperties page =
+        new EndpointProperties(Kind.PAGE, "/", null, null, null, null, null, null, null);
+    assertThat(ConfigurationValidator.validate(properties(tenant(Map.of("page", page)))))
+        .anyMatch(v -> v.contains("kind 'PAGE'") && v.contains("AC-5.10"));
   }
 
   @Test

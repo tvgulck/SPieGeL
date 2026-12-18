@@ -1,0 +1,489 @@
+package be.vlaanderen.omgeving.spiegel.adapter.in.rest.endpoint;
+
+import be.vlaanderen.omgeving.spiegel.adapter.in.rest.configuration.DataSourceBinding;
+import be.vlaanderen.omgeving.spiegel.adapter.in.rest.configuration.EndpointConfiguration;
+import be.vlaanderen.omgeving.spiegel.adapter.in.rest.configuration.TenantConfiguration;
+import be.vlaanderen.omgeving.spiegel.adapter.in.rest.mapper.RdfGraphToJenaMapper;
+import be.vlaanderen.omgeving.spiegel.adapter.in.rest.model.exception.NotAcceptableException;
+import be.vlaanderen.omgeving.spiegel.application.port.out.QueryResult;
+import be.vlaanderen.omgeving.spiegel.model.UserContext;
+import jakarta.servlet.http.HttpServletRequest;
+import java.io.ByteArrayOutputStream;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+import org.apache.commons.rdf.api.RDFTerm;
+import org.apache.jena.query.Query;
+import org.apache.jena.rdf.model.Model;
+import org.apache.jena.riot.Lang;
+import org.apache.jena.riot.RDFDataMgr;
+import org.apache.jena.vocabulary.DCTerms;
+import org.apache.jena.vocabulary.RDF;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpMethod;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
+import org.thymeleaf.context.Context;
+import org.thymeleaf.spring6.SpringTemplateEngine;
+
+/**
+ * One {@code sparql} endpoint (FR-SPARQL-01, ADR 0031): a public, read-only SPARQL 1.1 endpoint on
+ * the tenant's own data source. GET takes the {@code query} parameter, POST takes it form-encoded
+ * or as a direct {@code application/sparql-query} body. A request without a query answers the
+ * SPARQL 1.1 Service Description (FR-META-03): an {@code sd:Service} at the endpoint URI with the
+ * supported languages and result formats and the tenant's dataset description (feature 006) as its
+ * default dataset, negotiated like any description. A query is checked against the tenant's query
+ * policy (ADR 0011) before it reaches the store, then run on the endpoint's data source with its
+ * time-out and result ceiling, and answered in the negotiated result format (FR-SPARQL-02): SPARQL
+ * JSON, XML, CSV and TSV for SELECT and ASK, the RDF formats for CONSTRUCT and DESCRIBE, HTML
+ * included (feature 005).
+ */
+public class SparqlEndpointHandler {
+
+  /** The SPARQL 1.1 Protocol media types for query results (FR-SPARQL-02). */
+  public static final MediaType RESULTS_JSON =
+      MediaType.parseMediaType("application/sparql-results+json");
+
+  public static final MediaType RESULTS_XML =
+      MediaType.parseMediaType("application/sparql-results+xml");
+  public static final MediaType RESULTS_CSV = MediaType.parseMediaType("text/csv");
+  public static final MediaType RESULTS_TSV = MediaType.parseMediaType("text/tab-separated-values");
+
+  /** The media type of a direct SPARQL query POST body (SPARQL 1.1 Protocol). */
+  public static final MediaType SPARQL_QUERY = MediaType.parseMediaType("application/sparql-query");
+
+  /** The SPARQL 1.1 Service Description vocabulary (FR-META-03). */
+  private static final String SD_NS = "http://www.w3.org/ns/sparql-service-description#";
+
+  private final TenantConfiguration tenant;
+  private final EndpointConfiguration endpoint;
+  private final DataSourceBinding binding;
+  private final ContentNegotiator negotiator = new ContentNegotiator();
+  private final RdfGraphToJenaMapper graphMapper = new RdfGraphToJenaMapper();
+  private final SpringTemplateEngine templateEngine;
+
+  public SparqlEndpointHandler(
+      TenantConfiguration tenant,
+      EndpointConfiguration endpoint,
+      DataSourceBinding binding,
+      SpringTemplateEngine templateEngine) {
+    this.tenant = tenant;
+    this.endpoint = endpoint;
+    this.binding = binding;
+    this.templateEngine = templateEngine;
+  }
+
+  /**
+   * Handles a request to this SPARQL endpoint: with a query, or the service description without.
+   */
+  public ResponseEntity<?> handle(HttpServletRequest request) throws Exception {
+    String query = queryOf(request);
+    String serviceUri = tenant.base() + endpoint.path();
+    if (query == null || query.isBlank()) {
+      return serviceDescription(request, serviceUri);
+    }
+    // ADR 0011: the policy check comes before the result format is negotiated and before any query
+    // runs; a violation is a 400 problem.
+    Query parsed = QueryPolicy.check(tenant, query);
+    QueryResult result =
+        binding
+            .queryPort()
+            .execute(
+                UserContext.of("anonymous", Set.of()),
+                query,
+                binding.timeout(),
+                binding.maxResults());
+    boolean askOrSelect = parsed.isSelectType() || parsed.isAskType();
+    return resultResponse(request, serviceUri, result, askOrSelect);
+  }
+
+  /**
+   * The query of the request: the {@code query} parameter on GET and form POST, the body on a
+   * direct POST.
+   */
+  private static String queryOf(HttpServletRequest request) throws Exception {
+    if (HttpMethod.POST.matches(request.getMethod())) {
+      String contentType = request.getContentType();
+      if (contentType != null && contentType.startsWith(SPARQL_QUERY.toString())) {
+        return new String(request.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+      }
+      return request.getParameter("query");
+    }
+    return request.getParameter("query");
+  }
+
+  /**
+   * Answers a request without a query with the SPARQL 1.1 Service Description (FR-META-03), in the
+   * negotiated format, HTML included.
+   */
+  private ResponseEntity<?> serviceDescription(HttpServletRequest request, String serviceUri) {
+    ContentNegotiator.Negotiation negotiation = negotiator.negotiate(request);
+    if (negotiation.candidates().isEmpty() && !negotiation.html()) {
+      throw new NotAcceptableException(
+          "None of the offered formats (Turtle, JSON-LD, N-Triples, RDF/XML, RDF/JSON, HTML) is"
+              + " acceptable to the client",
+          true);
+    }
+    Model model = serviceModel(serviceUri);
+    if (negotiation.html()) {
+      String html =
+          templateEngine.process(
+              "description",
+              new Context(
+                  Locale.ENGLISH, HtmlView.of(model, serviceUri, serviceUri, licenceOfTenant())));
+      ResponseEntity.BodyBuilder response =
+          ResponseEntity.ok()
+              .contentType(ContentNegotiator.HTML_MEDIA_TYPE)
+              .header(HttpHeaders.LINK, alternateLinks(request).toArray(new String[0]))
+              .header("Content-Security-Policy", "default-src 'self'");
+      if (negotiation.byAccept()) {
+        response.header(HttpHeaders.VARY, HttpHeaders.ACCEPT);
+      }
+      if (HttpMethod.HEAD.matches(request.getMethod())) {
+        return response.body(null);
+      }
+      return response.body(html);
+    }
+    RdfFormat.Variant variant = negotiation.candidates().get(0);
+    ResponseEntity.BodyBuilder response =
+        ResponseEntity.ok()
+            .contentType(variant.mediaType())
+            .header(HttpHeaders.LINK, alternateLinks(request).toArray(new String[0]));
+    if (negotiation.byAccept()) {
+      response
+          .header(HttpHeaders.VARY, HttpHeaders.ACCEPT)
+          .header(HttpHeaders.CONTENT_LOCATION, suffixUrl(request, variant.format()));
+    }
+    if (HttpMethod.HEAD.matches(request.getMethod())) {
+      return response.body(null);
+    }
+    return response.body(model);
+  }
+
+  /**
+   * Builds the sd:Service model: endpoint, languages, result formats, and the dataset description.
+   */
+  private Model serviceModel(String serviceUri) {
+    Model model = org.apache.jena.rdf.model.ModelFactory.createDefaultModel();
+    model.setNsPrefix("sd", SD_NS);
+    model.setNsPrefix("dct", DCTerms.getURI());
+    org.apache.jena.rdf.model.Resource service = model.createResource(serviceUri);
+    org.apache.jena.rdf.model.Property endpoint = model.createProperty(SD_NS, "endpoint");
+    org.apache.jena.rdf.model.Property supportedLanguage =
+        model.createProperty(SD_NS, "supportedLanguage");
+    org.apache.jena.rdf.model.Property resultFormat = model.createProperty(SD_NS, "resultFormat");
+    org.apache.jena.rdf.model.Property feature = model.createProperty(SD_NS, "feature");
+    org.apache.jena.rdf.model.Property defaultDataset =
+        model.createProperty(SD_NS, "defaultDataset");
+    model.add(service, RDF.type, model.createResource(SD_NS + "Service"));
+    model.add(service, endpoint, model.createResource(serviceUri));
+    model.add(service, supportedLanguage, model.createResource(SD_NS + "SPARQL11Query"));
+    model.add(
+        service,
+        resultFormat,
+        model.createResource("http://www.w3.org/ns/formats/SPARQL_Results_JSON"));
+    model.add(
+        service,
+        resultFormat,
+        model.createResource("http://www.w3.org/ns/formats/SPARQL_Results_XML"));
+    model.add(service, resultFormat, model.createResource("http://www.w3.org/ns/formats/CSV"));
+    model.add(service, resultFormat, model.createResource("http://www.w3.org/ns/formats/TSV"));
+    for (RdfFormat format : RdfFormat.values()) {
+      model.add(service, resultFormat, model.createResource(format.mediaType().toString()));
+    }
+    model.add(service, feature, model.createResource(SD_NS + "UnionDefaultGraph"));
+    // FR-META-01: the dataset description of feature 006 is the endpoint's default dataset.
+    org.apache.jena.rdf.model.Resource dataset =
+        model.createResource(tenant.base() + DatasetDescriptionHandler.PATH);
+    model.add(service, defaultDataset, dataset);
+    model.add(dataset, RDF.type, model.createResource(SD_NS + "Dataset"));
+    if (tenant.dataset() != null && tenant.dataset().licence() != null) {
+      model.add(
+          dataset, DCTerms.license, model.createResource(tenant.dataset().licence().toString()));
+    }
+    return model;
+  }
+
+  /** Answers a query in the negotiated result format (FR-SPARQL-02). */
+  private ResponseEntity<?> resultResponse(
+      HttpServletRequest request, String serviceUri, QueryResult result, boolean askOrSelect) {
+    String accept = request.getHeader(HttpHeaders.ACCEPT);
+    if (askOrSelect) {
+      MediaType format = resultFormatOf(accept);
+      if (format == null) {
+        throw new NotAcceptableException(
+            "None of the offered result formats (SPARQL JSON, XML, CSV, TSV) is acceptable to the"
+                + " client",
+            true);
+      }
+      ResponseEntity.BodyBuilder response = ResponseEntity.ok().contentType(format);
+      if (accept != null && !accept.isBlank()) {
+        response.header(HttpHeaders.VARY, HttpHeaders.ACCEPT);
+      }
+      if (HttpMethod.HEAD.matches(request.getMethod())) {
+        return response.body(null);
+      }
+      return response.body(serializeResults(result, format));
+    }
+    // CONSTRUCT and DESCRIBE: the RDF formats of FR-CN-01, HTML included.
+    ContentNegotiator.Negotiation negotiation = negotiator.negotiate(request);
+    if (negotiation.candidates().isEmpty() && !negotiation.html()) {
+      throw new NotAcceptableException(
+          "None of the offered formats (Turtle, JSON-LD, N-Triples, RDF/XML, RDF/JSON, HTML) is"
+              + " acceptable to the client",
+          true);
+    }
+    Model model = graphMapper.toJenaModel(result.graph());
+    if (negotiation.html()) {
+      String html =
+          templateEngine.process(
+              "description",
+              new Context(
+                  Locale.ENGLISH, HtmlView.of(model, serviceUri, serviceUri, licenceOfTenant())));
+      ResponseEntity.BodyBuilder response =
+          ResponseEntity.ok()
+              .contentType(ContentNegotiator.HTML_MEDIA_TYPE)
+              .header("Content-Security-Policy", "default-src 'self'");
+      if (negotiation.byAccept()) {
+        response.header(HttpHeaders.VARY, HttpHeaders.ACCEPT);
+      }
+      if (HttpMethod.HEAD.matches(request.getMethod())) {
+        return response.body(null);
+      }
+      return response.body(html);
+    }
+    RdfFormat.Variant variant = negotiation.candidates().get(0);
+    ResponseEntity.BodyBuilder response = ResponseEntity.ok().contentType(variant.mediaType());
+    if (negotiation.byAccept()) {
+      response.header(HttpHeaders.VARY, HttpHeaders.ACCEPT);
+    }
+    if (HttpMethod.HEAD.matches(request.getMethod())) {
+      return response.body(null);
+    }
+    if (variant.format() == RdfFormat.JSON_LD) {
+      ByteArrayOutputStream buffer = new ByteArrayOutputStream();
+      RDFDataMgr.write(buffer, model, Lang.JSONLD);
+      return response.body(buffer.toByteArray());
+    }
+    return response.body(model);
+  }
+
+  /** The negotiated result format for SELECT and ASK: SPARQL JSON by default. */
+  private static MediaType resultFormatOf(String accept) {
+    if (accept == null || accept.isBlank() || accept.contains("*/*")) {
+      return RESULTS_JSON;
+    }
+    if (accept.contains(RESULTS_JSON.toString()) || accept.contains("application/json")) {
+      return RESULTS_JSON;
+    }
+    if (accept.contains(RESULTS_XML.toString())) {
+      return RESULTS_XML;
+    }
+    if (accept.contains(RESULTS_CSV.toString()) || accept.contains("text/csv")) {
+      return RESULTS_CSV;
+    }
+    if (accept.contains(RESULTS_TSV.toString()) || accept.contains("text/tab-separated-values")) {
+      return RESULTS_TSV;
+    }
+    return null;
+  }
+
+  /** Serialises a SELECT or ASK result in the SPARQL results format. */
+  private static String serializeResults(QueryResult result, MediaType format) {
+    StringBuilder out = new StringBuilder();
+    if (result.form() == QueryResult.Form.ASK) {
+      if (format == RESULTS_JSON || format == RESULTS_XML) {
+        // Minimal SPARQL protocol answer; JSON is the default format.
+        out.append("{\"head\":{},\"boolean\":").append(result.askResult()).append("}");
+      } else {
+        out.append(result.askResult());
+      }
+      return out.toString();
+    }
+    List<Map<String, RDFTerm>> rows = result.rows();
+    List<String> vars = rows.isEmpty() ? List.of() : new ArrayList<>(rows.get(0).keySet());
+    if (format == RESULTS_JSON) {
+      out.append("{\"head\":{\"vars\":[");
+      appendJsonStringArray(out, vars);
+      out.append("]},\"results\":{\"bindings\":[");
+      for (int i = 0; i < rows.size(); i++) {
+        if (i > 0) {
+          out.append(',');
+        }
+        out.append('{');
+        Map<String, RDFTerm> row = rows.get(i);
+        boolean first = true;
+        for (String var : vars) {
+          RDFTerm term = row.get(var);
+          if (term == null) {
+            continue;
+          }
+          if (!first) {
+            out.append(',');
+          }
+          first = false;
+          out.append('"').append(escape(var)).append("\":{").append(bindingJson(term)).append('}');
+        }
+        out.append('}');
+      }
+      out.append("]}}");
+      return out.toString();
+    }
+    if (format == RESULTS_CSV || format == RESULTS_TSV) {
+      String separator = format == RESULTS_CSV ? "," : "\t";
+      out.append(String.join(separator, vars)).append('\n');
+      for (Map<String, RDFTerm> row : rows) {
+        List<String> cells = new ArrayList<>();
+        for (String var : vars) {
+          RDFTerm term = row.get(var);
+          cells.add(term == null ? "" : csvCell(term, format == RESULTS_CSV));
+        }
+        out.append(String.join(separator, cells)).append('\n');
+      }
+      return out.toString();
+    }
+    // SPARQL results XML.
+    out.append("<?xml version=\"1.0\"?><sparql xmlns=\"http://www.w3.org/2005/sparql-results#\">");
+    out.append("<head>");
+    for (String var : vars) {
+      out.append("<variable name=\"").append(escape(var)).append("\"/>");
+    }
+    out.append("</head><results>");
+    for (Map<String, RDFTerm> row : rows) {
+      out.append("<result>");
+      for (String var : vars) {
+        RDFTerm term = row.get(var);
+        if (term == null) {
+          continue;
+        }
+        out.append("<binding name=\"")
+            .append(escape(var))
+            .append("\">")
+            .append(bindingXml(term))
+            .append("</binding>");
+      }
+      out.append("</result>");
+    }
+    out.append("</results></sparql>");
+    return out.toString();
+  }
+
+  private static void appendJsonStringArray(StringBuilder out, List<String> values) {
+    for (int i = 0; i < values.size(); i++) {
+      if (i > 0) {
+        out.append(',');
+      }
+      out.append('"').append(escape(values.get(i))).append('"');
+    }
+  }
+
+  private static String bindingJson(RDFTerm term) {
+    if (term instanceof org.apache.commons.rdf.api.IRI iri) {
+      return "\"type\":\"uri\",\"value\":\"" + escape(iri.getIRIString()) + "\"";
+    }
+    if (term instanceof org.apache.commons.rdf.api.BlankNode) {
+      return "\"type\":\"bnode\",\"value\":\"" + escape(term.ntriplesString()) + "\"";
+    }
+    return literalJson((org.apache.commons.rdf.api.Literal) term);
+  }
+
+  private static String literalJson(org.apache.commons.rdf.api.Literal literal) {
+    StringBuilder out =
+        new StringBuilder("\"type\":\"literal\",\"value\":\"")
+            .append(escape(literal.getLexicalForm()))
+            .append("\"");
+    if (literal.getLanguageTag().isPresent()) {
+      out.append(",\"xml:lang\":\"").append(escape(literal.getLanguageTag().get())).append("\"");
+    } else if (literal.getDatatype() != null
+        && !literal
+            .getDatatype()
+            .getIRIString()
+            .equals("http://www.w3.org/2001/XMLSchema#string")) {
+      out.append(",\"datatype\":\"")
+          .append(escape(literal.getDatatype().getIRIString()))
+          .append("\"");
+    }
+    return out.toString();
+  }
+
+  private static String bindingXml(RDFTerm term) {
+    if (term instanceof org.apache.commons.rdf.api.IRI iri) {
+      return "<uri>" + escapeXml(iri.getIRIString()) + "</uri>";
+    }
+    if (term instanceof org.apache.commons.rdf.api.BlankNode) {
+      return "<bnode>" + escapeXml(term.ntriplesString()) + "</bnode>";
+    }
+    return literalXml((org.apache.commons.rdf.api.Literal) term);
+  }
+
+  private static String literalXml(org.apache.commons.rdf.api.Literal literal) {
+    StringBuilder out = new StringBuilder("<literal");
+    if (literal.getLanguageTag().isPresent()) {
+      out.append(" xml:lang=\"").append(escapeXml(literal.getLanguageTag().get())).append("\"");
+    } else if (literal.getDatatype() != null
+        && !literal
+            .getDatatype()
+            .getIRIString()
+            .equals("http://www.w3.org/2001/XMLSchema#string")) {
+      out.append(" datatype=\"")
+          .append(escapeXml(literal.getDatatype().getIRIString()))
+          .append("\"");
+    }
+    out.append('>').append(escapeXml(literal.getLexicalForm())).append("</literal>");
+    return out.toString();
+  }
+
+  private static String csvCell(RDFTerm term, boolean csv) {
+    String value =
+        term instanceof org.apache.commons.rdf.api.Literal literal
+            ? literal.getLexicalForm()
+            : term.ntriplesString();
+    if (csv && (value.contains(",") || value.contains("\"") || value.contains("\n"))) {
+      return "\"" + value.replace("\"", "\"\"") + "\"";
+    }
+    return value;
+  }
+
+  private static String escape(String value) {
+    return value
+        .replace("\\", "\\\\")
+        .replace("\"", "\\\"")
+        .replace("\n", "\\n")
+        .replace("\r", "\\r")
+        .replace("\t", "\\t");
+  }
+
+  private static String escapeXml(String value) {
+    return value
+        .replace("&", "&amp;")
+        .replace("<", "&lt;")
+        .replace(">", "&gt;")
+        .replace("\"", "&quot;");
+  }
+
+  private String licenceOfTenant() {
+    return tenant.dataset() != null && tenant.dataset().licence() != null
+        ? tenant.dataset().licence().toString()
+        : null;
+  }
+
+  private List<String> alternateLinks(HttpServletRequest request) {
+    List<String> links = new ArrayList<>();
+    for (RdfFormat format : RdfFormat.values()) {
+      links.add(
+          "<"
+              + suffixUrl(request, format)
+              + ">; rel=\"alternate\"; type=\""
+              + format.mediaType()
+              + "\"");
+    }
+    return links;
+  }
+
+  private String suffixUrl(HttpServletRequest request, RdfFormat format) {
+    return tenant.base() + request.getRequestURI() + format.suffix();
+  }
+}
