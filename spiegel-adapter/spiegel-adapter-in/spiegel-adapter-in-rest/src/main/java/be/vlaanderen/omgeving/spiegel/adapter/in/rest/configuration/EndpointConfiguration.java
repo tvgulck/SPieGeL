@@ -14,9 +14,25 @@ package be.vlaanderen.omgeving.spiegel.adapter.in.rest.configuration;
  * @param status the redirect status of a {@code redirect} endpoint; {@code 303} by default
  * @param resource the resource URI template of a {@code document} endpoint, with variables such as
  *     {@code {base}/id/{concept}/{id}}; the filled-in template is the URI of the described resource
+ * @param profiles the names of the profiles a {@code document} endpoint offers (FR-CN-03, ADR
+ *     0032); empty when the endpoint serves only the default profile
+ * @param defaultProfile the profile served when the client asks for none or an unknown one (ADR
+ *     0032, decision 4); {@code default} when the endpoint configures no profiles
  */
 public record EndpointConfiguration(
-    Kind kind, String path, String location, int status, String resource) {
+    Kind kind,
+    String path,
+    String location,
+    int status,
+    String resource,
+    java.util.List<String> profiles,
+    String defaultProfile) {
+
+  /** Constructor without profiles: only the {@code default} profile (ADR 0032, decision 4). */
+  public EndpointConfiguration(
+      Kind kind, String path, String location, int status, String resource) {
+    this(kind, path, location, status, resource, java.util.List.of(), "default");
+  }
 
   /** The endpoint kinds the web adapter can register (ADR 0031, decision 2). */
   public enum Kind {

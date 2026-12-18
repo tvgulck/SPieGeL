@@ -126,6 +126,7 @@ nav:
       - 0031 Endpoints by kind: adr/0031-configure-endpoints-by-kind.md
       - 0032 Queries define a description: adr/0032-configured-queries-define-a-description.md
       - 0033 Dataset description and operations: adr/0033-dataset-description-and-operations.md
+      - 0034 Negotiate the profile per request: adr/0034-negotiate-the-profile-per-request.md
       - Template: adr/template.md
   - Specifications:
       - 001 Dereference a resource as RDF:
@@ -140,3 +141,5 @@ nav:
           - Specification: specs/005-html-pages/spec.md
       - 006 Dataset description, licence, health and metrics:
           - Specification: specs/006-meta-ops/spec.md
+      - 007 Negotiate the profile of a description per request:
+          - Specification: specs/007-profiles/spec.md

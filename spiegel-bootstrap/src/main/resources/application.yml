@@ -99,6 +99,15 @@ spiegel:
           kind: document
           path: "/doc/{concept}/{id}"
           resource: "{base}/id/{concept}/{id}"
+          # Profiles of a document endpoint (feature 007, FR-CN-03, ADR 0032): each with its own
+          # queries; clients choose with _profile or Accept-Profile. With several profiles,
+          # default-profile is required.
+          # default-profile: summary
+          # profiles:
+          #   summary:
+          #     queries: ["CONSTRUCT { ?resource ?p ?o } WHERE { ?resource ?p ?o }"]
+          #   full:
+          #     queries: ["CONSTRUCT { ?resource ?p ?o } WHERE { ?resource ?p ?o }"]
         # Static files served as they are, e.g. the shipped JSON-LD context at /context/v1.jsonld;
         # location is the directory the files are served from.
         context:

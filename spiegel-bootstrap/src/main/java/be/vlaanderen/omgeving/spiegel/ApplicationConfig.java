@@ -113,12 +113,29 @@ public class ApplicationConfig {
   }
 
   private static EndpointConfiguration toEndpointConfiguration(EndpointProperties endpoint) {
+    // ADR 0032, decision 4: an endpoint without profiles serves "default"; with one profile that
+    // one is the default; with several, default-profile is required (the validator refuses the
+    // configuration otherwise).
+    java.util.List<String> profiles =
+        endpoint.profiles() == null
+            ? java.util.List.of()
+            : List.copyOf(endpoint.profiles().keySet());
+    String defaultProfile;
+    if (profiles.isEmpty()) {
+      defaultProfile = "default";
+    } else if (profiles.size() == 1) {
+      defaultProfile = profiles.get(0);
+    } else {
+      defaultProfile = endpoint.defaultProfile();
+    }
     return new EndpointConfiguration(
         EndpointConfiguration.Kind.valueOf(endpoint.kind().name()),
         endpoint.path(),
         endpoint.location(),
         endpoint.status() != null ? endpoint.status() : 303,
-        endpoint.resource());
+        endpoint.resource(),
+        profiles,
+        defaultProfile);
   }
 
   @Bean

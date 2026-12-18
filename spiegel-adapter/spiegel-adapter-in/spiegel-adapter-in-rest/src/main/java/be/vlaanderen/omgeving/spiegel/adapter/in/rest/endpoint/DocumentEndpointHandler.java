@@ -104,9 +104,6 @@ import org.thymeleaf.spring6.SpringTemplateEngine;
  */
 public class DocumentEndpointHandler {
 
-  /** The profile every document endpoint serves in feature 001/002 (ADR 0032). */
-  private static final Profile PROFILE = new Profile("default");
-
   /**
    * The profile of every list request (ADR 0015): the SPARQL side's query catalog answers it with
    * the list queries built from the {@link SpResource#variables() variables} {@code property},
@@ -135,6 +132,7 @@ public class DocumentEndpointHandler {
   private final DescriptionCache descriptionCache;
   private final EntityTags entityTags;
   private final ContentNegotiator negotiator = new ContentNegotiator();
+  private final ProfileNegotiator profileNegotiator = new ProfileNegotiator();
   private final RdfGraphToJenaMapper mapper = new RdfGraphToJenaMapper();
   private final FramedJsonLdWriter framedJsonLd = new FramedJsonLdWriter();
   private final SpringTemplateEngine templateEngine;
@@ -221,8 +219,11 @@ public class DocumentEndpointHandler {
           toSpResource(resourceUri, pathVariables, null, documentUri));
     }
     SpResource spResource = toSpResource(resourceUri, pathVariables, list, documentUri);
-    Profile profile = list != null ? LIST_PROFILE : PROFILE;
-    DescriptionCache.CacheKey cacheKey = cacheKey(spResource, profileKey(list));
+    // FR-CN-03 (step 7): the profile is negotiated per request — _profile, then Accept-Profile,
+    // then the endpoint's default — and takes part in the cache key and the entity tag.
+    ProfileNegotiator.Selection profileSelection = profileNegotiator.negotiate(request, endpoint);
+    Profile profile = list != null ? LIST_PROFILE : new Profile(profileSelection.profile());
+    DescriptionCache.CacheKey cacheKey = cacheKey(spResource, profileKey(list, profileSelection));
 
     // ADR 0020: the tag of the negotiated variant is computed from the key, the versions and the
     // variant alone, so a matching If-None-Match is answered without a query and serialisation.
@@ -236,6 +237,7 @@ public class DocumentEndpointHandler {
       return ResponseEntity.status(HttpStatus.NOT_MODIFIED)
           .header(HttpHeaders.ETAG, etag)
           .header(HttpHeaders.CACHE_CONTROL, CACHE_CONTROL)
+          .header(ProfileNegotiator.CONTENT_PROFILE_HEADER, profileSelection.profile())
           .build();
     }
 
@@ -268,7 +270,14 @@ public class DocumentEndpointHandler {
       // Feature 005 (ADR 0027): HTML is one more format of the same description, rendered on the
       // server from the same cached graph.
       return htmlResponse(
-          request, model, rootUri, documentUri, cacheKey, negotiation, listQueryForHtml);
+          request,
+          model,
+          rootUri,
+          documentUri,
+          cacheKey,
+          negotiation,
+          listQueryForHtml,
+          profileSelection);
     }
     RdfFormat.Variant variant = chooseWritableFormat(negotiation, model);
     String contextUri = HydraListPage.isListPage(model) ? hydraContextUri() : contextUri();
@@ -278,11 +287,16 @@ public class DocumentEndpointHandler {
             .contentType(variant.mediaType())
             .header(HttpHeaders.ETAG, entityTags.weakTag(cacheKey, variant.mediaType()))
             .header(HttpHeaders.CACHE_CONTROL, CACHE_CONTROL)
+            .header(ProfileNegotiator.CONTENT_PROFILE_HEADER, profileSelection.profile())
             .header(
                 HttpHeaders.LINK,
                 linkHeaders(request, variant, contextUri, listQuery).toArray(new String[0]))
             .header(HttpHeaders.ACCESS_CONTROL_ALLOW_ORIGIN, "*")
             .header(HttpHeaders.ACCESS_CONTROL_EXPOSE_HEADERS, "Link, Location, Content-Location");
+    if (profileSelection.byHeader()) {
+      // FR-CN-06: a profile negotiated from the header varies with it.
+      response.header(HttpHeaders.VARY, ProfileNegotiator.ACCEPT_PROFILE_HEADER);
+    }
     if (negotiation.byAccept()) {
       // AC-3.7: a response negotiated by Accept varies with it and points at the format-specific
       // URL; a format-specific URL carries neither (AC-3.8).
@@ -419,9 +433,9 @@ public class DocumentEndpointHandler {
    * — differs per property, inverse and page. The profile passed to the use case itself stays plain
    * {@code list}.
    */
-  private static String profileKey(ListRequest list) {
+  private static String profileKey(ListRequest list, ProfileNegotiator.Selection profileSelection) {
     if (list == null) {
-      return PROFILE.name();
+      return profileSelection.profile();
     }
     StringBuilder key = new StringBuilder(LIST_PROFILE.name());
     if (list.property() != null) {
@@ -478,7 +492,8 @@ public class DocumentEndpointHandler {
       String documentUri,
       DescriptionCache.CacheKey cacheKey,
       ContentNegotiator.Negotiation negotiation,
-      String listQuery) {
+      String listQuery,
+      ProfileNegotiator.Selection profileSelection) {
     String html =
         templateEngine.process(
             "description",
@@ -490,12 +505,16 @@ public class DocumentEndpointHandler {
             .header(
                 HttpHeaders.ETAG, entityTags.weakTag(cacheKey, ContentNegotiator.HTML_MEDIA_TYPE))
             .header(HttpHeaders.CACHE_CONTROL, CACHE_CONTROL)
+            .header(ProfileNegotiator.CONTENT_PROFILE_HEADER, profileSelection.profile())
             .header(
                 HttpHeaders.LINK,
                 linkHeaders(request, null, contextUri(), listQuery).toArray(new String[0]))
             .header(HttpHeaders.ACCESS_CONTROL_ALLOW_ORIGIN, "*")
             .header(HttpHeaders.ACCESS_CONTROL_EXPOSE_HEADERS, "Link, Location, Content-Location")
             .header("Content-Security-Policy", "default-src 'self'");
+    if (profileSelection.byHeader()) {
+      response.header(HttpHeaders.VARY, ProfileNegotiator.ACCEPT_PROFILE_HEADER);
+    }
     if (negotiation.byAccept()) {
       response
           .header(HttpHeaders.VARY, HttpHeaders.ACCEPT)
