@@ -127,6 +127,7 @@ nav:
       - 0032 Queries define a description: adr/0032-configured-queries-define-a-description.md
       - 0033 Dataset description and operations: adr/0033-dataset-description-and-operations.md
       - 0034 Negotiate the profile per request: adr/0034-negotiate-the-profile-per-request.md
+      - 0035 The SPARQL endpoint and its query policy: adr/0035-the-sparql-endpoint-and-its-query-policy-in-the-web-adapter.md
       - Template: adr/template.md
   - Specifications:
       - 001 Dereference a resource as RDF:
@@ -143,3 +144,5 @@ nav:
           - Specification: specs/006-meta-ops/spec.md
       - 007 Negotiate the profile of a description per request:
           - Specification: specs/007-profiles/spec.md
+      - 008 The public SPARQL endpoint per domain:
+          - Specification: specs/008-sparql-endpoint/spec.md
