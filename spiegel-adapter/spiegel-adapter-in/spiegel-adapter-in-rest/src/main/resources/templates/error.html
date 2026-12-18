@@ -9,6 +9,9 @@
     <h1 th:text="${status} + ' ' + ${title}">Error</h1>
     <p th:text="${detail}">detail</p>
     <p th:if="${instance != null}">Request id: <span th:text="${instance}">id</span></p>
+    <footer th:if="${!#strings.isEmpty(licence)}">
+      Licence: <a th:href="${licence}" th:text="${licence}">licence</a>
+    </footer>
   </main>
 </body>
 </html>

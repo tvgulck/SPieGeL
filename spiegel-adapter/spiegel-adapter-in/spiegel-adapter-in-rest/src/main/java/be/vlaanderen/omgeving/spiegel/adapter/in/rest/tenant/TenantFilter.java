@@ -2,6 +2,7 @@ package be.vlaanderen.omgeving.spiegel.adapter.in.rest.tenant;
 
 import be.vlaanderen.omgeving.spiegel.adapter.in.rest.configuration.EndpointConfiguration;
 import be.vlaanderen.omgeving.spiegel.adapter.in.rest.configuration.TenantConfiguration;
+import be.vlaanderen.omgeving.spiegel.adapter.in.rest.endpoint.DatasetDescriptionHandler;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -53,6 +54,11 @@ public class TenantFilter extends OncePerRequestFilter {
     Optional<TenantConfiguration> tenant = tenantResolver.resolve(request);
     HttpServletRequest effective = request;
     if (tenant.isPresent()) {
+      // FR-META-02: every response of a tenant whose licence is configured carries it as a Link
+      // header (RFC 8288), next to the alternate links the handlers add.
+      if (tenant.get().dataset() != null && tenant.get().dataset().licence() != null) {
+        response.addHeader("Link", "<" + tenant.get().dataset().licence() + ">; rel=\"license\"");
+      }
       String path = request.getRequestURI();
       String prefix = tenant.get().matchPathPrefix();
       if (prefix != null && path.startsWith(prefix)) {
@@ -82,8 +88,11 @@ public class TenantFilter extends OncePerRequestFilter {
     if (suffix == null) {
       return null;
     }
+    String withoutSuffix = path.substring(0, path.length() - suffix.length());
     if (matchesKind(tenant, path)
-        || matchesKind(tenant, path.substring(0, path.length() - suffix.length()))) {
+        || matchesKind(tenant, withoutSuffix)
+        || withoutSuffix.equals(DatasetDescriptionHandler.PATH)) {
+      // Feature 006: the dataset description at /.well-known/void also takes a format suffix.
       return suffix;
     }
     return null;

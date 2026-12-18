@@ -1,0 +1,258 @@
+package be.vlaanderen.omgeving.spiegel.adapter.in.rest.endpoint;
+
+import be.vlaanderen.omgeving.spiegel.adapter.in.rest.configuration.TenantConfiguration;
+import be.vlaanderen.omgeving.spiegel.adapter.in.rest.mapper.FramedJsonLdWriter;
+import be.vlaanderen.omgeving.spiegel.adapter.in.rest.model.exception.NotAcceptableException;
+import jakarta.servlet.http.HttpServletRequest;
+import java.io.ByteArrayOutputStream;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.util.ArrayList;
+import java.util.HexFormat;
+import java.util.List;
+import java.util.Locale;
+import org.apache.jena.rdf.model.Model;
+import org.apache.jena.rdf.model.ModelFactory;
+import org.apache.jena.rdf.model.Resource;
+import org.apache.jena.riot.Lang;
+import org.apache.jena.riot.RDFDataMgr;
+import org.apache.jena.vocabulary.DCAT;
+import org.apache.jena.vocabulary.DCTerms;
+import org.apache.jena.vocabulary.RDF;
+import org.apache.jena.vocabulary.VOID;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpMethod;
+import org.springframework.http.ResponseEntity;
+import org.thymeleaf.context.Context;
+import org.thymeleaf.spring6.SpringTemplateEngine;
+
+/**
+ * Serves the tenant's dataset description at {@code /.well-known/void} (FR-META-01), as the VoID
+ * specification proposes: a {@code void:Dataset} and {@code dcat:Dataset} with the fixed facts from
+ * the tenant configuration — title, description, publisher, licence (FR-META-02), the URI space
+ * and, when the tenant's default data source is a SPARQL endpoint, that endpoint as a {@code
+ * dcat:DataService} — in every negotiated format, HTML included (feature 005, ADR 0027). Derived
+ * statistics (VoID partitions, triple counts) are a later feature; this description is built from
+ * configuration alone, so it is served on every request without touching a data source.
+ *
+ * <p>The response is negotiated like a document's: format suffix, {@code _format}, then {@code
+ * Accept}, with HTML as the default; every {@code 200} carries {@code Link} alternates for all
+ * formats and a weak {@code ETag} over the serialised description, so revalidation works.
+ */
+public class DatasetDescriptionHandler {
+
+  /** The fixed path the dataset description is served at (FR-META-01). */
+  public static final String PATH = "/.well-known/void";
+
+  private static final String CACHE_CONTROL = "public, max-age=0, must-revalidate";
+
+  private final TenantConfiguration tenant;
+  private final ContentNegotiator negotiator = new ContentNegotiator();
+  private final FramedJsonLdWriter framedJsonLd = new FramedJsonLdWriter();
+  private final SpringTemplateEngine templateEngine;
+
+  public DatasetDescriptionHandler(
+      TenantConfiguration tenant, SpringTemplateEngine templateEngine) {
+    this.tenant = tenant;
+    this.templateEngine = templateEngine;
+  }
+
+  /** Handles a request for {@code /.well-known/void} of this tenant. */
+  public ResponseEntity<?> describe(HttpServletRequest request) {
+    ContentNegotiator.Negotiation negotiation = negotiator.negotiate(request);
+    if (negotiation.candidates().isEmpty() && !negotiation.html()) {
+      throw new NotAcceptableException(
+          "None of the offered formats (Turtle, JSON-LD also as plain application/json, N-Triples,"
+              + " RDF/XML, RDF/JSON, HTML) is acceptable to the client",
+          true);
+    }
+    String datasetUri = tenant.base() + PATH;
+    Model model = datasetModel(datasetUri);
+    String etag = weakTag(model);
+    String ifNoneMatch = request.getHeader(HttpHeaders.IF_NONE_MATCH);
+    org.springframework.http.MediaType etagMediaType =
+        negotiation.html()
+            ? ContentNegotiator.HTML_MEDIA_TYPE
+            : negotiation.candidates().get(0).mediaType();
+    if (ifNoneMatch != null && ifNoneMatch.contains(etag)) {
+      return ResponseEntity.status(304)
+          .header(HttpHeaders.ETAG, etag)
+          .header(HttpHeaders.CACHE_CONTROL, CACHE_CONTROL)
+          .build();
+    }
+    if (negotiation.html()) {
+      String html =
+          templateEngine.process(
+              "description",
+              new Context(
+                  Locale.ENGLISH, HtmlView.of(model, datasetUri, datasetUri, licenceOfTenant())));
+      ResponseEntity.BodyBuilder response =
+          ResponseEntity.ok()
+              .contentType(ContentNegotiator.HTML_MEDIA_TYPE)
+              .header(HttpHeaders.ETAG, etag)
+              .header(HttpHeaders.CACHE_CONTROL, CACHE_CONTROL)
+              .header(HttpHeaders.LINK, alternateLinks(request).toArray(new String[0]))
+              .header(HttpHeaders.ACCESS_CONTROL_ALLOW_ORIGIN, "*")
+              .header("Content-Security-Policy", "default-src 'self'");
+      if (negotiation.byAccept()) {
+        response
+            .header(HttpHeaders.VARY, HttpHeaders.ACCEPT)
+            .header(HttpHeaders.CONTENT_LOCATION, htmlUrl(request));
+      }
+      if (HttpMethod.HEAD.matches(request.getMethod())) {
+        return response.body(null);
+      }
+      return response.body(html);
+    }
+    RdfFormat.Variant variant = chooseWritableFormat(negotiation, model);
+    ResponseEntity.BodyBuilder response =
+        ResponseEntity.ok()
+            .contentType(variant.mediaType())
+            .header(HttpHeaders.ETAG, etag)
+            .header(HttpHeaders.CACHE_CONTROL, CACHE_CONTROL)
+            .header(HttpHeaders.LINK, alternateLinks(request).toArray(new String[0]))
+            .header(HttpHeaders.ACCESS_CONTROL_ALLOW_ORIGIN, "*")
+            .header(HttpHeaders.ACCESS_CONTROL_EXPOSE_HEADERS, "Link, Location, Content-Location");
+    if (negotiation.byAccept()) {
+      response
+          .header(HttpHeaders.VARY, HttpHeaders.ACCEPT)
+          .header(HttpHeaders.CONTENT_LOCATION, suffixUrl(request, variant.format()));
+    }
+    if (HttpMethod.HEAD.matches(request.getMethod())) {
+      return response.body(null);
+    }
+    if (variant.format() == RdfFormat.JSON_LD) {
+      return response.body(
+          framedJsonLd.write(model, datasetUri, contextUri()).getBytes(StandardCharsets.UTF_8));
+    }
+    return response.body(model);
+  }
+
+  /**
+   * Builds the dataset description from the tenant's configuration: a {@code void:Dataset} and
+   * {@code dcat:Dataset} at the well-known URI with the configured fixed facts.
+   */
+  private Model datasetModel(String datasetUri) {
+    Model model = ModelFactory.createDefaultModel();
+    model.setNsPrefix("void", VOID.getURI());
+    model.setNsPrefix("dcat", DCAT.getURI());
+    model.setNsPrefix("dct", DCTerms.getURI());
+    TenantConfiguration.DatasetMetadata dataset = tenant.dataset();
+    Resource subject = model.createResource(datasetUri);
+    model.add(subject, RDF.type, VOID.Dataset);
+    model.add(subject, RDF.type, DCAT.Dataset);
+    if (dataset != null) {
+      if (dataset.title() != null) {
+        model.add(subject, DCTerms.title, model.createLiteral(dataset.title()));
+      }
+      if (dataset.description() != null) {
+        model.add(subject, DCTerms.description, model.createLiteral(dataset.description()));
+      }
+      if (dataset.publisher() != null) {
+        model.add(subject, DCTerms.publisher, model.createResource(dataset.publisher().toString()));
+      }
+      if (dataset.licence() != null) {
+        model.add(subject, DCTerms.license, model.createResource(dataset.licence().toString()));
+      }
+      if (dataset.sparqlEndpoint() != null) {
+        Resource service = model.createResource(tenant.base() + "/sparql");
+        model.add(subject, DCAT.accessService, service);
+        model.add(service, RDF.type, DCAT.DataService);
+        model.add(service, DCTerms.title, model.createLiteral("SPARQL endpoint"));
+        model.add(
+            service, DCAT.endpointURL, model.createResource(dataset.sparqlEndpoint().toString()));
+      }
+    }
+    model.add(subject, VOID.uriSpace, model.createLiteral(tenant.base() + "/"));
+    return model;
+  }
+
+  /** The tenant's licence IRI as a string (FR-META-02), or {@code null} when it configures none. */
+  private String licenceOfTenant() {
+    return tenant.dataset() != null && tenant.dataset().licence() != null
+        ? tenant.dataset().licence().toString()
+        : null;
+  }
+
+  /** The tenant's context URI for the framed JSON-LD variant, or {@code null}. */
+  private String contextUri() {
+    String path = tenant.jsonLdContext();
+    if (path == null || path.isBlank()) {
+      return null;
+    }
+    return tenant.base() + (path.startsWith("/") ? path : "/" + path);
+  }
+
+  /** Picks the first negotiated RDF variant the model can be written in. */
+  private static RdfFormat.Variant chooseWritableFormat(
+      ContentNegotiator.Negotiation negotiation, Model model) {
+    for (RdfFormat.Variant candidate : negotiation.candidates()) {
+      if (candidate.format().lang() != Lang.RDFXML || canBeWrittenAsRdfXml(model)) {
+        return candidate;
+      }
+    }
+    throw new NotAcceptableException(
+        "The dataset description cannot be expressed in RDF/XML", negotiation.byAccept());
+  }
+
+  private static boolean canBeWrittenAsRdfXml(Model model) {
+    try {
+      RDFDataMgr.write(new ByteArrayOutputStream(), model, Lang.RDFXML);
+      return true;
+    } catch (RuntimeException exception) {
+      return false;
+    }
+  }
+
+  /** A weak entity tag over the serialised description and the tenant, like ADR 0020's tags. */
+  private String weakTag(Model model) {
+    ByteArrayOutputStream buffer = new ByteArrayOutputStream();
+    RDFDataMgr.write(buffer, model, Lang.TURTLE);
+    try {
+      byte[] digest =
+          MessageDigest.getInstance("SHA-1")
+              .digest(
+                  (tenant.id() + buffer.toString(StandardCharsets.UTF_8))
+                      .getBytes(StandardCharsets.UTF_8));
+      return "W/\"" + HexFormat.of().formatHex(digest) + "\"";
+    } catch (NoSuchAlgorithmException exception) {
+      throw new IllegalStateException(exception);
+    }
+  }
+
+  /**
+   * The {@code Link} header values with an {@code alternate} for each format of the well-known URI.
+   */
+  private List<String> alternateLinks(HttpServletRequest request) {
+    List<String> links = new ArrayList<>();
+    String licence = licenceOfTenant();
+    if (licence != null) {
+      // FR-META-02: the licence rides along in the Link header (see DocumentEndpointHandler).
+      links.add("<" + licence + ">; rel=\"license\"");
+    }
+    for (RdfFormat format : RdfFormat.values()) {
+      links.add(
+          "<"
+              + suffixUrl(request, format)
+              + ">; rel=\"alternate\"; type=\""
+              + format.mediaType()
+              + "\"");
+    }
+    links.add(
+        "<"
+            + htmlUrl(request)
+            + ">; rel=\"alternate\"; type=\""
+            + ContentNegotiator.HTML_MEDIA_TYPE
+            + "\"");
+    return links;
+  }
+
+  private String suffixUrl(HttpServletRequest request, RdfFormat format) {
+    return tenant.base() + request.getRequestURI() + format.suffix();
+  }
+
+  private String htmlUrl(HttpServletRequest request) {
+    return tenant.base() + request.getRequestURI() + ".html";
+  }
+}

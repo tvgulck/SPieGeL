@@ -1,0 +1,74 @@
+package be.vlaanderen.omgeving.spiegel.health;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import be.vlaanderen.omgeving.spiegel.config.DataSourceProperties;
+import be.vlaanderen.omgeving.spiegel.config.SpiegelProperties;
+import com.sun.net.httpserver.HttpServer;
+import java.io.OutputStream;
+import java.net.InetSocketAddress;
+import java.net.URI;
+import java.nio.charset.StandardCharsets;
+import java.time.Duration;
+import java.util.Map;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.boot.health.contributor.Health;
+import org.springframework.boot.health.contributor.Status;
+
+/**
+ * NFR-OPS-04: the health indicator really checks every configured data source — a SPARQL endpoint
+ * that answers {@code ASK} makes it {@code UP}, an unreachable one makes it {@code DOWN} with the
+ * source named in the details.
+ */
+class DataSourceHealthIndicatorTest {
+
+  private HttpServer server;
+
+  @AfterEach
+  void stopServer() {
+    if (server != null) {
+      server.stop(0);
+    }
+  }
+
+  private SpiegelProperties properties(URI url) {
+    return new SpiegelProperties(
+        Map.of("store", new DataSourceProperties("sparql", url, null, Duration.ofSeconds(10))),
+        Map.of(),
+        java.util.List.of());
+  }
+
+  @Test
+  void upWhenTheSparqlEndpointAnswers() throws Exception {
+    server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+    server.createContext(
+        "/sparql",
+        exchange -> {
+          byte[] body = "{\"head\":{},\"boolean\":true}".getBytes(StandardCharsets.UTF_8);
+          exchange.getResponseHeaders().set("Content-Type", "application/sparql-results+json");
+          exchange.sendResponseHeaders(200, body.length);
+          try (OutputStream out = exchange.getResponseBody()) {
+            out.write(body);
+          }
+        });
+    server.start();
+    URI url = URI.create("http://127.0.0.1:" + server.getAddress().getPort() + "/sparql");
+
+    Health health = new DataSourceHealthIndicator(properties(url)).health();
+
+    assertThat(health.getStatus()).isEqualTo(Status.UP);
+    assertThat(health.getDetails()).containsEntry("store", "UP");
+  }
+
+  @Test
+  void downWhenTheSparqlEndpointDoesNotAnswer() {
+    // Nothing listens on this port.
+    URI url = URI.create("http://127.0.0.1:1/sparql");
+
+    Health health = new DataSourceHealthIndicator(properties(url)).health();
+
+    assertThat(health.getStatus()).isEqualTo(Status.DOWN);
+    assertThat(health.getDetails()).containsEntry("store", "DOWN");
+  }
+}

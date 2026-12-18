@@ -15,6 +15,7 @@ import be.vlaanderen.omgeving.spiegel.adapter.in.rest.configuration.WebAdapterCo
 import be.vlaanderen.omgeving.spiegel.adapter.in.rest.configuration.WebConfig;
 import be.vlaanderen.omgeving.spiegel.adapter.in.rest.endpoint.EndpointRouteRegistrar;
 import be.vlaanderen.omgeving.spiegel.adapter.in.rest.endpoint.StubDescriptionCache;
+import be.vlaanderen.omgeving.spiegel.adapter.in.rest.metrics.MetricsRecorder;
 import be.vlaanderen.omgeving.spiegel.adapter.in.rest.model.exception.ResourceNotFoundHandler;
 import be.vlaanderen.omgeving.spiegel.adapter.in.rest.tenant.TenantFilter;
 import be.vlaanderen.omgeving.spiegel.adapter.in.rest.tenant.TenantResolver;
@@ -82,6 +83,7 @@ class RateLimitFilterTest {
     RateLimiter.class,
     RateLimitFilter.class,
     EndpointRouteRegistrar.class,
+    MetricsRecorder.class,
     ResourceNotFoundHandler.class,
     WebConfig.class
   })

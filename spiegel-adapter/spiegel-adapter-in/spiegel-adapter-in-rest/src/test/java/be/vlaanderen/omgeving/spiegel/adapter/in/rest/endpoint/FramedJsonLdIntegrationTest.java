@@ -12,6 +12,7 @@ import be.vlaanderen.omgeving.spiegel.adapter.in.rest.configuration.EndpointConf
 import be.vlaanderen.omgeving.spiegel.adapter.in.rest.configuration.TenantConfiguration;
 import be.vlaanderen.omgeving.spiegel.adapter.in.rest.configuration.WebAdapterConfiguration;
 import be.vlaanderen.omgeving.spiegel.adapter.in.rest.configuration.WebConfig;
+import be.vlaanderen.omgeving.spiegel.adapter.in.rest.metrics.MetricsRecorder;
 import be.vlaanderen.omgeving.spiegel.adapter.in.rest.tenant.TenantFilter;
 import be.vlaanderen.omgeving.spiegel.adapter.in.rest.tenant.TenantResolver;
 import be.vlaanderen.omgeving.spiegel.application.port.in.GetResourceUseCase;
@@ -90,7 +91,13 @@ class FramedJsonLdIntegrationTest {
 
   @SpringBootConfiguration
   @EnableAutoConfiguration
-  @Import({TenantResolver.class, TenantFilter.class, EndpointRouteRegistrar.class, WebConfig.class})
+  @Import({
+    TenantResolver.class,
+    TenantFilter.class,
+    EndpointRouteRegistrar.class,
+    MetricsRecorder.class,
+    WebConfig.class
+  })
   static class TestApp {
 
     @Bean

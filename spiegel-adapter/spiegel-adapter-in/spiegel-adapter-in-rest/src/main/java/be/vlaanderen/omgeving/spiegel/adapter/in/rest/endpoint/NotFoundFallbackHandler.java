@@ -51,6 +51,7 @@ public class NotFoundFallbackHandler {
               || HttpMethod.HEAD.matches(request.getMethod());
       return be.vlaanderen.omgeving.spiegel.adapter.in.rest.model.exception.HtmlErrorPages.render(
           templateEngine,
+          request,
           get ? HttpStatus.NOT_FOUND : HttpStatus.METHOD_NOT_ALLOWED,
           get ? "Not Found" : "Method Not Allowed",
           get ? "No endpoint matches this request" : "Only GET and HEAD requests are allowed",

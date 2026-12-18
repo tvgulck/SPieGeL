@@ -21,6 +21,9 @@ import java.util.List;
  *     with {@code ?_property=...}; a description links to such a list with {@code hydra:view}
  * @param pageSize the fixed number of members per page of the tenant's lists (ADR 0015, decision
  *     7); {@link #DEFAULT_PAGE_SIZE} when the tenant does not configure one
+ * @param dataset the tenant's dataset metadata for the dataset description served at {@code
+ *     /.well-known/void} (FR-META-01) and the licence header and footer (FR-META-02); {@code null}
+ *     when the tenant configures none of it
  */
 public record TenantConfiguration(
     String id,
@@ -31,7 +34,16 @@ public record TenantConfiguration(
     String jsonLdContext,
     List<String> largeProperties,
     int pageSize,
-    java.util.Map<String, String> prefixes) {
+    java.util.Map<String, String> prefixes,
+    DatasetMetadata dataset) {
+
+  /**
+   * The dataset metadata of a tenant: the fixed facts of its dataset description at {@code
+   * /.well-known/void} (FR-META-01) and of its licence references (FR-META-02). Every field may be
+   * {@code null}; the dataset description omits what is absent.
+   */
+  public record DatasetMetadata(
+      String title, String description, URI publisher, URI licence, URI sparqlEndpoint) {}
 
   /** The page size of a tenant that configures no {@code pageSize} (ADR 0015, decision 7). */
   public static final int DEFAULT_PAGE_SIZE = 100;
@@ -70,7 +82,8 @@ public record TenantConfiguration(
         jsonLdContext,
         List.of(),
         DEFAULT_PAGE_SIZE,
-        java.util.Map.of());
+        java.util.Map.of(),
+        null);
   }
 
   /** Constructor without a prefix map. */
@@ -92,7 +105,32 @@ public record TenantConfiguration(
         jsonLdContext,
         largeProperties,
         pageSize,
-        java.util.Map.of());
+        java.util.Map.of(),
+        null);
+  }
+
+  /** Constructor without dataset metadata. */
+  public TenantConfiguration(
+      String id,
+      URI base,
+      String matchHost,
+      String matchPathPrefix,
+      List<EndpointConfiguration> endpoints,
+      String jsonLdContext,
+      List<String> largeProperties,
+      int pageSize,
+      java.util.Map<String, String> prefixes) {
+    this(
+        id,
+        base,
+        matchHost,
+        matchPathPrefix,
+        endpoints,
+        jsonLdContext,
+        largeProperties,
+        pageSize,
+        prefixes,
+        null);
   }
 
   /** Constructor with large properties and the default page size. */
@@ -113,6 +151,7 @@ public record TenantConfiguration(
         jsonLdContext,
         largeProperties,
         DEFAULT_PAGE_SIZE,
-        java.util.Map.of());
+        java.util.Map.of(),
+        null);
   }
 }

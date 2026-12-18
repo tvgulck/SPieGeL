@@ -4,10 +4,12 @@ import be.vlaanderen.omgeving.spiegel.adapter.in.rest.configuration.EndpointConf
 import be.vlaanderen.omgeving.spiegel.adapter.in.rest.configuration.TenantConfiguration;
 import be.vlaanderen.omgeving.spiegel.adapter.in.rest.mapper.FramedJsonLdWriter;
 import be.vlaanderen.omgeving.spiegel.adapter.in.rest.mapper.RdfGraphToJenaMapper;
+import be.vlaanderen.omgeving.spiegel.adapter.in.rest.metrics.MetricsRecorder;
 import be.vlaanderen.omgeving.spiegel.adapter.in.rest.model.exception.InvalidRequestException;
 import be.vlaanderen.omgeving.spiegel.adapter.in.rest.model.exception.NotAcceptableException;
 import be.vlaanderen.omgeving.spiegel.application.port.in.GetResourceUseCase;
 import be.vlaanderen.omgeving.spiegel.application.port.out.DescriptionCache;
+import be.vlaanderen.omgeving.spiegel.application.service.GetResourceService;
 import be.vlaanderen.omgeving.spiegel.model.AccessLevel;
 import be.vlaanderen.omgeving.spiegel.model.Profile;
 import be.vlaanderen.omgeving.spiegel.model.SpResource;
@@ -136,6 +138,7 @@ public class DocumentEndpointHandler {
   private final RdfGraphToJenaMapper mapper = new RdfGraphToJenaMapper();
   private final FramedJsonLdWriter framedJsonLd = new FramedJsonLdWriter();
   private final SpringTemplateEngine templateEngine;
+  private final MetricsRecorder metrics;
 
   public DocumentEndpointHandler(
       TenantConfiguration tenant,
@@ -143,13 +146,15 @@ public class DocumentEndpointHandler {
       GetResourceUseCase useCase,
       DescriptionCache descriptionCache,
       EntityTags entityTags,
-      SpringTemplateEngine templateEngine) {
+      SpringTemplateEngine templateEngine,
+      MetricsRecorder metrics) {
     this.tenant = tenant;
     this.endpoint = endpoint;
     this.useCase = useCase;
     this.descriptionCache = descriptionCache;
     this.entityTags = entityTags;
     this.templateEngine = templateEngine;
+    this.metrics = metrics;
   }
 
   /**
@@ -163,6 +168,40 @@ public class DocumentEndpointHandler {
    */
   public ResponseEntity<?> describe(
       @PathVariable Map<String, String> pathVariables, HttpServletRequest request) {
+    long start = System.nanoTime();
+    ResponseEntity<?> response = doDescribe(pathVariables, request);
+    // NFR-OPS-05: every answered description or list is timed, tagged by tenant, endpoint, format
+    // and status.
+    metrics.recordRequest(
+        tenant.id(),
+        endpoint.path(),
+        formatOf(response),
+        response.getStatusCode().value(),
+        (System.nanoTime() - start) / 1_000_000);
+    return response;
+  }
+
+  /**
+   * The served format token of a response, for the metrics tags: {@code html} or a format token.
+   */
+  private static String formatOf(ResponseEntity<?> response) {
+    org.springframework.http.MediaType contentType = response.getHeaders().getContentType();
+    if (contentType == null) {
+      return "none";
+    }
+    if (ContentNegotiator.HTML_MEDIA_TYPE.isCompatibleWith(contentType)) {
+      return ContentNegotiator.HTML_TOKEN;
+    }
+    for (RdfFormat format : RdfFormat.values()) {
+      if (format.mediaType().isCompatibleWith(contentType)) {
+        return format.token();
+      }
+    }
+    return contentType.getSubtype();
+  }
+
+  private ResponseEntity<?> doDescribe(
+      Map<String, String> pathVariables, HttpServletRequest request) {
     ContentNegotiator.Negotiation negotiation = negotiator.negotiate(request);
     if (negotiation.candidates().isEmpty() && !negotiation.html()) {
       throw new NotAcceptableException(
@@ -202,6 +241,13 @@ public class DocumentEndpointHandler {
 
     Graph graph = cachedGraph(cacheKey, spResource, profile);
     Model model = mapper.toJenaModel(graph);
+    if (model.contains(
+        null,
+        model.createProperty(GetResourceService.INCOMPLETE_PREDICATE),
+        (org.apache.jena.rdf.model.RDFNode) null)) {
+      // NFR-OPS-09: a description that reached the ceiling is counted per tenant.
+      metrics.recordIncomplete(tenant.id());
+    }
     String rootUri;
     if (list != null) {
       // ADR 0015: the list URI is the document URI plus the list parameters; the page is rendered
@@ -255,6 +301,13 @@ public class DocumentEndpointHandler {
           framedJsonLd.write(model, rootUri, contextUri).getBytes(StandardCharsets.UTF_8));
     }
     return response.body(model);
+  }
+
+  /** The tenant's licence IRI as a string (FR-META-02), or {@code null} when it configures none. */
+  private String licenceOfTenant() {
+    return tenant.dataset() != null && tenant.dataset().licence() != null
+        ? tenant.dataset().licence().toString()
+        : null;
   }
 
   /**
@@ -428,7 +481,9 @@ public class DocumentEndpointHandler {
       String listQuery) {
     String html =
         templateEngine.process(
-            "description", new Context(Locale.ENGLISH, HtmlView.of(model, rootUri, documentUri)));
+            "description",
+            new Context(
+                Locale.ENGLISH, HtmlView.of(model, rootUri, documentUri, licenceOfTenant())));
     ResponseEntity.BodyBuilder response =
         ResponseEntity.ok()
             .contentType(ContentNegotiator.HTML_MEDIA_TYPE)
@@ -470,6 +525,12 @@ public class DocumentEndpointHandler {
   private List<String> linkHeaders(
       HttpServletRequest request, RdfFormat.Variant variant, String contextUri, String listQuery) {
     List<String> links = new ArrayList<>(alternateLinks(request, listQuery));
+    String licence = licenceOfTenant();
+    if (licence != null) {
+      // FR-META-02: the licence rides along in the Link header (the filter's own licence header is
+      // replaced when this header is written, so it is repeated here).
+      links.add("<" + licence + ">; rel=\"license\"");
+    }
     if (variant != null && variant.plainJson() && contextUri != null) {
       links.add("<" + contextUri + ">; rel=\"http://www.w3.org/ns/json-ld#context\"");
     }

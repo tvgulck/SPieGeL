@@ -24,7 +24,7 @@ management:
     web:
       base-path: /admin
       exposure:
-        include: health, info
+        include: health, info, metrics
   endpoint:
     health:
       probes:
@@ -61,6 +61,13 @@ spiegel:
     omgeving:
       base: https://data.omgeving.vlaanderen.be
       default-data-source: store
+      # Dataset metadata (feature 006, FR-META-01/FR-META-02): served in the dataset description at
+      # /.well-known/void; licence is also sent as a Link rel="license" header on every response
+      # and shown on every HTML page.
+      title: "Omgeving Vlaanderen"
+      description: "Open data van Omgeving Vlaanderen"
+      publisher: https://www.vlaanderen.be/organisaties/administratieve-overheden-van-de-vlaamse-overheid/overheidsagentschap/omgeving
+      licence: https://www.vlaanderen.be/podium/werken-bij-de-vlaamse-overheid/open-data-licentie-vlaanderen
       prefixes:
         rdf: http://www.w3.org/1999/02/22-rdf-syntax-ns#
         rdfs: http://www.w3.org/2000/01/rdf-schema#

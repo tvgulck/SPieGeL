@@ -49,6 +49,9 @@
         </ul>
       </nav>
     </main>
+    <footer th:if="${licence != null}">
+      Licence: <a th:href="${licence}" th:text="${licence}">licence</a>
+    </footer>
   </vl-page>
 </body>
 </html>

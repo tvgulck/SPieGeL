@@ -11,6 +11,7 @@ import be.vlaanderen.omgeving.spiegel.adapter.in.rest.configuration.EndpointConf
 import be.vlaanderen.omgeving.spiegel.adapter.in.rest.configuration.TenantConfiguration;
 import be.vlaanderen.omgeving.spiegel.adapter.in.rest.configuration.WebAdapterConfiguration;
 import be.vlaanderen.omgeving.spiegel.adapter.in.rest.configuration.WebConfig;
+import be.vlaanderen.omgeving.spiegel.adapter.in.rest.metrics.MetricsRecorder;
 import be.vlaanderen.omgeving.spiegel.adapter.in.rest.model.exception.ContentNegotiationProblemHandler;
 import be.vlaanderen.omgeving.spiegel.adapter.in.rest.model.exception.ProblemDetailAdvice;
 import be.vlaanderen.omgeving.spiegel.adapter.in.rest.model.exception.ResourceNotFoundHandler;
@@ -64,6 +65,7 @@ class HtmlRenderingIntegrationTest {
     TenantFilter.class,
     RequestIdFilter.class,
     EndpointRouteRegistrar.class,
+    MetricsRecorder.class,
     ResourceNotFoundHandler.class,
     ProblemDetailAdvice.class,
     ContentNegotiationProblemHandler.class,

@@ -13,6 +13,7 @@ import be.vlaanderen.omgeving.spiegel.adapter.in.rest.configuration.WebAdapterCo
 import be.vlaanderen.omgeving.spiegel.adapter.in.rest.configuration.WebConfig;
 import be.vlaanderen.omgeving.spiegel.adapter.in.rest.endpoint.EndpointRouteRegistrar;
 import be.vlaanderen.omgeving.spiegel.adapter.in.rest.endpoint.StubDescriptionCache;
+import be.vlaanderen.omgeving.spiegel.adapter.in.rest.metrics.MetricsRecorder;
 import be.vlaanderen.omgeving.spiegel.adapter.in.rest.tenant.TenantFilter;
 import be.vlaanderen.omgeving.spiegel.adapter.in.rest.tenant.TenantResolver;
 import be.vlaanderen.omgeving.spiegel.application.port.in.GetResourceUseCase;
@@ -55,7 +56,13 @@ class RedirectEndpointIntegrationTest {
   @EnableAutoConfiguration
   // Explicit imports instead of a component scan: another test class in this package has its own
   // nested TestApp, and scanning would register both WebAdapterConfiguration beans.
-  @Import({TenantResolver.class, TenantFilter.class, EndpointRouteRegistrar.class, WebConfig.class})
+  @Import({
+    TenantResolver.class,
+    TenantFilter.class,
+    EndpointRouteRegistrar.class,
+    MetricsRecorder.class,
+    WebConfig.class
+  })
   static class TestApp {
 
     @Bean

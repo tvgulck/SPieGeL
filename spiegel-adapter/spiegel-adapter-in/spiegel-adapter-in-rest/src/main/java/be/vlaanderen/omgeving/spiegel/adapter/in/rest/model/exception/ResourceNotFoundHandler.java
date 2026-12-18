@@ -30,6 +30,7 @@ public class ResourceNotFoundHandler {
     if (HtmlErrorPages.prefersHtml(request)) {
       return HtmlErrorPages.render(
           templateEngine,
+          request,
           HttpStatus.NOT_FOUND,
           "Not Found",
           exception.getMessage(),

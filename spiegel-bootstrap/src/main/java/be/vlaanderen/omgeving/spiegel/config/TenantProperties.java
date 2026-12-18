@@ -23,6 +23,14 @@ import java.util.Map;
  *     the tenant declares none
  * @param pageSize the number of members per page of a large property's list (ADR 0015, decision 7);
  *     {@link #DEFAULT_PAGE_SIZE} when omitted, at most {@link #MAX_PAGE_SIZE}
+ * @param title the tenant's human-readable title, used in the dataset description (FR-META-01) and
+ *     as the default title of its HTML pages; may be omitted
+ * @param description the tenant's human-readable description, used in the dataset description
+ *     (FR-META-01); may be omitted
+ * @param publisher the IRI of the tenant's publisher, as {@code dct:publisher} of the dataset
+ *     description (FR-META-01); may be omitted
+ * @param licence the IRI of the tenant's licence (FR-META-02), sent as a {@code Link} header with
+ *     {@code rel="license"} on every response and shown on every HTML page; may be omitted
  */
 public record TenantProperties(
     URI base,
@@ -32,7 +40,11 @@ public record TenantProperties(
     String jsonLdContext,
     List<String> largeProperties,
     Integer pageSize,
-    Map<String, String> prefixes) {
+    Map<String, String> prefixes,
+    String title,
+    String description,
+    URI publisher,
+    URI licence) {
 
   /**
    * The page size of a large property's list when the tenant configures none (ADR 0015, decision

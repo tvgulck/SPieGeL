@@ -12,6 +12,7 @@ import be.vlaanderen.omgeving.spiegel.adapter.in.rest.configuration.EndpointConf
 import be.vlaanderen.omgeving.spiegel.adapter.in.rest.configuration.TenantConfiguration;
 import be.vlaanderen.omgeving.spiegel.adapter.in.rest.configuration.WebAdapterConfiguration;
 import be.vlaanderen.omgeving.spiegel.adapter.in.rest.configuration.WebConfig;
+import be.vlaanderen.omgeving.spiegel.adapter.in.rest.metrics.MetricsRecorder;
 import be.vlaanderen.omgeving.spiegel.adapter.in.rest.model.exception.ContentNegotiationProblemHandler;
 import be.vlaanderen.omgeving.spiegel.adapter.in.rest.model.exception.ResourceNotFoundHandler;
 import be.vlaanderen.omgeving.spiegel.adapter.in.rest.tenant.TenantFilter;
@@ -117,6 +118,7 @@ class PagedListIntegrationTest {
     TenantResolver.class,
     TenantFilter.class,
     EndpointRouteRegistrar.class,
+    MetricsRecorder.class,
     ResourceNotFoundHandler.class,
     ContentNegotiationProblemHandler.class,
     WebConfig.class

@@ -125,6 +125,7 @@ nav:
       - 0030 Coding conventions: adr/0030-coding-conventions.md
       - 0031 Endpoints by kind: adr/0031-configure-endpoints-by-kind.md
       - 0032 Queries define a description: adr/0032-configured-queries-define-a-description.md
+      - 0033 Dataset description and operations: adr/0033-dataset-description-and-operations.md
       - Template: adr/template.md
   - Specifications:
       - 001 Dereference a resource as RDF:
@@ -137,3 +138,5 @@ nav:
           - Specification: specs/004-paged-lists/spec.md
       - 005 Server-rendered HTML pages as a negotiated format:
           - Specification: specs/005-html-pages/spec.md
+      - 006 Dataset description, licence, health and metrics:
+          - Specification: specs/006-meta-ops/spec.md

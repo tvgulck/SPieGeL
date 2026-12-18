@@ -3,6 +3,7 @@ package be.vlaanderen.omgeving.spiegel.adapter.in.rest.request;
 import be.vlaanderen.omgeving.spiegel.adapter.in.rest.configuration.EndpointConfiguration;
 import be.vlaanderen.omgeving.spiegel.adapter.in.rest.configuration.TenantConfiguration;
 import be.vlaanderen.omgeving.spiegel.adapter.in.rest.configuration.WebAdapterConfiguration;
+import be.vlaanderen.omgeving.spiegel.adapter.in.rest.metrics.MetricsRecorder;
 import be.vlaanderen.omgeving.spiegel.adapter.in.rest.tenant.TenantResolver;
 import be.vlaanderen.omgeving.spiegel.application.port.out.RateLimitPort;
 import jakarta.servlet.FilterChain;
@@ -59,16 +60,19 @@ public class RateLimitFilter extends OncePerRequestFilter {
   private final WebAdapterConfiguration configuration;
   private final RateLimitProperties properties;
   private final ObjectMapper objectMapper;
+  private final MetricsRecorder metrics;
 
   public RateLimitFilter(
       RateLimitPort rateLimitPort,
       WebAdapterConfiguration configuration,
       RateLimitProperties properties,
-      ObjectMapper objectMapper) {
+      ObjectMapper objectMapper,
+      MetricsRecorder metrics) {
     this.rateLimitPort = rateLimitPort;
     this.configuration = configuration;
     this.properties = properties;
     this.objectMapper = objectMapper;
+    this.metrics = metrics;
   }
 
   @Override
@@ -86,6 +90,8 @@ public class RateLimitFilter extends OncePerRequestFilter {
           RequestIdFilter.requestIdOf(request),
           tenantId,
           kind);
+      // NFR-OPS-05: every rate-limited request is counted per tenant and kind.
+      metrics.recordRateLimited(tenantId, kind);
       writeRateLimited(request, response);
       return;
     }

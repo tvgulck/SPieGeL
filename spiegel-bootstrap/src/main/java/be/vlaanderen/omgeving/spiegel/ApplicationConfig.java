@@ -18,6 +18,8 @@ import be.vlaanderen.omgeving.spiegel.config.DataSourceProperties;
 import be.vlaanderen.omgeving.spiegel.config.EndpointProperties;
 import be.vlaanderen.omgeving.spiegel.config.SpiegelProperties;
 import be.vlaanderen.omgeving.spiegel.config.TenantProperties;
+import be.vlaanderen.omgeving.spiegel.health.DataSourceHealthIndicator;
+import java.net.URI;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -73,7 +75,33 @@ public class ApplicationConfig {
         tenant.jsonLdContext(),
         tenant.largeProperties(),
         tenant.pageSize() != null ? tenant.pageSize() : TenantProperties.DEFAULT_PAGE_SIZE,
-        tenant.prefixes());
+        tenant.prefixes(),
+        datasetMetadataOf(tenant, properties.dataSources()));
+  }
+
+  /**
+   * Maps the tenant's dataset metadata (FR-META-01, FR-META-02), or {@code null} when the tenant
+   * configures none of it. The SPARQL endpoint of the tenant's default data source, when that is a
+   * SPARQL data source, is published as the dataset's access point.
+   */
+  private static TenantConfiguration.DatasetMetadata datasetMetadataOf(
+      TenantProperties tenant, Map<String, DataSourceProperties> dataSources) {
+    URI sparqlEndpoint = null;
+    if (tenant.defaultDataSource() != null) {
+      DataSourceProperties dataSource = dataSources.get(tenant.defaultDataSource());
+      if (dataSource != null && "sparql".equals(dataSource.kind())) {
+        sparqlEndpoint = dataSource.url();
+      }
+    }
+    if (tenant.title() == null
+        && tenant.description() == null
+        && tenant.publisher() == null
+        && tenant.licence() == null
+        && sparqlEndpoint == null) {
+      return null;
+    }
+    return new TenantConfiguration.DatasetMetadata(
+        tenant.title(), tenant.description(), tenant.publisher(), tenant.licence(), sparqlEndpoint);
   }
 
   private static Map<String, EndpointProperties> endpointsOf(TenantProperties tenant) {
@@ -151,5 +179,14 @@ public class ApplicationConfig {
   ResourceRepository resourceRepository(QueryCatalog queryCatalog) {
     DataSourceProperties dataSource = defaultDataSource();
     return new SparqlEndpointRepository(dataSource.url(), null, queryCatalog, dataSource.timeout());
+  }
+
+  /**
+   * The health indicator that checks every configured data source (NFR-OPS-04), exposed by the
+   * actuator at {@code /admin/health} together with the liveness and readiness probes.
+   */
+  @Bean
+  DataSourceHealthIndicator dataSourceHealthIndicator() {
+    return new DataSourceHealthIndicator(properties);
   }
 }

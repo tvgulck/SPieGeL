@@ -4,6 +4,7 @@ import be.vlaanderen.omgeving.spiegel.adapter.in.rest.configuration.DeploymentIn
 import be.vlaanderen.omgeving.spiegel.adapter.in.rest.configuration.EndpointConfiguration;
 import be.vlaanderen.omgeving.spiegel.adapter.in.rest.configuration.TenantConfiguration;
 import be.vlaanderen.omgeving.spiegel.adapter.in.rest.configuration.WebAdapterConfiguration;
+import be.vlaanderen.omgeving.spiegel.adapter.in.rest.metrics.MetricsRecorder;
 import be.vlaanderen.omgeving.spiegel.adapter.in.rest.tenant.TenantRequestCondition;
 import be.vlaanderen.omgeving.spiegel.application.port.in.GetResourceUseCase;
 import be.vlaanderen.omgeving.spiegel.application.port.out.DescriptionCache;
@@ -34,6 +35,7 @@ public class EndpointRouteRegistrar implements SmartInitializingSingleton {
   private final GetResourceUseCase useCase;
   private final DescriptionCache descriptionCache;
   private final DeploymentInfo deploymentInfo;
+  private final MetricsRecorder metricsRecorder;
 
   public EndpointRouteRegistrar(
       @Qualifier("requestMappingHandlerMapping") RequestMappingHandlerMapping handlerMapping,
@@ -41,13 +43,15 @@ public class EndpointRouteRegistrar implements SmartInitializingSingleton {
       org.thymeleaf.spring6.SpringTemplateEngine templateEngine,
       GetResourceUseCase useCase,
       DescriptionCache descriptionCache,
-      DeploymentInfo deploymentInfo) {
+      DeploymentInfo deploymentInfo,
+      MetricsRecorder metricsRecorder) {
     this.handlerMapping = handlerMapping;
     this.configuration = configuration;
     this.templateEngine = templateEngine;
     this.useCase = useCase;
     this.descriptionCache = descriptionCache;
     this.deploymentInfo = deploymentInfo;
+    this.metricsRecorder = metricsRecorder;
   }
 
   @Override
@@ -62,8 +66,28 @@ public class EndpointRouteRegistrar implements SmartInitializingSingleton {
           registerStatic(tenant, endpoint);
         }
       }
+      // Feature 006 (FR-META-01): every tenant also serves its dataset description at the fixed
+      // well-known path.
+      registerDatasetDescription(tenant);
     }
     registerFallback();
+  }
+
+  /**
+   * Registers the dataset description at {@code /.well-known/void} (FR-META-01), negotiated like a
+   * document (feature 005, ADR 0027).
+   */
+  private void registerDatasetDescription(TenantConfiguration tenant) {
+    DatasetDescriptionHandler handler = new DatasetDescriptionHandler(tenant, templateEngine);
+    Method method =
+        ReflectionUtils.findMethod(
+            DatasetDescriptionHandler.class, "describe", HttpServletRequest.class);
+    RequestMappingInfo info =
+        RequestMappingInfo.paths(DatasetDescriptionHandler.PATH)
+            .methods(RequestMethod.GET, RequestMethod.HEAD)
+            .customCondition(new TenantRequestCondition(tenant))
+            .build();
+    handlerMapping.registerMapping(info, handler, method);
   }
 
   private void registerFallback() {
@@ -98,7 +122,8 @@ public class EndpointRouteRegistrar implements SmartInitializingSingleton {
             useCase,
             descriptionCache,
             new EntityTags(deploymentInfo, tenant),
-            templateEngine);
+            templateEngine,
+            metricsRecorder);
     Method method =
         ReflectionUtils.findMethod(
             DocumentEndpointHandler.class, "describe", Map.class, HttpServletRequest.class);

@@ -25,9 +25,19 @@ public final class HtmlView {
 
   /** The template model of the description or list page of {@code rootUri}. */
   public static Map<String, Object> of(Model model, String rootUri, String documentUri) {
+    return of(model, rootUri, documentUri, null);
+  }
+
+  /**
+   * The template model of the description or list page of {@code rootUri}, with the tenant's
+   * licence (FR-META-02) shown in the footer when configured.
+   */
+  public static Map<String, Object> of(
+      Model model, String rootUri, String documentUri, String licence) {
     Map<String, Object> view = new LinkedHashMap<>();
     view.put("resourceUri", rootUri);
     view.put("documentUri", documentUri);
+    view.put("licence", licence);
     Resource root = model.createResource(rootUri);
     view.put("title", labelOf(model, root));
     view.put("types", typeLabels(model, root));

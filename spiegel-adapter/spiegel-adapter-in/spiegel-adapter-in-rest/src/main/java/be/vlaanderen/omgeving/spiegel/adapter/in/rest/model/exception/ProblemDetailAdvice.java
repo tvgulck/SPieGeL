@@ -54,6 +54,7 @@ public class ProblemDetailAdvice {
     if (HtmlErrorPages.prefersHtml(request)) {
       return HtmlErrorPages.render(
           templateEngine,
+          request,
           HttpStatus.BAD_GATEWAY,
           "Bad Gateway",
           "The data source answered with an error",
@@ -80,6 +81,7 @@ public class ProblemDetailAdvice {
     if (HtmlErrorPages.prefersHtml(request)) {
       return HtmlErrorPages.render(
           templateEngine,
+          request,
           HttpStatus.GATEWAY_TIMEOUT,
           "Gateway Timeout",
           "The data source did not answer within the time-out",
@@ -107,6 +109,7 @@ public class ProblemDetailAdvice {
     if (HtmlErrorPages.prefersHtml(request)) {
       return HtmlErrorPages.render(
           templateEngine,
+          request,
           HttpStatus.INTERNAL_SERVER_ERROR,
           "Internal Server Error",
           "An unexpected error occurred.",
