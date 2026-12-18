@@ -1,6 +1,6 @@
 # 0027. Render HTML on the server, as one more format of the same description, with islands for interaction
 
-- **Status:** Proposed
+- **Status:** Accepted (implemented in feature 005, branch `001-dereference-resource-as-rdf`)
 - **Date:** 2026-10-27
 
 ## Context

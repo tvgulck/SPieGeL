@@ -135,3 +135,5 @@ nav:
           - Specification: specs/003-framed-json-ld-and-plain-json/spec.md
       - 004 Paged lists of large properties and incoming relations:
           - Specification: specs/004-paged-lists/spec.md
+      - 005 Server-rendered HTML pages as a negotiated format:
+          - Specification: specs/005-html-pages/spec.md
