@@ -223,16 +223,16 @@ class Story3ContentNegotiationTest {
   }
 
   @Test
-  void defaultsToTurtleWithoutAcceptHeaderOrWithWildcardOnly() throws Exception {
-    // AC-3.4: no Accept header, or only */*, gives Turtle.
+  void defaultsToHtmlWithoutAcceptHeaderOrWithWildcardOnly() throws Exception {
+    // AC-3.4, amended by feature 005 (ADR 0027): no Accept header, or only */*, gives HTML.
     mockMvc
         .perform(get(DOCUMENT).with(serverName("data.example.org")))
         .andExpect(status().isOk())
-        .andExpect(content().contentTypeCompatibleWith("text/turtle"));
+        .andExpect(content().contentTypeCompatibleWith("text/html"));
     mockMvc
         .perform(get(DOCUMENT).with(serverName("data.example.org")).header("Accept", "*/*"))
         .andExpect(status().isOk())
-        .andExpect(content().contentTypeCompatibleWith("text/turtle"));
+        .andExpect(content().contentTypeCompatibleWith("text/html"));
   }
 
   @Test
@@ -312,7 +312,7 @@ class Story3ContentNegotiationTest {
     expected.put(".rdf", "application/rdf+xml");
     expected.put(".jsonld", "application/ld+json");
     expected.put(".rj", "application/rdf+json");
-    assertThat(links).hasSize(5);
+    assertThat(links).hasSize(6);
     for (Map.Entry<String, String> entry : expected.entrySet()) {
       assertThat(links)
           .as("Link alternate for %s", entry.getKey())
@@ -341,22 +341,19 @@ class Story3ContentNegotiationTest {
             .andExpect(header().string("Content-Location", BASE + DOCUMENT + ".ttl"))
             .andExpect(header().string("Access-Control-Allow-Origin", "*"))
             .andReturn();
-    assertThat(result.getResponse().getHeaders("Link")).hasSize(5);
+    assertThat(result.getResponse().getHeaders("Link")).hasSize(6);
   }
 
   @Test
-  void rejectsHtmlOnlyAcceptWithNotAcceptableButAcceptsPlainJson() throws Exception {
-    // AC-3.11, amended by feature 003: Accept: text/html only gives 406 not-acceptable; plain
-    // application/json is now accepted (FR-CN-11, ADR 0017 decision 6) and is served the same
-    // framed
-    // JSON-LD document as application/ld+json — this tenant configures no context, so the two
-    // bodies
-    // are identical and neither carries a context Link header.
+  void servesHtmlForHtmlOnlyAcceptAndAcceptsPlainJson() throws Exception {
+    // AC-3.11, amended by feature 005 (ADR 0027): Accept: text/html only gives the HTML page (200,
+    // not 406); plain application/json is accepted (FR-CN-11, ADR 0017 decision 6) and is
+    // served the same framed JSON-LD document as application/ld+json — this tenant configures no
+    // context, so the two bodies are identical and neither carries a context Link header.
     mockMvc
         .perform(get(DOCUMENT).with(serverName("data.example.org")).header("Accept", "text/html"))
-        .andExpect(status().isNotAcceptable())
-        .andExpect(content().contentTypeCompatibleWith("application/problem+json"))
-        .andExpect(jsonPath("$.type").value(NOT_ACCEPTABLE_TYPE));
+        .andExpect(status().isOk())
+        .andExpect(content().contentTypeCompatibleWith("text/html"));
     MvcResult json =
         mockMvc
             .perform(
@@ -378,7 +375,7 @@ class Story3ContentNegotiationTest {
     assertThat(json.getResponse().getContentAsString())
         .isEqualTo(jsonLd.getResponse().getContentAsString());
     // Plain JSON is not an alternate suffix format: still exactly five alternates.
-    assertThat(json.getResponse().getHeaders("Link")).hasSize(5);
+    assertThat(json.getResponse().getHeaders("Link")).hasSize(6);
   }
 
   @Test

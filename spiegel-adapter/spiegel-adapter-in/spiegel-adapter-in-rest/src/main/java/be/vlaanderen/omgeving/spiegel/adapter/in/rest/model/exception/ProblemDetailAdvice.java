@@ -42,9 +42,23 @@ public class ProblemDetailAdvice {
 
   private static final Logger log = LoggerFactory.getLogger(ProblemDetailAdvice.class);
 
+  private final org.thymeleaf.spring6.SpringTemplateEngine templateEngine;
+
+  public ProblemDetailAdvice(org.thymeleaf.spring6.SpringTemplateEngine templateEngine) {
+    this.templateEngine = templateEngine;
+  }
+
   @ExceptionHandler(SourceException.class)
-  public ResponseEntity<ProblemDetail> handleSourceError(
+  public ResponseEntity<?> handleSourceError(
       SourceException exception, HttpServletRequest request) {
+    if (HtmlErrorPages.prefersHtml(request)) {
+      return HtmlErrorPages.render(
+          templateEngine,
+          HttpStatus.BAD_GATEWAY,
+          "Bad Gateway",
+          "The data source answered with an error",
+          RequestIdFilter.instanceOf(request).toString());
+    }
     String requestId = RequestIdFilter.requestIdOf(request);
     // The data source's message, a query text and the stack trace stay in the log only (AC-4.2).
     log.error("Request {} failed: the data source answered with an error", requestId, exception);
@@ -61,8 +75,16 @@ public class ProblemDetailAdvice {
   }
 
   @ExceptionHandler(SourceTimeoutException.class)
-  public ResponseEntity<ProblemDetail> handleSourceTimeout(
+  public ResponseEntity<?> handleSourceTimeout(
       SourceTimeoutException exception, HttpServletRequest request) {
+    if (HtmlErrorPages.prefersHtml(request)) {
+      return HtmlErrorPages.render(
+          templateEngine,
+          HttpStatus.GATEWAY_TIMEOUT,
+          "Gateway Timeout",
+          "The data source did not answer within the time-out",
+          RequestIdFilter.instanceOf(request).toString());
+    }
     String requestId = RequestIdFilter.requestIdOf(request);
     log.error(
         "Request {} failed: the data source did not answer within the time-out",
@@ -81,8 +103,15 @@ public class ProblemDetailAdvice {
   }
 
   @ExceptionHandler(Exception.class)
-  public ResponseEntity<ProblemDetail> handleUnexpected(
-      Exception exception, HttpServletRequest request) {
+  public ResponseEntity<?> handleUnexpected(Exception exception, HttpServletRequest request) {
+    if (HtmlErrorPages.prefersHtml(request)) {
+      return HtmlErrorPages.render(
+          templateEngine,
+          HttpStatus.INTERNAL_SERVER_ERROR,
+          "Internal Server Error",
+          "An unexpected error occurred.",
+          RequestIdFilter.instanceOf(request).toString());
+    }
     String requestId = RequestIdFilter.requestIdOf(request);
     // A generic title and no detail: the cause is only in the log, under the request identifier
     // (AC-4.8, ADR 0016 decision 3).

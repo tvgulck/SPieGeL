@@ -289,8 +289,9 @@ class FramedJsonLdIntegrationTest {
     assertThat(json.getResponse().getContentAsString())
         .isEqualTo(jsonLd.getResponse().getContentAsString());
     List<String> links = json.getResponse().getHeaders(HttpHeaders.LINK);
-    // The five format alternates, plus the context link for the plain JSON variant.
-    assertThat(links).hasSize(6);
+    // The six format alternates (five RDF formats plus HTML, feature 005), plus the context link
+    // for the plain JSON variant.
+    assertThat(links).hasSize(7);
     assertThat(links)
         .contains("<" + CONTEXT_URI + ">; rel=\"http://www.w3.org/ns/json-ld#context\"");
   }

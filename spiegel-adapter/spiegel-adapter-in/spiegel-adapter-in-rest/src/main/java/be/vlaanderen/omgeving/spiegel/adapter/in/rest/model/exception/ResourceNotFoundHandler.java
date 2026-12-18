@@ -19,9 +19,22 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
 @RestControllerAdvice
 public class ResourceNotFoundHandler {
 
+  private final org.thymeleaf.spring6.SpringTemplateEngine templateEngine;
+
+  public ResourceNotFoundHandler(org.thymeleaf.spring6.SpringTemplateEngine templateEngine) {
+    this.templateEngine = templateEngine;
+  }
+
   @ExceptionHandler(ResourceNotFoundException.class)
-  public ResponseEntity<ProblemDetail> handle(
-      ResourceNotFoundException exception, HttpServletRequest request) {
+  public ResponseEntity<?> handle(ResourceNotFoundException exception, HttpServletRequest request) {
+    if (HtmlErrorPages.prefersHtml(request)) {
+      return HtmlErrorPages.render(
+          templateEngine,
+          HttpStatus.NOT_FOUND,
+          "Not Found",
+          exception.getMessage(),
+          RequestIdFilter.instanceOf(request).toString());
+    }
     ProblemDetail problem =
         ProblemDetail.forStatusAndDetail(HttpStatus.NOT_FOUND, exception.getMessage());
     problem.setType(NotFoundFallbackHandler.NOT_FOUND_TYPE);

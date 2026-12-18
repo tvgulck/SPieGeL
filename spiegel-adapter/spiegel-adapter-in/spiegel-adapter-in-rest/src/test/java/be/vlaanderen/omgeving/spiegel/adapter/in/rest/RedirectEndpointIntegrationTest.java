@@ -138,6 +138,8 @@ class RedirectEndpointIntegrationTest {
   /** Asserts the {@code 404} problem response of a request that matches no endpoint. */
   private void assertNotFound(org.springframework.test.web.servlet.ResultActions resultActions)
       throws Exception {
+    // Feature 005 serves HTML errors to clients without an Accept header; ask for Turtle to keep
+    // the problem+json assertions.
     resultActions
         .andExpect(status().isNotFound())
         .andExpect(content().contentTypeCompatibleWith("application/problem+json"))
@@ -223,7 +225,8 @@ class RedirectEndpointIntegrationTest {
                       request.setRemoteAddr("10.9.9.9");
                       request.addHeader("X-Forwarded-Host", "data.example.org");
                       return request;
-                    }));
+                    })
+                .accept("text/turtle"));
     assertNotFound(resultActions);
   }
 
@@ -243,6 +246,6 @@ class RedirectEndpointIntegrationTest {
   }
 
   private void assertThatThrownAsNotFound(String path, String host) throws Exception {
-    assertNotFound(mockMvc.perform(get(path).with(serverName(host))));
+    assertNotFound(mockMvc.perform(get(path).with(serverName(host)).accept("text/turtle")));
   }
 }

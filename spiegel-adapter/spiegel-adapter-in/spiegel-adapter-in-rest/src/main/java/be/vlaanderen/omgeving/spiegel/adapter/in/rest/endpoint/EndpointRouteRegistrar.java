@@ -30,6 +30,7 @@ public class EndpointRouteRegistrar implements SmartInitializingSingleton {
 
   private final RequestMappingHandlerMapping handlerMapping;
   private final WebAdapterConfiguration configuration;
+  private final org.thymeleaf.spring6.SpringTemplateEngine templateEngine;
   private final GetResourceUseCase useCase;
   private final DescriptionCache descriptionCache;
   private final DeploymentInfo deploymentInfo;
@@ -37,11 +38,13 @@ public class EndpointRouteRegistrar implements SmartInitializingSingleton {
   public EndpointRouteRegistrar(
       @Qualifier("requestMappingHandlerMapping") RequestMappingHandlerMapping handlerMapping,
       WebAdapterConfiguration configuration,
+      org.thymeleaf.spring6.SpringTemplateEngine templateEngine,
       GetResourceUseCase useCase,
       DescriptionCache descriptionCache,
       DeploymentInfo deploymentInfo) {
     this.handlerMapping = handlerMapping;
     this.configuration = configuration;
+    this.templateEngine = templateEngine;
     this.useCase = useCase;
     this.descriptionCache = descriptionCache;
     this.deploymentInfo = deploymentInfo;
@@ -64,7 +67,7 @@ public class EndpointRouteRegistrar implements SmartInitializingSingleton {
   }
 
   private void registerFallback() {
-    NotFoundFallbackHandler handler = new NotFoundFallbackHandler();
+    NotFoundFallbackHandler handler = new NotFoundFallbackHandler(templateEngine);
     Method method =
         ReflectionUtils.findMethod(
             NotFoundFallbackHandler.class, "handle", HttpServletRequest.class);
@@ -90,7 +93,12 @@ public class EndpointRouteRegistrar implements SmartInitializingSingleton {
   private void registerDocument(TenantConfiguration tenant, EndpointConfiguration endpoint) {
     DocumentEndpointHandler handler =
         new DocumentEndpointHandler(
-            tenant, endpoint, useCase, descriptionCache, new EntityTags(deploymentInfo, tenant));
+            tenant,
+            endpoint,
+            useCase,
+            descriptionCache,
+            new EntityTags(deploymentInfo, tenant),
+            templateEngine);
     Method method =
         ReflectionUtils.findMethod(
             DocumentEndpointHandler.class, "describe", Map.class, HttpServletRequest.class);

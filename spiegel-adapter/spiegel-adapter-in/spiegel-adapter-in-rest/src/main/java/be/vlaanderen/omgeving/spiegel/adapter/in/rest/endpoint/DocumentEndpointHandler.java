@@ -18,7 +18,6 @@ import java.io.ByteArrayOutputStream;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -37,6 +36,8 @@ import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.thymeleaf.context.Context;
+import org.thymeleaf.spring6.SpringTemplateEngine;
 
 /**
  * One {@code document} endpoint: answers with the RDF description of the resource whose URI is the
@@ -134,18 +135,21 @@ public class DocumentEndpointHandler {
   private final ContentNegotiator negotiator = new ContentNegotiator();
   private final RdfGraphToJenaMapper mapper = new RdfGraphToJenaMapper();
   private final FramedJsonLdWriter framedJsonLd = new FramedJsonLdWriter();
+  private final SpringTemplateEngine templateEngine;
 
   public DocumentEndpointHandler(
       TenantConfiguration tenant,
       EndpointConfiguration endpoint,
       GetResourceUseCase useCase,
       DescriptionCache descriptionCache,
-      EntityTags entityTags) {
+      EntityTags entityTags,
+      SpringTemplateEngine templateEngine) {
     this.tenant = tenant;
     this.endpoint = endpoint;
     this.useCase = useCase;
     this.descriptionCache = descriptionCache;
     this.entityTags = entityTags;
+    this.templateEngine = templateEngine;
   }
 
   /**
@@ -160,7 +164,7 @@ public class DocumentEndpointHandler {
   public ResponseEntity<?> describe(
       @PathVariable Map<String, String> pathVariables, HttpServletRequest request) {
     ContentNegotiator.Negotiation negotiation = negotiator.negotiate(request);
-    if (negotiation.candidates().isEmpty()) {
+    if (negotiation.candidates().isEmpty() && !negotiation.html()) {
       throw new NotAcceptableException(
           "None of the offered formats (Turtle, JSON-LD also as plain application/json, N-Triples,"
               + " RDF/XML, RDF/JSON) is acceptable to the client",
@@ -183,7 +187,11 @@ public class DocumentEndpointHandler {
 
     // ADR 0020: the tag of the negotiated variant is computed from the key, the versions and the
     // variant alone, so a matching If-None-Match is answered without a query and serialisation.
-    String etag = entityTags.weakTag(cacheKey, negotiation.candidates().get(0).mediaType());
+    org.springframework.http.MediaType etagMediaType =
+        negotiation.html()
+            ? ContentNegotiator.HTML_MEDIA_TYPE
+            : negotiation.candidates().get(0).mediaType();
+    String etag = entityTags.weakTag(cacheKey, etagMediaType);
     String ifNoneMatch = request.getHeader(HttpHeaders.IF_NONE_MATCH);
     if (ifNoneMatch != null && EntityTags.matches(ifNoneMatch, etag)) {
       return ResponseEntity.status(HttpStatus.NOT_MODIFIED)
@@ -209,6 +217,13 @@ public class DocumentEndpointHandler {
       rootUri = resourceUri;
     }
 
+    String listQueryForHtml = list != null ? list.query() : null;
+    if (negotiation.html()) {
+      // Feature 005 (ADR 0027): HTML is one more format of the same description, rendered on the
+      // server from the same cached graph.
+      return htmlResponse(
+          request, model, rootUri, documentUri, cacheKey, negotiation, listQueryForHtml);
+    }
     RdfFormat.Variant variant = chooseWritableFormat(negotiation, model);
     String contextUri = HydraListPage.isListPage(model) ? hydraContextUri() : contextUri();
     String listQuery = list != null ? list.query() : null;
@@ -399,6 +414,53 @@ public class DocumentEndpointHandler {
   }
 
   /**
+   * Renders the description or list page as HTML (feature 005, ADR 0027): the same graph, the same
+   * cache entry, the same entity tag per variant; the {@code .html} suffix URL as {@code
+   * Content-Location} when negotiated by {@code Accept}.
+   */
+  private ResponseEntity<?> htmlResponse(
+      HttpServletRequest request,
+      Model model,
+      String rootUri,
+      String documentUri,
+      DescriptionCache.CacheKey cacheKey,
+      ContentNegotiator.Negotiation negotiation,
+      String listQuery) {
+    String html =
+        templateEngine.process(
+            "description", new Context(Locale.ENGLISH, HtmlView.of(model, rootUri, documentUri)));
+    ResponseEntity.BodyBuilder response =
+        ResponseEntity.ok()
+            .contentType(ContentNegotiator.HTML_MEDIA_TYPE)
+            .header(
+                HttpHeaders.ETAG, entityTags.weakTag(cacheKey, ContentNegotiator.HTML_MEDIA_TYPE))
+            .header(HttpHeaders.CACHE_CONTROL, CACHE_CONTROL)
+            .header(
+                HttpHeaders.LINK,
+                linkHeaders(request, null, contextUri(), listQuery).toArray(new String[0]))
+            .header(HttpHeaders.ACCESS_CONTROL_ALLOW_ORIGIN, "*")
+            .header(HttpHeaders.ACCESS_CONTROL_EXPOSE_HEADERS, "Link, Location, Content-Location")
+            .header("Content-Security-Policy", "default-src 'self'");
+    if (negotiation.byAccept()) {
+      response
+          .header(HttpHeaders.VARY, HttpHeaders.ACCEPT)
+          .header(HttpHeaders.CONTENT_LOCATION, htmlUrl(request, listQuery));
+    }
+    if (HttpMethod.HEAD.matches(request.getMethod())) {
+      return response.body(null);
+    }
+    return response.body(html);
+  }
+
+  /** The absolute {@code .html} URL of the requested document or list. */
+  private String htmlUrl(HttpServletRequest request, String listQuery) {
+    return tenant.base()
+        + request.getRequestURI()
+        + ".html"
+        + (listQuery == null || listQuery.isEmpty() ? "" : "?" + listQuery);
+  }
+
+  /**
    * The {@code Link} header values: an {@code alternate} for each of the five formats (AC-3.9), and
    * for the plain JSON variant of JSON-LD also the context, as JSON-LD 1.1 allows for a document
    * served as {@code application/json} (ADR 0017, decision 6). Plain JSON is not an alternate of
@@ -408,7 +470,7 @@ public class DocumentEndpointHandler {
   private List<String> linkHeaders(
       HttpServletRequest request, RdfFormat.Variant variant, String contextUri, String listQuery) {
     List<String> links = new ArrayList<>(alternateLinks(request, listQuery));
-    if (variant.plainJson() && contextUri != null) {
+    if (variant != null && variant.plainJson() && contextUri != null) {
       links.add("<" + contextUri + ">; rel=\"http://www.w3.org/ns/json-ld#context\"");
     }
     return links;
@@ -416,15 +478,22 @@ public class DocumentEndpointHandler {
 
   /** The {@code Link} header values with an {@code alternate} for each of the five formats. */
   private List<String> alternateLinks(HttpServletRequest request, String listQuery) {
-    return Arrays.stream(RdfFormat.values())
-        .map(
-            format ->
-                "<"
-                    + suffixUrl(request, format, listQuery)
-                    + ">; rel=\"alternate\"; type=\""
-                    + format.mediaType()
-                    + "\"")
-        .toList();
+    List<String> links = new ArrayList<>();
+    for (RdfFormat format : RdfFormat.values()) {
+      links.add(
+          "<"
+              + suffixUrl(request, format, listQuery)
+              + ">; rel=\"alternate\"; type=\""
+              + format.mediaType()
+              + "\"");
+    }
+    links.add(
+        "<"
+            + htmlUrl(request, listQuery)
+            + ">; rel=\"alternate\"; type=\""
+            + ContentNegotiator.HTML_MEDIA_TYPE
+            + "\"");
+    return links;
   }
 
   /**

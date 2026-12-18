@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="nl" xmlns:th="http://www.thymeleaf.org">
+<head>
+  <meta charset="utf-8">
+  <title th:text="${title}">Resource</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+</head>
+<body>
+  <vl-page>
+    <header>
+      <h1 th:text="${title}">Resource</h1>
+      <p><a th:href="${documentUri}" th:text="${documentUri}">document</a></p>
+      <p th:if="${!types.isEmpty()}">
+        Type: <span th:each="type, iter : ${types}" th:text="${type} + (${!iter.last} ? ', ' : '')">type</span>
+      </p>
+    </header>
+    <main>
+      <table th:if="${!isList}">
+        <tbody>
+          <tr th:each="row : ${rows}">
+            <th th:text="${row.predicate}">predicate</th>
+            <td>
+              <span th:each="value : ${row.values}">
+                <a th:if="${value.link != null}" th:href="${value.link}" th:text="${value.text}">value</a>
+                <span th:if="${value.link == null}" th:text="${value.text}">value</span>
+                <ul th:if="${value.nested != null}">
+                  <li th:each="nested : ${value.nested}">
+                    <span th:text="${nested.predicate}">p</span>:
+                    <span th:each="nv : ${nested.values}" th:text="${nv.text}">v</span>
+                  </li>
+                </ul>
+              </span>
+            </td>
+          </tr>
+        </tbody>
+      </table>
+      <section th:if="${isList}">
+        <h2>Collection</h2>
+        <ul>
+          <li th:each="member : ${members}">
+            <a th:href="${member.uri}" th:text="${member.label}">member</a>
+          </li>
+        </ul>
+      </section>
+      <nav th:if="${!listLinks.isEmpty()}">
+        <h2>Lists</h2>
+        <ul>
+          <li th:each="link : ${listLinks}"><a th:href="${link}" th:text="${link}">list</a></li>
+        </ul>
+      </nav>
+    </main>
+  </vl-page>
+</body>
+</html>

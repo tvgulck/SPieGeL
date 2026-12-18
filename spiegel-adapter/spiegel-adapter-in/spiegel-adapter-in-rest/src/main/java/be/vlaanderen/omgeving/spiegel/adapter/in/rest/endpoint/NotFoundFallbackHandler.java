@@ -20,6 +20,12 @@ import org.springframework.http.ResponseEntity;
  */
 public class NotFoundFallbackHandler {
 
+  private final org.thymeleaf.spring6.SpringTemplateEngine templateEngine;
+
+  public NotFoundFallbackHandler(org.thymeleaf.spring6.SpringTemplateEngine templateEngine) {
+    this.templateEngine = templateEngine;
+  }
+
   /** The problem type of a {@code 404} (FR-4). */
   public static final URI NOT_FOUND_TYPE = URI.create("https://w3id.org/spiegel/problem/not-found");
 
@@ -37,7 +43,19 @@ public class NotFoundFallbackHandler {
    * @return the {@code 404} problem response for {@code GET} and {@code HEAD}, the {@code 405}
    *     problem response with {@code Allow: GET, HEAD} for every other method
    */
-  public ResponseEntity<ProblemDetail> handle(HttpServletRequest request) {
+  public ResponseEntity<?> handle(HttpServletRequest request) {
+    if (be.vlaanderen.omgeving.spiegel.adapter.in.rest.model.exception.HtmlErrorPages.prefersHtml(
+        request)) {
+      boolean get =
+          HttpMethod.GET.matches(request.getMethod())
+              || HttpMethod.HEAD.matches(request.getMethod());
+      return be.vlaanderen.omgeving.spiegel.adapter.in.rest.model.exception.HtmlErrorPages.render(
+          templateEngine,
+          get ? HttpStatus.NOT_FOUND : HttpStatus.METHOD_NOT_ALLOWED,
+          get ? "Not Found" : "Method Not Allowed",
+          get ? "No endpoint matches this request" : "Only GET and HEAD requests are allowed",
+          RequestIdFilter.instanceOf(request).toString());
+    }
     String method = request.getMethod();
     if (HttpMethod.GET.matches(method) || HttpMethod.HEAD.matches(method)) {
       return notFound(request);

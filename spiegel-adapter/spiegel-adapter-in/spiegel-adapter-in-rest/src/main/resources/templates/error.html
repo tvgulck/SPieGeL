@@ -1,0 +1,14 @@
+<!DOCTYPE html>
+<html lang="nl" xmlns:th="http://www.thymeleaf.org">
+<head>
+  <meta charset="utf-8">
+  <title th:text="${status} + ' ' + ${title}">Error</title>
+</head>
+<body>
+  <main>
+    <h1 th:text="${status} + ' ' + ${title}">Error</h1>
+    <p th:text="${detail}">detail</p>
+    <p th:if="${instance != null}">Request id: <span th:text="${instance}">id</span></p>
+  </main>
+</body>
+</html>

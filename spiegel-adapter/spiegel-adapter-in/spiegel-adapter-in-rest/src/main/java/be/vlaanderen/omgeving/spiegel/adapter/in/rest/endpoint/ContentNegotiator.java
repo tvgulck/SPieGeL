@@ -33,14 +33,27 @@ import org.springframework.http.MediaType;
 public class ContentNegotiator {
 
   /** The outcome of negotiating the request's format. */
-  public record Negotiation(List<RdfFormat.Variant> candidates, boolean byAccept) {
+  public record Negotiation(List<RdfFormat.Variant> candidates, boolean byAccept, boolean html) {
 
     /**
-     * The variants to try, best first. A suffix or {@code _format} gives exactly one variant; an
-     * {@code Accept} header gives every acceptable variant, best first.
+     * The RDF variants to try, best first. A suffix or {@code _format} gives exactly one variant;
+     * an {@code Accept} header gives every acceptable variant, best first. {@code html} tells
+     * whether the HTML page is served instead (feature 005, ADR 0027): HTML is the default when the
+     * client sends no {@code Accept} header, and wins when the client asks for {@code text/html}
+     * with at least the best quality of the RDF formats.
      */
-    public Negotiation {}
+    public Negotiation {
+      if (html && !candidates.isEmpty()) {
+        // keep candidates for the Link headers, but html wins
+      }
+    }
   }
+
+  /** The format token of the HTML page: suffix {@code .html} and {@code _format=html}. */
+  public static final String HTML_TOKEN = "html";
+
+  /** The media type of the HTML page (ADR 0027). */
+  public static final MediaType HTML_MEDIA_TYPE = MediaType.TEXT_HTML;
 
   private static final Pattern MEDIA_RANGE =
       Pattern.compile("(\\*|[a-zA-Z0-9!#$&^_.'+-]+)\\s*/\\s*(\\*|[a-zA-Z0-9!#$&^_.'+-]+)");
@@ -56,13 +69,44 @@ public class ContentNegotiator {
    * @throws NotAcceptableException when {@code _format} names no offered format (AC-3.12)
    */
   public Negotiation negotiate(HttpServletRequest request) {
+    String suffix = (String) request.getAttribute(TenantFilter.FORMAT_SUFFIX_ATTRIBUTE);
+    String parameter = request.getParameter("_format");
+    boolean suffixHtml = suffix != null && suffix.equalsIgnoreCase("." + HTML_TOKEN);
+    boolean parameterHtml = HTML_TOKEN.equalsIgnoreCase(parameter);
+    if (suffixHtml && parameter != null && !parameterHtml) {
+      throw new InvalidRequestException(
+          "The format suffix .html and the _format parameter " + parameter + " disagree");
+    }
+    if (suffixHtml || parameterHtml) {
+      return new Negotiation(List.of(), false, true);
+    }
     RdfFormat suffixFormat = suffixFormat(request);
     RdfFormat parameterFormat = parameterFormat(request);
     if (suffixFormat != null || parameterFormat != null) {
       RdfFormat explicit = suffixFormat != null ? suffixFormat : parameterFormat;
-      return new Negotiation(List.of(new RdfFormat.Variant(explicit)), false);
+      return new Negotiation(List.of(new RdfFormat.Variant(explicit)), false, false);
     }
-    return new Negotiation(rankByAccept(request.getHeader(HttpHeaders.ACCEPT)), true);
+    String accept = request.getHeader(HttpHeaders.ACCEPT);
+    List<RdfFormat.Variant> ranked = rankByAccept(accept);
+    if (accept == null || accept.isBlank()) {
+      // Feature 005 (ADR 0027): HTML is the default format for a client that sends no Accept.
+      return new Negotiation(ranked, true, true);
+    }
+    double htmlQ = htmlQuality(accept);
+    double bestRdfQ = ranked.isEmpty() ? 0.0 : -qualityOf(ranked.get(0), parseAccept(accept));
+    boolean html = htmlQ > 0 && htmlQ >= bestRdfQ;
+    return new Negotiation(ranked, true, html);
+  }
+
+  /** The best quality at which the Accept header allows {@code text/html}; 0 when it does not. */
+  private static double htmlQuality(String accept) {
+    double best = 0.0;
+    for (MediaRange range : parseAccept(accept)) {
+      if (matches(HTML_MEDIA_TYPE, range) && range.quality() > best) {
+        best = range.quality();
+      }
+    }
+    return best;
   }
 
   private RdfFormat suffixFormat(HttpServletRequest request) {

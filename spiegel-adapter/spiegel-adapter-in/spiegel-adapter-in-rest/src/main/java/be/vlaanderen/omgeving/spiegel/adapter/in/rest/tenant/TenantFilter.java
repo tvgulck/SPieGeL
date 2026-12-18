@@ -34,7 +34,8 @@ public class TenantFilter extends OncePerRequestFilter {
   public static final String FORMAT_SUFFIX_ATTRIBUTE = TenantFilter.class.getName() + ".suffix";
 
   /** The recognised format suffixes (FR-3). */
-  public static final Set<String> FORMAT_SUFFIXES = Set.of("ttl", "nt", "rdf", "jsonld", "rj");
+  public static final Set<String> FORMAT_SUFFIXES =
+      Set.of("ttl", "nt", "rdf", "jsonld", "rj", "html");
 
   /** The parsed path templates of the endpoint paths, cached by template. */
   private static final ConcurrentHashMap<String, PathPattern> PATTERNS = new ConcurrentHashMap<>();
