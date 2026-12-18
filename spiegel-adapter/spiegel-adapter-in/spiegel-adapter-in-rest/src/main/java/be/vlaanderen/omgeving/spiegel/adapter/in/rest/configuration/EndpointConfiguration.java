@@ -20,6 +20,9 @@ package be.vlaanderen.omgeving.spiegel.adapter.in.rest.configuration;
  *     0032, decision 4); {@code default} when the endpoint configures no profiles
  * @param dataSource the name of the data source this endpoint uses (ADR 0031, decision 10); {@code
  *     null} for the tenant's default data source
+ * @param describes whether a {@code document} endpoint describes only the resource ({@code
+ *     resource}, the default, FR-URI-12 phase 1) or the document together with every resource whose
+ *     URI is a fragment of it ({@code document-and-fragments}, FR-URI-03/FR-URI-12 phase 2)
  */
 public record EndpointConfiguration(
     Kind kind,
@@ -29,12 +32,28 @@ public record EndpointConfiguration(
     String resource,
     java.util.List<String> profiles,
     String defaultProfile,
-    String dataSource) {
+    String dataSource,
+    String describes) {
+
+  /** The default {@code describes} mode: the document describes only the resource. */
+  public static final String DESCRIBES_RESOURCE = "resource";
+
+  /** The {@code describes} mode of a document with all its hash URIs (FR-URI-12, phase 2). */
+  public static final String DESCRIBES_DOCUMENT_AND_FRAGMENTS = "document-and-fragments";
 
   /** Constructor without profiles: only the {@code default} profile (ADR 0032, decision 4). */
   public EndpointConfiguration(
       Kind kind, String path, String location, int status, String resource) {
-    this(kind, path, location, status, resource, java.util.List.of(), "default", null);
+    this(
+        kind,
+        path,
+        location,
+        status,
+        resource,
+        java.util.List.of(),
+        "default",
+        null,
+        DESCRIBES_RESOURCE);
   }
 
   /** Constructor without a data source: the tenant's default data source. */
@@ -46,7 +65,8 @@ public record EndpointConfiguration(
       String resource,
       java.util.List<String> profiles,
       String defaultProfile) {
-    this(kind, path, location, status, resource, profiles, defaultProfile, null);
+    this(
+        kind, path, location, status, resource, profiles, defaultProfile, null, DESCRIBES_RESOURCE);
   }
 
   /** The endpoint kinds the web adapter can register (ADR 0031, decision 2). */

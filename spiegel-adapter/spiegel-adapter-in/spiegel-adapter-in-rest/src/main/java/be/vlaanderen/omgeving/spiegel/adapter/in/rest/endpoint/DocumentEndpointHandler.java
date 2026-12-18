@@ -614,6 +614,9 @@ public class DocumentEndpointHandler {
     String pad = path.substring(0, path.lastIndexOf('/'));
     String localid = resourceUri.substring(resourceUri.lastIndexOf('/') + 1);
     Map<String, String> variables = new LinkedHashMap<>(pathVariables);
+    // FR-URI-12 (phase 2): the describes mode travels with the resource, so the SPARQL side can
+    // add the fragment queries of a document that describes its hash URIs too.
+    variables.put("describes", endpoint.describes() != null ? endpoint.describes() : "resource");
     if (list != null) {
       if (list.property() != null) {
         variables.put("property", expand(tenant, list.property()));

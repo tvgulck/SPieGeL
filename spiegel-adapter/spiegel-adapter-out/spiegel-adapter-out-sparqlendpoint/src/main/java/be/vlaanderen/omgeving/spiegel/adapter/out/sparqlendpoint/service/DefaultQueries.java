@@ -113,7 +113,33 @@ public final class DefaultQueries {
       }
       """;
 
+  /**
+   * The triples of every resource whose URI is a fragment of the resource's URI (FR-URI-12, phase
+   * 2; open question 47, decided here by the start of the URI): a document that describes its hash
+   * URIs too, such as an `ns` page for a vocabulary, holds the terms' own triples as well. The
+   * fragments are found by the start of their URI, so no `rdfs:isDefinedBy` is required in the
+   * data.
+   */
+  private static final String FRAGMENT_TRIPLES =
+      """
+      CONSTRUCT {
+        ?fragment ?p ?o .
+      }
+      WHERE {
+        ?fragment ?p ?o .
+        FILTER (STRSTARTS(STR(?fragment), CONCAT(STR(?resource), "#")))
+      }
+      """;
+
   /** The shipped default queries, in the order in which they are run. */
   public static final List<String> DEFAULT_QUERIES =
       List.of(OWN_TRIPLES, NESTED_BLANK_NODES, LABELS_AND_TYPES_OF_LINKED_IRIS);
+
+  /**
+   * The default queries of a document that also describes its hash URIs (FR-URI-12, phase 2): the
+   * fragment query is added last, so the resource's own triples are kept first when the description
+   * reaches its ceiling (NFR-OPS-09).
+   */
+  public static final List<String> DEFAULT_QUERIES_WITH_FRAGMENTS =
+      List.of(OWN_TRIPLES, NESTED_BLANK_NODES, LABELS_AND_TYPES_OF_LINKED_IRIS, FRAGMENT_TRIPLES);
 }

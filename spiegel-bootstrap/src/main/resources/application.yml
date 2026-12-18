@@ -119,3 +119,23 @@ spiegel:
         sparql:
           kind: sparql
           path: "/sparql"
+        # Vocabulary (ns) page (feature 009, FR-URI-03): the document describes itself together
+        # with every term whose URI is a fragment of it (FR-URI-12, describes: document-and-
+        # fragments).
+        ns:
+          kind: document
+          path: "/ns/{concept}"
+          resource: "{base}/ns/{concept}"
+          describes: document-and-fragments
+        # Skolem IRIs of published blank nodes are dereferenceable like any other resource
+        # (FR-URI-04).
+        genid:
+          kind: document
+          path: "/.well-known/genid/{id}"
+          resource: "{base}/.well-known/genid/{id}"
+        # ELI-conformant legislative paths (FR-URI-05), alongside the generic id/doc scheme.
+        eli:
+          kind: redirect
+          path: "/eli/{*path}"
+          location: "/doc/eli{path}"
+          status: 303

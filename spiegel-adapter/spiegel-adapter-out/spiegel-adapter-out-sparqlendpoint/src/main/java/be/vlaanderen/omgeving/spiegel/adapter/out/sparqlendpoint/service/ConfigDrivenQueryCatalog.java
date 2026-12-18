@@ -36,10 +36,13 @@ public class ConfigDrivenQueryCatalog implements QueryCatalog {
         return configured;
       }
     }
+    Map<String, String> variables = resource.variables() != null ? resource.variables() : Map.of();
     if (ListQueries.LIST_PROFILE.equals(profile.name())) {
-      Map<String, String> variables =
-          resource.variables() != null ? resource.variables() : Map.of();
       return ListQueries.queriesFor(variables);
+    }
+    // FR-URI-12 (phase 2): a document that describes its hash URIs too gets the fragment query.
+    if ("document-and-fragments".equals(variables.get("describes"))) {
+      return DefaultQueries.DEFAULT_QUERIES_WITH_FRAGMENTS;
     }
     return DefaultQueries.DEFAULT_QUERIES;
   }
