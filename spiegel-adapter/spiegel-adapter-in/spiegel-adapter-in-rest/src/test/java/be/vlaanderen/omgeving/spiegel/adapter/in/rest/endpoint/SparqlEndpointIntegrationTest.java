@@ -94,7 +94,8 @@ class SparqlEndpointIntegrationTest {
               new TenantConfiguration.DatasetMetadata(
                   "Example domain", null, null, URI.create("https://example.org/licence"), null),
               "store",
-              Map.of());
+              Map.of(),
+              List.of("nl", "en"));
       return new WebAdapterConfiguration(List.of(example), List.of());
     }
 

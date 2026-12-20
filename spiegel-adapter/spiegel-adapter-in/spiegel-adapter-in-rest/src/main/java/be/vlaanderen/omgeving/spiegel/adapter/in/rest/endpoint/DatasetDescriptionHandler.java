@@ -49,6 +49,7 @@ public class DatasetDescriptionHandler {
 
   private final TenantConfiguration tenant;
   private final ContentNegotiator negotiator = new ContentNegotiator();
+  private final LanguageNegotiator languageNegotiator = new LanguageNegotiator();
   private final FramedJsonLdWriter framedJsonLd = new FramedJsonLdWriter();
   private final SpringTemplateEngine templateEngine;
 

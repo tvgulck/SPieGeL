@@ -62,6 +62,7 @@ public class SparqlEndpointHandler {
   private final EndpointConfiguration endpoint;
   private final DataSourceBinding binding;
   private final ContentNegotiator negotiator = new ContentNegotiator();
+  private final LanguageNegotiator languageNegotiator = new LanguageNegotiator();
   private final RdfGraphToJenaMapper graphMapper = new RdfGraphToJenaMapper();
   private final SpringTemplateEngine templateEngine;
 

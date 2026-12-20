@@ -94,7 +94,8 @@ class MovedAndRemovedIntegrationTest {
               Map.of(),
               null,
               "store",
-              Map.of("beheerder", "INTERNAL"));
+              Map.of("beheerder", "INTERNAL"),
+              List.of("nl", "en"));
       return new WebAdapterConfiguration(List.of(example), List.of());
     }
 

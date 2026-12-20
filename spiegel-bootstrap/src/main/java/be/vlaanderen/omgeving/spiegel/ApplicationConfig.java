@@ -84,7 +84,8 @@ public class ApplicationConfig {
         tenant.prefixes(),
         datasetMetadataOf(tenant, properties.dataSources()),
         tenant.defaultDataSource(),
-        tenant.accessLevels() != null ? tenant.accessLevels() : java.util.Map.of());
+        tenant.accessLevels() != null ? tenant.accessLevels() : java.util.Map.of(),
+        tenant.languages() != null ? tenant.languages() : java.util.List.of());
   }
 
   /**

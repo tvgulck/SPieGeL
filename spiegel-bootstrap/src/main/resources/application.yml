@@ -70,6 +70,9 @@ spiegel:
       description: "Open data van Omgeving Vlaanderen"
       publisher: https://www.vlaanderen.be/organisaties/administratieve-overheden-van-de-vlaamse-overheid/overheidsagentschap/omgeving
       licence: https://www.vlaanderen.be/podium/werken-bij-de-vlaamse-overheid/open-data-licentie-vlaanderen
+      # Language priority for HTML pages (feature 012, FR-HTML-12): ?lang=, then Accept-Language,
+      # then the first entry as default. Labels are chosen by this list.
+      languages: ["nl", "en"]
       # Role-to-access-level mapping (feature 010, FR-AC-02): a caller authenticated with OIDC gets
       # the highest level granted to any of their roles; unauthenticated callers are public.
       # access-levels:

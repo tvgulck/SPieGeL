@@ -139,6 +139,7 @@ public class DocumentEndpointHandler {
   private final EntityTags entityTags;
   private final ContentNegotiator negotiator = new ContentNegotiator();
   private final ProfileNegotiator profileNegotiator = new ProfileNegotiator();
+  private final LanguageNegotiator languageNegotiator = new LanguageNegotiator();
   private final RdfGraphToJenaMapper mapper = new RdfGraphToJenaMapper();
   private final FramedJsonLdWriter framedJsonLd = new FramedJsonLdWriter();
   private final SpringTemplateEngine templateEngine;
@@ -661,11 +662,21 @@ public class DocumentEndpointHandler {
       String listQuery,
       ProfileNegotiator.Selection profileSelection,
       String accessLevel) {
+    // FR-HTML-12 (step 7a): the page language comes from ?lang=, then Accept-Language, then the
+    // tenant's default; it affects rendering only, never the cache key.
+    LanguageNegotiator.Selection language = languageNegotiator.negotiate(request, tenant);
     String html =
         templateEngine.process(
             "description",
             new Context(
-                Locale.ENGLISH, HtmlView.of(model, rootUri, documentUri, licenceOfTenant())));
+                Locale.ENGLISH,
+                HtmlView.of(
+                    model,
+                    rootUri,
+                    documentUri,
+                    licenceOfTenant(),
+                    tenant.languages(),
+                    language.language())));
     ResponseEntity.BodyBuilder response =
         ResponseEntity.ok()
             .contentType(ContentNegotiator.HTML_MEDIA_TYPE)
@@ -678,9 +689,13 @@ public class DocumentEndpointHandler {
                 linkHeaders(request, null, contextUri(), listQuery).toArray(new String[0]))
             .header(HttpHeaders.ACCESS_CONTROL_ALLOW_ORIGIN, "*")
             .header(HttpHeaders.ACCESS_CONTROL_EXPOSE_HEADERS, "Link, Location, Content-Location")
-            .header("Content-Security-Policy", "default-src 'self'");
+            .header("Content-Security-Policy", "default-src 'self'")
+            .header(HttpHeaders.CONTENT_LANGUAGE, language.language());
     if (profileSelection.byHeader()) {
       response.header(HttpHeaders.VARY, ProfileNegotiator.ACCEPT_PROFILE_HEADER);
+    }
+    if (language.byHeader()) {
+      response.header(HttpHeaders.VARY, HttpHeaders.ACCEPT_LANGUAGE);
     }
     if (!PUBLIC_ACCESS_LEVEL.equals(accessLevel)) {
       response.header("X-Robots-Tag", "noindex");
