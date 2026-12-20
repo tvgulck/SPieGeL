@@ -41,6 +41,7 @@ public class PageEndpointHandler {
   private final TenantConfiguration tenant;
   private final EndpointConfiguration endpoint;
   private final DataSourceBinding binding;
+  private final DatasetStatistics statistics;
   private final ContentNegotiator negotiator = new ContentNegotiator();
   private final LanguageNegotiator languageNegotiator = new LanguageNegotiator();
   private final SpringTemplateEngine templateEngine;
@@ -53,10 +54,20 @@ public class PageEndpointHandler {
       EndpointConfiguration endpoint,
       DataSourceBinding binding,
       SpringTemplateEngine templateEngine) {
+    this(tenant, endpoint, binding, templateEngine, DatasetStatistics.none());
+  }
+
+  public PageEndpointHandler(
+      TenantConfiguration tenant,
+      EndpointConfiguration endpoint,
+      DataSourceBinding binding,
+      SpringTemplateEngine templateEngine,
+      DatasetStatistics statistics) {
     this.tenant = tenant;
     this.endpoint = endpoint;
     this.binding = binding;
     this.templateEngine = templateEngine;
+    this.statistics = statistics;
   }
 
   /** The outcome of one front-page block: its entries, or that it failed. */
@@ -103,10 +114,10 @@ public class PageEndpointHandler {
       }
       return response.body(html);
     }
-    // An RDF request for the front page gets the dataset description.
-    Model model =
-        DatasetDescriptionHandler.datasetModel(
-            tenant, tenant.base() + DatasetDescriptionHandler.PATH);
+    // An RDF request for the front page gets the dataset description, derived statistics included.
+    String datasetUri = tenant.base() + DatasetDescriptionHandler.PATH;
+    Model model = DatasetDescriptionHandler.datasetModel(tenant, datasetUri);
+    statistics.addTo(model, datasetUri);
     RdfFormat.Variant variant = negotiation.candidates().get(0);
     ResponseEntity.BodyBuilder response = ResponseEntity.ok().contentType(variant.mediaType());
     if (negotiation.byAccept()) {

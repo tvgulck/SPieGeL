@@ -72,12 +72,12 @@ public class EndpointRouteRegistrar implements SmartInitializingSingleton {
         } else if (endpoint.kind() == EndpointConfiguration.Kind.SPARQL) {
           registerSparql(tenant, endpoint);
         } else if (endpoint.kind() == EndpointConfiguration.Kind.PAGE) {
-          registerPage(tenant, endpoint);
+          registerPage(tenant, endpoint, statisticsOf(tenant));
         }
       }
       // Feature 006 (FR-META-01): every tenant also serves its dataset description at the fixed
-      // well-known path.
-      registerDatasetDescription(tenant);
+      // well-known path, with the derived statistics of feature 016 shared with the front page.
+      registerDatasetDescription(tenant, statisticsOf(tenant));
     }
     registerFallback();
   }
@@ -119,12 +119,13 @@ public class EndpointRouteRegistrar implements SmartInitializingSingleton {
    * 015) run on the endpoint's data source, so the handler gets its binding; without a configured
    * data source the blocks are reported as failed.
    */
-  private void registerPage(TenantConfiguration tenant, EndpointConfiguration endpoint) {
+  private void registerPage(
+      TenantConfiguration tenant, EndpointConfiguration endpoint, DatasetStatistics statistics) {
     String dataSourceName =
         endpoint.dataSource() != null ? endpoint.dataSource() : tenant.defaultDataSource();
     DataSourceBinding binding = dataSourceName != null ? dataSources.get(dataSourceName) : null;
     PageEndpointHandler handler =
-        new PageEndpointHandler(tenant, endpoint, binding, templateEngine);
+        new PageEndpointHandler(tenant, endpoint, binding, templateEngine, statistics);
     Method method =
         ReflectionUtils.findMethod(PageEndpointHandler.class, "serve", HttpServletRequest.class);
     RequestMappingInfo info =
@@ -139,8 +140,10 @@ public class EndpointRouteRegistrar implements SmartInitializingSingleton {
    * Registers the dataset description at {@code /.well-known/void} (FR-META-01), negotiated like a
    * document (feature 005, ADR 0027).
    */
-  private void registerDatasetDescription(TenantConfiguration tenant) {
-    DatasetDescriptionHandler handler = new DatasetDescriptionHandler(tenant, templateEngine);
+  private void registerDatasetDescription(
+      TenantConfiguration tenant, DatasetStatistics statistics) {
+    DatasetDescriptionHandler handler =
+        new DatasetDescriptionHandler(tenant, templateEngine, statistics);
     Method method =
         ReflectionUtils.findMethod(
             DatasetDescriptionHandler.class, "describe", HttpServletRequest.class);
@@ -150,6 +153,17 @@ public class EndpointRouteRegistrar implements SmartInitializingSingleton {
             .customCondition(new TenantRequestCondition(tenant))
             .build();
     handlerMapping.registerMapping(info, handler, method);
+  }
+
+  /**
+   * The derived dataset statistics of a tenant (FR-HTML-15, feature 016): queried from the tenant's
+   * default data source at the public access level, cached for the boot, shared by the front page
+   * and the well-known description.
+   */
+  private DatasetStatistics statisticsOf(TenantConfiguration tenant) {
+    DataSourceBinding binding =
+        tenant.defaultDataSource() != null ? dataSources.get(tenant.defaultDataSource()) : null;
+    return new DatasetStatistics(tenant, binding);
   }
 
   private void registerFallback() {

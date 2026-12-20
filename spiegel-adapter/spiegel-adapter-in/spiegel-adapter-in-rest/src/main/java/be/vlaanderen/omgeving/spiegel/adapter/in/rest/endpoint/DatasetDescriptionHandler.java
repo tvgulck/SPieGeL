@@ -52,11 +52,20 @@ public class DatasetDescriptionHandler {
   private final LanguageNegotiator languageNegotiator = new LanguageNegotiator();
   private final FramedJsonLdWriter framedJsonLd = new FramedJsonLdWriter();
   private final SpringTemplateEngine templateEngine;
+  private final DatasetStatistics statistics;
 
   public DatasetDescriptionHandler(
       TenantConfiguration tenant, SpringTemplateEngine templateEngine) {
+    this(tenant, templateEngine, DatasetStatistics.none());
+  }
+
+  public DatasetDescriptionHandler(
+      TenantConfiguration tenant,
+      SpringTemplateEngine templateEngine,
+      DatasetStatistics statistics) {
     this.tenant = tenant;
     this.templateEngine = templateEngine;
+    this.statistics = statistics;
   }
 
   /** Handles a request for {@code /.well-known/void} of this tenant. */
@@ -70,6 +79,9 @@ public class DatasetDescriptionHandler {
     }
     String datasetUri = tenant.base() + PATH;
     Model model = datasetModel(tenant, datasetUri);
+    // FR-HTML-15 / FR-META-01: the derived statistics (VoID partitions, triple count), cached per
+    // boot, are part of the dataset description.
+    statistics.addTo(model, datasetUri);
     String etag = weakTag(model);
     String ifNoneMatch = request.getHeader(HttpHeaders.IF_NONE_MATCH);
     org.springframework.http.MediaType etagMediaType =
