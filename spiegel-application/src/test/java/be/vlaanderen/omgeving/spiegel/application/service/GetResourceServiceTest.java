@@ -7,6 +7,8 @@ import be.vlaanderen.omgeving.spiegel.application.port.out.ResourceRepository;
 import be.vlaanderen.omgeving.spiegel.model.Profile;
 import be.vlaanderen.omgeving.spiegel.model.SpResource;
 import be.vlaanderen.omgeving.spiegel.model.UserContext;
+import be.vlaanderen.omgeving.spiegel.model.exception.MovedException;
+import be.vlaanderen.omgeving.spiegel.model.exception.RemovedException;
 import be.vlaanderen.omgeving.spiegel.model.exception.ResourceNotFoundException;
 import java.util.Map;
 import java.util.Optional;
@@ -38,6 +40,47 @@ class GetResourceServiceTest {
           "example:/doc/{concept}/{id}");
 
   private final SimpleRDF rdf = new SimpleRDF();
+
+  @Test
+  void aRecordedMoveThrowsMovedException() {
+    Graph graph = rdf.createGraph();
+    graph.add(
+        rdf.createIRI(RESOURCE_URI),
+        rdf.createIRI("http://purl.org/dc/terms/isReplacedBy"),
+        rdf.createIRI("https://data.example.org/id/organisatie/43"));
+    ResourceRepository repository = (userContext, resource, profile) -> Optional.of(graph);
+
+    assertThatThrownBy(
+            () ->
+                new GetResourceService(repository).getResourceDescription(USER, RESOURCE, PROFILE))
+        .isInstanceOf(MovedException.class)
+        .hasMessageContaining("https://data.example.org/id/organisatie/43");
+  }
+
+  @Test
+  void aRecordedRemovalThrowsRemovedException() {
+    Graph graph = rdf.createGraph();
+    graph.add(
+        rdf.createIRI(RESOURCE_URI),
+        rdf.createIRI(RemovedException.REMOVED_PREDICATE),
+        rdf.createLiteral("2026-12-18"));
+    ResourceRepository repository = (userContext, resource, profile) -> Optional.of(graph);
+
+    assertThatThrownBy(
+            () ->
+                new GetResourceService(repository).getResourceDescription(USER, RESOURCE, PROFILE))
+        .isInstanceOf(RemovedException.class);
+  }
+
+  @Test
+  void anEmptyDescriptionWithoutLifecycleIsNotFound() {
+    ResourceRepository repository = (userContext, resource, profile) -> Optional.empty();
+
+    assertThatThrownBy(
+            () ->
+                new GetResourceService(repository).getResourceDescription(USER, RESOURCE, PROFILE))
+        .isInstanceOf(ResourceNotFoundException.class);
+  }
 
   /** A graph of {@code triples} triples about the resource, each with its own predicate. */
   private Graph graphOf(int triples) {

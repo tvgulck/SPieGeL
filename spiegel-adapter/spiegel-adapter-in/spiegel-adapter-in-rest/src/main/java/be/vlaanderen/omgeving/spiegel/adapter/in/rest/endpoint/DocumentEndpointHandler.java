@@ -5,9 +5,11 @@ import be.vlaanderen.omgeving.spiegel.adapter.in.rest.configuration.TenantConfig
 import be.vlaanderen.omgeving.spiegel.adapter.in.rest.mapper.FramedJsonLdWriter;
 import be.vlaanderen.omgeving.spiegel.adapter.in.rest.mapper.RdfGraphToJenaMapper;
 import be.vlaanderen.omgeving.spiegel.adapter.in.rest.metrics.MetricsRecorder;
+import be.vlaanderen.omgeving.spiegel.adapter.in.rest.model.exception.HtmlErrorPages;
 import be.vlaanderen.omgeving.spiegel.adapter.in.rest.model.exception.InvalidRequestException;
 import be.vlaanderen.omgeving.spiegel.adapter.in.rest.model.exception.NotAcceptableException;
 import be.vlaanderen.omgeving.spiegel.adapter.in.rest.request.AuthenticationFilter;
+import be.vlaanderen.omgeving.spiegel.adapter.in.rest.request.RequestIdFilter;
 import be.vlaanderen.omgeving.spiegel.application.port.in.GetResourceUseCase;
 import be.vlaanderen.omgeving.spiegel.application.port.out.DescriptionCache;
 import be.vlaanderen.omgeving.spiegel.application.service.GetResourceService;
@@ -15,6 +17,8 @@ import be.vlaanderen.omgeving.spiegel.model.AccessLevel;
 import be.vlaanderen.omgeving.spiegel.model.Profile;
 import be.vlaanderen.omgeving.spiegel.model.SpResource;
 import be.vlaanderen.omgeving.spiegel.model.UserContext;
+import be.vlaanderen.omgeving.spiegel.model.exception.MovedException;
+import be.vlaanderen.omgeving.spiegel.model.exception.RemovedException;
 import be.vlaanderen.omgeving.spiegel.model.exception.ResourceNotFoundException;
 import jakarta.servlet.http.HttpServletRequest;
 import java.io.ByteArrayOutputStream;
@@ -255,7 +259,25 @@ public class DocumentEndpointHandler {
       return notModified.build();
     }
 
-    Graph graph = cachedGraph(cacheKey, spResource, profile, userContext);
+    Graph graph;
+    try {
+      graph = cachedGraph(cacheKey, spResource, profile, userContext);
+    } catch (MovedException moved) {
+      // FR-URI-08: a recorded move answers 301 to the new URI, whose own document is reached from
+      // the new id URI through the redirect endpoint (FR-URI-02).
+      return ResponseEntity.status(HttpStatus.MOVED_PERMANENTLY)
+          .header(HttpHeaders.LOCATION, documentUrlOf(moved.newUri()))
+          .header(HttpHeaders.CACHE_CONTROL, CACHE_CONTROL)
+          .header(ProfileNegotiator.CONTENT_PROFILE_HEADER, profileSelection.profile())
+          .build();
+    } catch (RemovedException removed) {
+      // FR-URI-10/06: a recorded removal answers 410 with a tombstone — but only to a public
+      // caller; a non-public caller gets the same 404 as a resource that does not exist.
+      if (!PUBLIC_ACCESS_LEVEL.equals(accessLevel)) {
+        throw new ResourceNotFoundException(spResource);
+      }
+      return goneResponse(request, spResource, removed, negotiation, profileSelection);
+    }
     Model model = mapper.toJenaModel(graph);
     if (model.contains(
         null,
@@ -461,6 +483,103 @@ public class DocumentEndpointHandler {
     return attribute instanceof UserContext userContext
         ? userContext
         : UserContext.of("anonymous", Set.of());
+  }
+
+  /**
+   * The document URL of a moved resource (FR-URI-08): the new resource URI matched against this
+   * endpoint's resource template, then filled into the endpoint's path template; the new URI itself
+   * when it does not match.
+   */
+  private String documentUrlOf(String newUri) {
+    String base = tenant.base().toString();
+    String template = endpoint.resource();
+    if (template == null) {
+      return newUri;
+    }
+    StringBuilder regex = new StringBuilder();
+    java.util.Map<String, String> vars = new LinkedHashMap<>();
+    java.util.regex.Matcher matcher =
+        java.util.regex.Pattern.compile("\\{([^}]+)}").matcher(template);
+    int last = 0;
+    while (matcher.find()) {
+      String token = matcher.group(1);
+      String literal = token.equals("base") ? base : null;
+      regex.append(
+          java.util.regex.Matcher.quoteReplacement(template.substring(last, matcher.start())));
+      if (literal != null) {
+        regex.append(literal);
+      } else {
+        regex.append("(?<").append(token).append(">[^/]+)");
+      }
+      last = matcher.end();
+    }
+    regex.append(java.util.regex.Matcher.quoteReplacement(template.substring(last)));
+    java.util.regex.Matcher match =
+        java.util.regex.Pattern.compile(regex.toString()).matcher(newUri);
+    if (!match.matches()) {
+      return newUri;
+    }
+    String path = endpoint.path();
+    for (String var : matcherGroupNames(template)) {
+      String value = match.group(var);
+      if (value != null) {
+        vars.put(var, value);
+      }
+    }
+    for (Map.Entry<String, String> entry : vars.entrySet()) {
+      path = path.replace("{" + entry.getKey() + "}", entry.getValue());
+    }
+    return tenant.base() + path;
+  }
+
+  /** The variable names of a URI template, in order. */
+  private static List<String> matcherGroupNames(String template) {
+    List<String> names = new ArrayList<>();
+    java.util.regex.Matcher matcher =
+        java.util.regex.Pattern.compile("\\{([^}]+)}").matcher(template);
+    while (matcher.find()) {
+      if (!matcher.group(1).equals("base")) {
+        names.add(matcher.group(1));
+      }
+    }
+    return names;
+  }
+
+  /**
+   * The {@code 410 Gone} answer with a short tombstone (FR-URI-10): the removal triple in RDF, or
+   * an HTML page saying what happened, without the old data.
+   */
+  private ResponseEntity<?> goneResponse(
+      HttpServletRequest request,
+      SpResource spResource,
+      RemovedException removed,
+      ContentNegotiator.Negotiation negotiation,
+      ProfileNegotiator.Selection profileSelection) {
+    String resourceUri = spResource.namespace() + spResource.pad() + "/" + spResource.localid();
+    Model tombstone = org.apache.jena.rdf.model.ModelFactory.createDefaultModel();
+    org.apache.jena.rdf.model.Resource subject = tombstone.createResource(resourceUri);
+    tombstone.add(
+        subject,
+        tombstone.createProperty(RemovedException.REMOVED_PREDICATE),
+        tombstone.createLiteral(removed.removedAt() != null ? removed.removedAt() : "true"));
+    if (negotiation.html()) {
+      return HtmlErrorPages.render(
+          templateEngine,
+          request,
+          HttpStatus.GONE,
+          "Gone",
+          "This resource was removed and its URI will not be reused.",
+          RequestIdFilter.instanceOf(request).toString());
+    }
+    RdfFormat.Variant variant =
+        negotiation.candidates().isEmpty()
+            ? new RdfFormat.Variant(RdfFormat.TURTLE)
+            : negotiation.candidates().get(0);
+    return ResponseEntity.status(HttpStatus.GONE)
+        .contentType(variant.mediaType())
+        .header(HttpHeaders.CACHE_CONTROL, CACHE_CONTROL)
+        .header(ProfileNegotiator.CONTENT_PROFILE_HEADER, profileSelection.profile())
+        .body(tombstone);
   }
 
   /**

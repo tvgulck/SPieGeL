@@ -5,9 +5,12 @@ import be.vlaanderen.omgeving.spiegel.application.port.out.ResourceRepository;
 import be.vlaanderen.omgeving.spiegel.model.Profile;
 import be.vlaanderen.omgeving.spiegel.model.SpResource;
 import be.vlaanderen.omgeving.spiegel.model.UserContext;
+import be.vlaanderen.omgeving.spiegel.model.exception.MovedException;
+import be.vlaanderen.omgeving.spiegel.model.exception.RemovedException;
 import be.vlaanderen.omgeving.spiegel.model.exception.ResourceNotFoundException;
 import java.util.Objects;
 import org.apache.commons.rdf.api.Graph;
+import org.apache.commons.rdf.api.IRI;
 import org.apache.commons.rdf.api.Triple;
 import org.apache.commons.rdf.simple.SimpleRDF;
 
@@ -60,6 +63,12 @@ public class GetResourceService implements GetResourceUseCase {
     this.ceiling = Objects.requireNonNull(ceiling, "ceiling");
   }
 
+  /** The predicates that record a move of the resource (FR-URI-08/11): {@code dct:isReplacedBy}. */
+  private static final String DCT_IS_REPLACED_BY = "http://purl.org/dc/terms/isReplacedBy";
+
+  /** {@code owl:sameAs} also records a move, where both URIs denote exactly the same thing. */
+  private static final String OWL_SAME_AS = "http://www.w3.org/2002/07/owl#sameAs";
+
   @Override
   public Graph getResourceDescription(
       UserContext userContext, SpResource resource, Profile profile) {
@@ -67,7 +76,35 @@ public class GetResourceService implements GetResourceUseCase {
         resourceRepository
             .findByResource(userContext, resource, profile)
             .orElseThrow(() -> new ResourceNotFoundException(resource));
+    // FR-URI-08/10/11: a move or removal is data on the resource itself; it takes precedence over
+    // an ordinary description, and an empty description without one is not found.
+    checkLifecycle(description, resource);
     return capAtCeiling(description, resource);
+  }
+
+  /**
+   * Throws {@link MovedException} when the description records a move of the resource, {@link
+   * RemovedException} when it records a removal (FR-URI-10).
+   */
+  private static void checkLifecycle(Graph description, SpResource resource) {
+    IRI subject = new SimpleRDF().createIRI(resourceUriOf(resource));
+    for (Triple triple : description.iterate()) {
+      if (!triple.getSubject().equals(subject)) {
+        continue;
+      }
+      String predicate = triple.getPredicate().getIRIString();
+      if ((DCT_IS_REPLACED_BY.equals(predicate) || OWL_SAME_AS.equals(predicate))
+          && triple.getObject() instanceof IRI target) {
+        throw new MovedException(target.getIRIString());
+      }
+      if (RemovedException.REMOVED_PREDICATE.equals(predicate)) {
+        String removedAt =
+            triple.getObject() instanceof org.apache.commons.rdf.api.Literal literal
+                ? literal.getLexicalForm()
+                : null;
+        throw new RemovedException(removedAt);
+      }
+    }
   }
 
   /**
