@@ -138,6 +138,7 @@ nav:
       - 0043 Derived dataset statistics are VoID partitions, cached per boot: adr/0043-derived-dataset-statistics-are-void-partitions-cached-per-boot.md
       - 0044 HTML pages carry their data as JSON-LD and alternate links: adr/0044-html-pages-carry-their-data-as-json-ld-and-alternate-links.md
       - 0045 Sitemap and robots per tenant, with a production flag: adr/0045-sitemap-and-robots-per-tenant-with-a-production-flag.md
+      - 0046 The portal is a portal endpoint listing the configured tenants: adr/0046-the-portal-is-a-portal-endpoint-listing-the-configured-tenants.md
       - Template: adr/template.md
   - Specifications:
       - 001 Dereference a resource as RDF:
@@ -176,3 +177,5 @@ nav:
           - Specification: specs/017-machine-readable-html/spec.md
       - 018 Sitemap, robots.txt and canonical URLs:
           - Specification: specs/018-sitemap-and-robots/spec.md
+      - 019 The portal page on the umbrella domain:
+          - Specification: specs/019-portal-page/spec.md
