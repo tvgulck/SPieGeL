@@ -136,7 +136,11 @@ class HtmlRenderingIntegrationTest {
                 get(DOCUMENT).with(serverName("data.example.org")).header("Accept", "text/html"))
             .andExpect(status().isOk())
             .andExpect(content().contentTypeCompatibleWith("text/html"))
-            .andExpect(header().string("Content-Security-Policy", "default-src 'self'"))
+            .andExpect(
+                header()
+                    .string(
+                        "Content-Security-Policy",
+                        "default-src 'self'; script-src 'unsafe-inline'"))
             .andReturn();
     String body = result.getResponse().getContentAsString();
     assertThat(body).contains("Organisatie 42");

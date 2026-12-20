@@ -665,18 +665,17 @@ public class DocumentEndpointHandler {
     // FR-HTML-12 (step 7a): the page language comes from ?lang=, then Accept-Language, then the
     // tenant's default; it affects rendering only, never the cache key.
     LanguageNegotiator.Selection language = languageNegotiator.negotiate(request, tenant);
-    String html =
-        templateEngine.process(
-            "description",
-            new Context(
-                Locale.ENGLISH,
-                HtmlView.of(
-                    model,
-                    rootUri,
-                    documentUri,
-                    licenceOfTenant(),
-                    tenant.languages(),
-                    language.language())));
+    Map<String, Object> view =
+        HtmlView.of(
+            model,
+            rootUri,
+            documentUri,
+            licenceOfTenant(),
+            tenant.languages(),
+            language.language());
+    // FR-HTML-04 (feature 017): the page carries its data — subject IRI, alternate links, JSON-LD.
+    HtmlEmbed.enrich(view, model, request, rootUri, tenant);
+    String html = templateEngine.process("description", new Context(Locale.ENGLISH, view));
     ResponseEntity.BodyBuilder response =
         ResponseEntity.ok()
             .contentType(ContentNegotiator.HTML_MEDIA_TYPE)
@@ -689,7 +688,8 @@ public class DocumentEndpointHandler {
                 linkHeaders(request, null, contextUri(), listQuery).toArray(new String[0]))
             .header(HttpHeaders.ACCESS_CONTROL_ALLOW_ORIGIN, "*")
             .header(HttpHeaders.ACCESS_CONTROL_EXPOSE_HEADERS, "Link, Location, Content-Location")
-            .header("Content-Security-Policy", "default-src 'self'")
+            // script-src 'unsafe-inline' allows the embedded JSON-LD block (FR-HTML-04).
+            .header("Content-Security-Policy", "default-src 'self'; script-src 'unsafe-inline'")
             .header(HttpHeaders.CONTENT_LANGUAGE, language.language());
     if (profileSelection.byHeader()) {
       response.header(HttpHeaders.VARY, ProfileNegotiator.ACCEPT_PROFILE_HEADER);

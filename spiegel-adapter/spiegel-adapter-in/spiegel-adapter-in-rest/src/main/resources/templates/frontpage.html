@@ -4,8 +4,10 @@
   <meta charset="utf-8">
   <title th:text="${title}">Domain</title>
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link th:each="alt : ${alternates}" rel="alternate" th:attr="type=${alt.type}, href=${alt.href}">
+  <script th:if="${jsonld != null}" type="application/ld+json" th:utext="${jsonld}">{}</script>
 </head>
-<body>
+<body th:attr="about=${subjectUri}">
   <vl-page>
     <main>
       <h1 th:text="${title}">Domain</h1>

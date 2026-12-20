@@ -89,9 +89,13 @@ public class PageEndpointHandler {
     String pageUri = tenant.base() + endpoint.path();
     if (negotiation.html()) {
       LanguageNegotiator.Selection language = languageNegotiator.negotiate(request, tenant);
-      String html =
-          templateEngine.process(
-              "frontpage", new Context(Locale.ENGLISH, frontPageModel(pageUri, language)));
+      Map<String, Object> view = frontPageModel(pageUri, language);
+      // FR-HTML-04 (feature 017): the front page carries the dataset description as JSON-LD.
+      String datasetUri = tenant.base() + DatasetDescriptionHandler.PATH;
+      Model embed = DatasetDescriptionHandler.datasetModel(tenant, datasetUri);
+      statistics.addTo(embed, datasetUri);
+      HtmlEmbed.enrich(view, embed, request, pageUri, tenant);
+      String html = templateEngine.process("frontpage", new Context(Locale.ENGLISH, view));
       ResponseEntity.BodyBuilder response =
           ResponseEntity.ok()
               .contentType(ContentNegotiator.HTML_MEDIA_TYPE)
@@ -102,7 +106,8 @@ public class PageEndpointHandler {
                       + tenant.base()
                       + DatasetDescriptionHandler.PATH
                       + ">; rel=\"describedby\"; type=\"text/turtle\"")
-              .header("Content-Security-Policy", "default-src 'self'");
+              // script-src 'unsafe-inline' allows the embedded JSON-LD block (FR-HTML-04).
+              .header("Content-Security-Policy", "default-src 'self'; script-src 'unsafe-inline'");
       if (language.byHeader()) {
         response.header(HttpHeaders.VARY, HttpHeaders.ACCEPT_LANGUAGE);
       }

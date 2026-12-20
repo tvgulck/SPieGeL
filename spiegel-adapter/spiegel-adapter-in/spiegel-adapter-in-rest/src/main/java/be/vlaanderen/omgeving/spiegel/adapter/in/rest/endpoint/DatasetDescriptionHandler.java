@@ -12,6 +12,7 @@ import java.util.ArrayList;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import org.apache.jena.rdf.model.Model;
 import org.apache.jena.rdf.model.ModelFactory;
 import org.apache.jena.rdf.model.Resource;
@@ -95,11 +96,10 @@ public class DatasetDescriptionHandler {
           .build();
     }
     if (negotiation.html()) {
-      String html =
-          templateEngine.process(
-              "description",
-              new Context(
-                  Locale.ENGLISH, HtmlView.of(model, datasetUri, datasetUri, licenceOfTenant())));
+      Map<String, Object> view = HtmlView.of(model, datasetUri, datasetUri, licenceOfTenant());
+      // FR-HTML-04 (feature 017): subject IRI, alternate links and the description as JSON-LD.
+      HtmlEmbed.enrich(view, model, request, datasetUri, tenant);
+      String html = templateEngine.process("description", new Context(Locale.ENGLISH, view));
       ResponseEntity.BodyBuilder response =
           ResponseEntity.ok()
               .contentType(ContentNegotiator.HTML_MEDIA_TYPE)
@@ -107,7 +107,8 @@ public class DatasetDescriptionHandler {
               .header(HttpHeaders.CACHE_CONTROL, CACHE_CONTROL)
               .header(HttpHeaders.LINK, alternateLinks(request).toArray(new String[0]))
               .header(HttpHeaders.ACCESS_CONTROL_ALLOW_ORIGIN, "*")
-              .header("Content-Security-Policy", "default-src 'self'");
+              // script-src 'unsafe-inline' allows the embedded JSON-LD block (FR-HTML-04).
+              .header("Content-Security-Policy", "default-src 'self'; script-src 'unsafe-inline'");
       if (negotiation.byAccept()) {
         response
             .header(HttpHeaders.VARY, HttpHeaders.ACCEPT)

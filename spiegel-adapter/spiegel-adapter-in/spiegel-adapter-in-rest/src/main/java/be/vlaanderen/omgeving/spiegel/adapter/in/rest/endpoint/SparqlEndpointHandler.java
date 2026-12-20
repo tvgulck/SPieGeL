@@ -261,15 +261,14 @@ public class SparqlEndpointHandler {
     }
     Model model = graphMapper.toJenaModel(result.graph());
     if (negotiation.html()) {
-      String html =
-          templateEngine.process(
-              "description",
-              new Context(
-                  Locale.ENGLISH, HtmlView.of(model, serviceUri, serviceUri, licenceOfTenant())));
+      Map<String, Object> view = HtmlView.of(model, serviceUri, serviceUri, licenceOfTenant());
+      // FR-HTML-04 (feature 017): the result page carries its data as JSON-LD and alternates.
+      HtmlEmbed.enrich(view, model, request, serviceUri, tenant);
+      String html = templateEngine.process("description", new Context(Locale.ENGLISH, view));
       ResponseEntity.BodyBuilder response =
           ResponseEntity.ok()
               .contentType(ContentNegotiator.HTML_MEDIA_TYPE)
-              .header("Content-Security-Policy", "default-src 'self'");
+              .header("Content-Security-Policy", "default-src 'self'; script-src 'unsafe-inline'");
       if (negotiation.byAccept()) {
         response.header(HttpHeaders.VARY, HttpHeaders.ACCEPT);
       }
