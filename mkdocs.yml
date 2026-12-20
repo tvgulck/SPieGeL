@@ -139,6 +139,7 @@ nav:
       - 0044 HTML pages carry their data as JSON-LD and alternate links: adr/0044-html-pages-carry-their-data-as-json-ld-and-alternate-links.md
       - 0045 Sitemap and robots per tenant, with a production flag: adr/0045-sitemap-and-robots-per-tenant-with-a-production-flag.md
       - 0046 The portal is a portal endpoint listing the configured tenants: adr/0046-the-portal-is-a-portal-endpoint-listing-the-configured-tenants.md
+      - 0047 Per-access-level store credentials via secret-store keys: adr/0047-per-access-level-store-credentials-via-secret-store-keys.md
       - Template: adr/template.md
   - Specifications:
       - 001 Dereference a resource as RDF:
@@ -179,3 +180,5 @@ nav:
           - Specification: specs/018-sitemap-and-robots/spec.md
       - 019 The portal page on the umbrella domain:
           - Specification: specs/019-portal-page/spec.md
+      - 020 Per-access-level store credentials:
+          - Specification: specs/020-per-level-store-credentials/spec.md
