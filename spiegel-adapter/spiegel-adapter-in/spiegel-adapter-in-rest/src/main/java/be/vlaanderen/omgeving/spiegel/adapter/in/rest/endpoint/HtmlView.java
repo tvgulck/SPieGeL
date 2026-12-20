@@ -77,9 +77,10 @@ public final class HtmlView {
    * The resource's label by the tenant's language priority (FR-HTML-10/12): among the {@code
    * rdfs:label}, {@code skos:prefLabel} and {@code dct:title} literals, the one whose language tag
    * comes first in {@code priority} wins; a label without language tag comes after all prioritised
-   * ones; any other label after that; without any label, the URI.
+   * ones; any other label after that; without any label, the URI. Shared with the collection
+   * endpoint's page (feature 022).
    */
-  private static String labelOf(Model model, Resource resource, List<String> priority) {
+  static String labelOf(Model model, Resource resource, List<String> priority) {
     Statement best = null;
     int bestRank = Integer.MAX_VALUE;
     for (Property property : List.of(RDFS.label, SKOS.prefLabel, DCTerms.title)) {

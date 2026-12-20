@@ -24,9 +24,10 @@ import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandl
 /**
  * Registers every configured endpoint as a Spring MVC route at start-up (ADR 0031, decision 8), one
  * handler instance per endpoint. Each kind has its own handler class; features 001 to 003 register
- * the {@code redirect}, {@code document} and {@code static} kinds. A {@code document} handler gets
- * the {@link DescriptionCache} (feature 002) and an {@link EntityTags} for its tenant, which
- * computes the entity tags of its responses (ADR 0020).
+ * the {@code redirect}, {@code document} and {@code static} kinds, feature 022 the {@code
+ * collection} kind (FR-HTML-05). A {@code document} or {@code collection} handler gets the {@link
+ * DescriptionCache} (feature 002) and an {@link EntityTags} for its tenant, which computes the
+ * entity tags of its responses (ADR 0020).
  */
 @Component
 public class EndpointRouteRegistrar implements SmartInitializingSingleton {
@@ -75,6 +76,8 @@ public class EndpointRouteRegistrar implements SmartInitializingSingleton {
           registerPage(tenant, endpoint, statisticsOf(tenant));
         } else if (endpoint.kind() == EndpointConfiguration.Kind.PORTAL) {
           registerPortal(tenant, endpoint);
+        } else if (endpoint.kind() == EndpointConfiguration.Kind.COLLECTION) {
+          registerCollection(tenant, endpoint);
         }
       }
       // Feature 006 (FR-META-01): every tenant also serves its dataset description at the fixed
@@ -215,6 +218,36 @@ public class EndpointRouteRegistrar implements SmartInitializingSingleton {
         new PortalEndpointHandler(tenant, endpoint, configuration.tenants(), templateEngine);
     Method method =
         ReflectionUtils.findMethod(PortalEndpointHandler.class, "serve", HttpServletRequest.class);
+    RequestMappingInfo info =
+        RequestMappingInfo.paths(endpoint.path())
+            .methods(RequestMethod.GET, RequestMethod.HEAD)
+            .customCondition(new TenantRequestCondition(tenant))
+            .build();
+    handlerMapping.registerMapping(info, handler, method);
+  }
+
+  /**
+   * Registers a {@code collection} endpoint (FR-HTML-05, feature 022): a SKOS collection with its
+   * members, configured like a {@code document} endpoint — the handler resolves the collection's
+   * resource URI from the path variables and fetches its description graph through the use case,
+   * with the same {@link DescriptionCache} and {@link EntityTags} as a document handler.
+   */
+  private void registerCollection(TenantConfiguration tenant, EndpointConfiguration endpoint) {
+    CollectionEndpointHandler handler =
+        new CollectionEndpointHandler(
+            tenant,
+            endpoint,
+            useCase,
+            descriptionCache,
+            new EntityTags(deploymentInfo, tenant),
+            templateEngine,
+            metricsRecorder);
+    Method method =
+        ReflectionUtils.findMethod(
+            CollectionEndpointHandler.class, "serve", Map.class, HttpServletRequest.class);
+    // No produces condition: the handler negotiates the format itself, like the document handler,
+    // so a request with an Accept header that matches no offered format is answered with 406, not
+    // with the 404 of the fallback.
     RequestMappingInfo info =
         RequestMappingInfo.paths(endpoint.path())
             .methods(RequestMethod.GET, RequestMethod.HEAD)

@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html th:attr="lang=${pageLang}" xmlns:th="http://www.thymeleaf.org">
+<head>
+  <meta charset="utf-8">
+  <title th:text="${title}">Collection</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="canonical" th:attr="href=${canonicalUri}">
+  <link th:each="alt : ${alternates}" rel="alternate" th:attr="type=${alt.type}, href=${alt.href}">
+  <script th:if="${jsonld != null}" type="application/ld+json" th:utext="${jsonld}">{}</script>
+</head>
+<body th:attr="about=${subjectUri}">
+  <vl-page>
+    <header>
+      <h1 th:text="${title}">Collection</h1>
+      <p><a th:href="${resourceUri}" th:text="${resourceUri}">collection</a></p>
+    </header>
+    <main>
+      <section>
+        <h2>Members</h2>
+        <ul th:if="${!members.isEmpty()}">
+          <li th:each="member : ${members}">
+            <a th:href="${member.uri}" th:text="${member.label}">member</a>
+          </li>
+        </ul>
+        <p th:if="${members.isEmpty()}">This collection has no members.</p>
+      </section>
+    </main>
+    <footer th:if="${licence != null}">
+      Licence: <a th:href="${licence}" th:text="${licence}">licence</a>
+    </footer>
+  </vl-page>
+</body>
+</html>

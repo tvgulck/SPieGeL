@@ -84,9 +84,7 @@ public final class HydraListPage {
     }
 
     model.add(collection, RDF.type, model.createResource(NS + "Collection"));
-    members.sort(
-        Comparator.comparing(
-            node -> node.isAnon() ? "\uffff" + node.getId().getLabelString() : node.getURI()));
+    members.sort(byIri());
     for (Resource memberResource : members) {
       model.add(collection, member, memberResource);
     }
@@ -108,6 +106,30 @@ public final class HydraListPage {
           model.createProperty(NS, "next"),
           model.createResource(list.uri(documentUri, list.page() + 1)));
     }
+  }
+
+  /**
+   * Adds a {@code hydra:Collection} at {@code collectionUri} with the given members as {@code
+   * hydra:member}, in IRI order (feature 022, FR-HTML-05): the {@code collection} endpoint re-roots
+   * the {@code skos:member} triples of a collection's description graph at the request URI, without
+   * paging — the description itself keeps its {@code skos:member} triples, and the paged lists of
+   * ADR 0015 stay on the document URIs.
+   */
+  public static void addCollection(Model model, String collectionUri, List<Resource> members) {
+    Resource collection = model.createResource(collectionUri);
+    Property member = model.createProperty(NS, "member");
+    model.add(collection, RDF.type, model.createResource(NS + "Collection"));
+    List<Resource> sorted = new ArrayList<>(members);
+    sorted.sort(byIri());
+    for (Resource memberResource : sorted) {
+      model.add(collection, member, memberResource);
+    }
+  }
+
+  /** The deterministic member order: by IRI, blank nodes last. */
+  private static Comparator<Resource> byIri() {
+    return Comparator.comparing(
+        node -> node.isAnon() ? "\uffff" + node.getId().getLabelString() : node.getURI());
   }
 
   /**

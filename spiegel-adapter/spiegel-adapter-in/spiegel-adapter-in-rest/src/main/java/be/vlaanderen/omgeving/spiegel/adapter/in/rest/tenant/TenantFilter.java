@@ -23,9 +23,9 @@ import org.springframework.web.util.pattern.PathPatternParser;
 /**
  * Prepares an incoming request for endpoint matching: resolves the tenant, drops its path prefix
  * (never shown in a response, FR-EP-04 / AC-1.8) and takes a format suffix off the last path
- * segment, for document and redirect endpoints (FR-3, ADR 0031 decision 9: the other kinds are
- * matched on the path as sent, so a static file such as {@code /context/v3.jsonld} keeps its name).
- * The tenant and the suffix are set as request attributes.
+ * segment, for document, redirect and collection endpoints (FR-3, ADR 0031 decision 9: the other
+ * kinds are matched on the path as sent, so a static file such as {@code /context/v3.jsonld} keeps
+ * its name). The tenant and the suffix are set as request attributes.
  */
 @Component
 @Order(Ordered.HIGHEST_PRECEDENCE + 10)
@@ -79,9 +79,11 @@ public class TenantFilter extends OncePerRequestFilter {
 
   /**
    * The format suffix to take off the path, or {@code null}. A suffix is taken off only when the
-   * path, or the path without the suffix, matches a {@code document} or {@code redirect} endpoint
-   * of the tenant (ADR 0031, decision 9): a {@code static} endpoint such as {@code
-   * /context/{*file}} is matched on the path as sent, so {@code /context/v1.jsonld} keeps its name.
+   * path, or the path without the suffix, matches a {@code document}, {@code redirect} or {@code
+   * collection} endpoint of the tenant (ADR 0031, decision 9): a {@code static} endpoint such as
+   * {@code /context/{*file}} is matched on the path as sent, so {@code /context/v1.jsonld} keeps
+   * its name. The {@code collection} endpoint negotiates its format like a document endpoint
+   * (feature 022), so its URLs take a format suffix too.
    */
   private static String suffixOf(TenantConfiguration tenant, String path) {
     String suffix = takeFormatSuffix(path);
@@ -120,7 +122,8 @@ public class TenantFilter extends OncePerRequestFilter {
     PathContainer container = PathContainer.parsePath(path);
     for (EndpointConfiguration endpoint : tenant.endpoints()) {
       if (endpoint.kind() == EndpointConfiguration.Kind.DOCUMENT
-          || endpoint.kind() == EndpointConfiguration.Kind.REDIRECT) {
+          || endpoint.kind() == EndpointConfiguration.Kind.REDIRECT
+          || endpoint.kind() == EndpointConfiguration.Kind.COLLECTION) {
         if (PATTERNS
             .computeIfAbsent(
                 endpoint.path(), template -> PathPatternParser.defaultInstance.parse(template))

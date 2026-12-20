@@ -242,7 +242,8 @@ public class ConfigurationValidator {
               && endpoint.kind() != Kind.STATIC
               && endpoint.kind() != Kind.SPARQL
               && endpoint.kind() != Kind.PAGE
-              && endpoint.kind() != Kind.PORTAL) {
+              && endpoint.kind() != Kind.PORTAL
+              && endpoint.kind() != Kind.COLLECTION) {
             violations.add(
                 ep
                     + "kind '"
@@ -309,9 +310,12 @@ public class ConfigurationValidator {
         violations.add(ep + "redirect status must be a 3xx status");
       }
     }
-    if (endpoint.kind() == Kind.DOCUMENT) {
+    if (endpoint.kind() == Kind.DOCUMENT || endpoint.kind() == Kind.COLLECTION) {
+      // A collection endpoint is configured like a document endpoint (feature 022, FR-HTML-05):
+      // the same resource template, describes mode and profile rules apply.
+      String kindName = endpoint.kind() == Kind.DOCUMENT ? "document" : "collection";
       if (endpoint.resource() == null || endpoint.resource().isBlank()) {
-        violations.add(ep + "a document endpoint requires a resource URI template");
+        violations.add(ep + "a " + kindName + " endpoint requires a resource URI template");
       } else {
         checkTemplateVariables(ep + "resource", endpoint.resource(), pathVariables, violations);
       }

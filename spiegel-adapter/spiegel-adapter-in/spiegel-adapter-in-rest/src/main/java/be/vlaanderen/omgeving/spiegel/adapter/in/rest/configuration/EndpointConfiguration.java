@@ -12,8 +12,9 @@ package be.vlaanderen.omgeving.spiegel.adapter.in.rest.configuration;
  *     endpoint, the directory its files are served from, e.g. {@code contexts/}, resolved against
  *     the classpath first and otherwise on the file system (see {@code StaticEndpointHandler})
  * @param status the redirect status of a {@code redirect} endpoint; {@code 303} by default
- * @param resource the resource URI template of a {@code document} endpoint, with variables such as
- *     {@code {base}/id/{concept}/{id}}; the filled-in template is the URI of the described resource
+ * @param resource the resource URI template of a {@code document} or {@code collection} endpoint,
+ *     with variables such as {@code {base}/id/{concept}/{id}}; the filled-in template is the URI of
+ *     the described resource
  * @param profiles the names of the profiles a {@code document} endpoint offers (FR-CN-03, ADR
  *     0032); empty when the endpoint serves only the default profile
  * @param defaultProfile the profile served when the client asks for none or an unknown one (ADR
@@ -76,6 +77,7 @@ public record EndpointConfiguration(
     STATIC,
     SPARQL,
     PAGE,
-    PORTAL
+    PORTAL,
+    COLLECTION
   }
 }

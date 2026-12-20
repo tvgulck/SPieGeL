@@ -206,14 +206,56 @@ class ConfigurationValidatorTest {
   }
 
   @Test
-  void kindNotBuiltYetIsRefused() {
-    // SPARQL and PAGE are built (features 008/013); COLLECTION is still reserved (ADR 0031,
-    // decision 2).
+  void collectionEndpointWithoutResourceTemplateIsRefused() {
+    // Feature 022 (FR-HTML-05): COLLECTION is a built kind now, configured like a document
+    // endpoint — a resource URI template is required.
     EndpointProperties collection =
         new EndpointProperties(
-            Kind.COLLECTION, "/doc/emissie", null, null, null, null, null, null, null);
+            Kind.COLLECTION,
+            "/collection/{concept}/{id}",
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null);
     assertThat(ConfigurationValidator.validate(properties(tenant(Map.of("c", collection)))))
-        .anyMatch(v -> v.contains("kind 'COLLECTION'") && v.contains("AC-5.10"));
+        .anyMatch(v -> v.contains("a collection endpoint requires a resource URI template"));
+  }
+
+  @Test
+  void validCollectionEndpointPasses() {
+    EndpointProperties collection =
+        new EndpointProperties(
+            Kind.COLLECTION,
+            "/collection/{concept}/{id}",
+            null,
+            null,
+            "{base}/id/{concept}/{id}",
+            null,
+            null,
+            null,
+            null);
+    assertThat(ConfigurationValidator.validate(properties(tenant(Map.of("c", collection)))))
+        .isEmpty();
+  }
+
+  @Test
+  void collectionResourceTemplateWithAnUndeclaredVariableIsRefused() {
+    EndpointProperties collection =
+        new EndpointProperties(
+            Kind.COLLECTION,
+            "/collection/{concept}/{id}",
+            null,
+            null,
+            "{base}/id/{concept}/{other}",
+            null,
+            null,
+            null,
+            null);
+    assertThat(ConfigurationValidator.validate(properties(tenant(Map.of("c", collection)))))
+        .anyMatch(v -> v.contains("uses variable {other}"));
   }
 
   @Test
