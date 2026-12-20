@@ -97,6 +97,7 @@ class LanguageNegotiationIntegrationTest {
               Map.of(),
               List.of("nl", "en"),
               List.of(),
+              List.of(),
               List.of());
       return new WebAdapterConfiguration(List.of(example), List.of());
     }

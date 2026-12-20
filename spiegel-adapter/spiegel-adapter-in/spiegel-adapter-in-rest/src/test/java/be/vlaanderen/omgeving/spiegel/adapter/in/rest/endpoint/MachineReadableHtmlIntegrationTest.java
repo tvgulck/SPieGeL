@@ -99,6 +99,7 @@ class MachineReadableHtmlIntegrationTest {
               Map.of(),
               List.of("nl"),
               List.of(),
+              List.of(),
               List.of());
       return new WebAdapterConfiguration(List.of(example), List.of());
     }

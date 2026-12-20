@@ -34,6 +34,8 @@ public final class HtmlEmbed {
       String subjectUri,
       TenantConfiguration tenant) {
     view.put("subjectUri", subjectUri);
+    // FR-HTML-16: every page names its canonical URL.
+    view.put("canonicalUri", tenant.base() + request.getRequestURI());
     List<Map<String, String>> alternates = new ArrayList<>();
     String base = tenant.base() + request.getRequestURI();
     for (RdfFormat format : RdfFormat.values()) {

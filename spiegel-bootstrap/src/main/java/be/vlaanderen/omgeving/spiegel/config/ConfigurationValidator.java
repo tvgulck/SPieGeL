@@ -168,6 +168,15 @@ public class ConfigurationValidator {
             prefix + "example query '" + example.name() + "' has no .rq file (FR-SPARQL-04)");
       }
     }
+    for (TenantProperties.BlockProperties sitemapQuery : tenant.sitemapQueries()) {
+      if (sitemapQuery.name() == null || sitemapQuery.name().isBlank()) {
+        violations.add(prefix + "a sitemap query has no name (FR-HTML-16)");
+      }
+      if (sitemapQuery.query() == null || sitemapQuery.query().isBlank()) {
+        violations.add(
+            prefix + "sitemap query '" + sitemapQuery.name() + "' has no query (FR-HTML-16)");
+      }
+    }
     for (TenantProperties.BlockProperties block : tenant.blocks()) {
       if (block.name() == null || block.name().isBlank()) {
         violations.add(prefix + "a front-page block has no name (FR-HTML-09)");

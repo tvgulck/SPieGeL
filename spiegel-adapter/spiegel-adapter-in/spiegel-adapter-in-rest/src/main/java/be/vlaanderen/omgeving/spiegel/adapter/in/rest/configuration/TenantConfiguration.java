@@ -35,6 +35,9 @@ import java.util.List;
  * @param blocks the tenant's front-page content blocks (FR-HTML-09): each a configured query run at
  *     the public access level, shown on the {@code page} endpoint when non-empty; {@link
  *     #DEFAULT_BLOCKS} when the tenant configures none
+ * @param sitemapQueries the tenant's sitemap entry-point queries (FR-HTML-16): each a configured
+ *     query whose subjects are listed in {@code /sitemap.xml} by their document URI; {@link
+ *     #DEFAULT_SITEMAP_QUERIES} when the tenant configures none
  */
 public record TenantConfiguration(
     String id,
@@ -51,7 +54,8 @@ public record TenantConfiguration(
     java.util.Map<String, String> roleAccessLevels,
     List<String> languages,
     List<ExampleQuery> examples,
-    List<Block> blocks) {
+    List<Block> blocks,
+    List<Block> sitemapQueries) {
 
   /**
    * The dataset metadata of a tenant: the fixed facts of its dataset description at {@code
@@ -97,6 +101,35 @@ public record TenantConfiguration(
                   + " <http://www.w3.org/2000/01/rdf-schema#label> ?label } } ORDER BY ?s",
               100));
 
+  /**
+   * The default sitemap entry-point queries (FR-HTML-16): catalogues, datasets, concept schemes,
+   * collections and classes; each subject is listed by its document URI, up to 1000 per query.
+   */
+  public static final List<Block> DEFAULT_SITEMAP_QUERIES =
+      List.of(
+          new Block(
+              "Catalogues",
+              "SELECT ?s WHERE { ?s a <http://www.w3.org/ns/dcat#Catalog> } ORDER BY ?s",
+              1000),
+          new Block(
+              "Datasets",
+              "SELECT ?s WHERE { ?s a <http://www.w3.org/ns/dcat#Dataset> } ORDER BY ?s",
+              1000),
+          new Block(
+              "Concept schemes",
+              "SELECT ?s WHERE { ?s a <http://www.w3.org/2004/02/skos/core#ConceptScheme> }"
+                  + " ORDER BY ?s",
+              1000),
+          new Block(
+              "Collections",
+              "SELECT ?s WHERE { ?s a <http://www.w3.org/2004/02/skos/core#Collection> } ORDER BY ?s",
+              1000),
+          new Block(
+              "Classes",
+              "SELECT ?s WHERE { { ?s a <http://www.w3.org/2000/01/rdf-schema#Class> } UNION { ?s a"
+                  + " <http://www.w3.org/2002/07/owl#Class> } } ORDER BY ?s",
+              1000));
+
   /** The page size of a tenant that configures no {@code pageSize} (ADR 0015, decision 7). */
   public static final int DEFAULT_PAGE_SIZE = 100;
 
@@ -104,6 +137,7 @@ public record TenantConfiguration(
     largeProperties = largeProperties == null ? List.of() : List.copyOf(largeProperties);
     examples = examples == null ? List.of() : List.copyOf(examples);
     blocks = blocks == null ? List.of() : List.copyOf(blocks);
+    sitemapQueries = sitemapQueries == null ? List.of() : List.copyOf(sitemapQueries);
     if (pageSize <= 0) {
       throw new IllegalArgumentException("pageSize must be positive: " + pageSize);
     }
@@ -142,6 +176,7 @@ public record TenantConfiguration(
         null,
         null,
         null,
+        null,
         null);
   }
 
@@ -165,6 +200,7 @@ public record TenantConfiguration(
         largeProperties,
         pageSize,
         java.util.Map.of(),
+        null,
         null,
         null,
         null,
@@ -199,6 +235,7 @@ public record TenantConfiguration(
         null,
         null,
         null,
+        null,
         null);
   }
 
@@ -221,6 +258,7 @@ public record TenantConfiguration(
         largeProperties,
         DEFAULT_PAGE_SIZE,
         java.util.Map.of(),
+        null,
         null,
         null,
         null,

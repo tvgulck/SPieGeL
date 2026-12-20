@@ -33,6 +33,9 @@ management:
         enabled: true
 
 spiegel:
+  # Production flag (feature 018, FR-HTML-16): in production robots.txt names the sitemap and
+  # excludes /sparql and the paged lists; outside production it excludes everything.
+  # production: true
   # Optional edge settings (feature 002, ADR 0022 and NFR-OPS-09); the values below are the
   # defaults and may be omitted.
   # Number of nodes SPieGeL runs on: every node counts up to a rate limit divided by this number

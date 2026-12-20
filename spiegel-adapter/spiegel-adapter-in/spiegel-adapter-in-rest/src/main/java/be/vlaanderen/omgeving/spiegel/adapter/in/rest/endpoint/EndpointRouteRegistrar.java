@@ -78,6 +78,9 @@ public class EndpointRouteRegistrar implements SmartInitializingSingleton {
       // Feature 006 (FR-META-01): every tenant also serves its dataset description at the fixed
       // well-known path, with the derived statistics of feature 016 shared with the front page.
       registerDatasetDescription(tenant, statisticsOf(tenant));
+      // Feature 018 (FR-HTML-16, ADR 0019): every tenant also serves its sitemap and robots.txt.
+      registerSitemap(tenant);
+      registerRobots(tenant);
     }
     registerFallback();
   }
@@ -164,6 +167,41 @@ public class EndpointRouteRegistrar implements SmartInitializingSingleton {
     DataSourceBinding binding =
         tenant.defaultDataSource() != null ? dataSources.get(tenant.defaultDataSource()) : null;
     return new DatasetStatistics(tenant, binding);
+  }
+
+  /**
+   * Registers the sitemap at {@code /sitemap.xml} (FR-HTML-16): the entry-point document URIs,
+   * discovered once per boot at the public access level.
+   */
+  private void registerSitemap(TenantConfiguration tenant) {
+    DataSourceBinding binding =
+        tenant.defaultDataSource() != null ? dataSources.get(tenant.defaultDataSource()) : null;
+    java.util.function.Function<String, String> mapper =
+        ResourceToDocumentMapper.of(tenant).orElse(uri -> null);
+    SitemapHandler handler = new SitemapHandler(tenant, binding, mapper);
+    Method method =
+        ReflectionUtils.findMethod(SitemapHandler.class, "serve", HttpServletRequest.class);
+    RequestMappingInfo info =
+        RequestMappingInfo.paths(SitemapHandler.PATH)
+            .methods(RequestMethod.GET, RequestMethod.HEAD)
+            .customCondition(new TenantRequestCondition(tenant))
+            .build();
+    handlerMapping.registerMapping(info, handler, method);
+  }
+
+  /**
+   * Registers {@code /robots.txt} (FR-HTML-16): the sitemap in production, disallow-all outside.
+   */
+  private void registerRobots(TenantConfiguration tenant) {
+    RobotsTxtHandler handler = new RobotsTxtHandler(tenant, configuration.production());
+    Method method =
+        ReflectionUtils.findMethod(RobotsTxtHandler.class, "serve", HttpServletRequest.class);
+    RequestMappingInfo info =
+        RequestMappingInfo.paths(RobotsTxtHandler.PATH)
+            .methods(RequestMethod.GET, RequestMethod.HEAD)
+            .customCondition(new TenantRequestCondition(tenant))
+            .build();
+    handlerMapping.registerMapping(info, handler, method);
   }
 
   private void registerFallback() {

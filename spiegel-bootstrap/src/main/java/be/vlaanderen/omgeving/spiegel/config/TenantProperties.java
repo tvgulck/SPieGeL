@@ -56,7 +56,8 @@ public record TenantProperties(
     Map<String, String> accessLevels,
     List<String> languages,
     List<ExampleProperties> examples,
-    List<BlockProperties> blocks) {
+    List<BlockProperties> blocks,
+    List<BlockProperties> sitemapQueries) {
 
   /**
    * The page size of a large property's list when the tenant configures none (ADR 0015, decision
@@ -79,6 +80,9 @@ public record TenantProperties(
     }
     if (blocks == null) {
       blocks = List.of();
+    }
+    if (sitemapQueries == null) {
+      sitemapQueries = List.of();
     }
   }
 

@@ -105,6 +105,7 @@ class DatasetStatisticsIntegrationTest {
           Map.of(),
           List.of("nl"),
           List.of(),
+          List.of(),
           List.of());
     }
 

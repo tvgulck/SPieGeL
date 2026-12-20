@@ -62,7 +62,8 @@ public class ApplicationConfig {
   WebAdapterConfiguration webAdapterConfiguration() {
     List<TenantConfiguration> tenants =
         properties.tenants().entrySet().stream().map(this::toTenantConfiguration).toList();
-    return new WebAdapterConfiguration(tenants, properties.trustedProxies());
+    return new WebAdapterConfiguration(
+        tenants, properties.trustedProxies(), properties.isProduction());
   }
 
   private TenantConfiguration toTenantConfiguration(Map.Entry<String, TenantProperties> entry) {
@@ -87,7 +88,8 @@ public class ApplicationConfig {
         tenant.accessLevels() != null ? tenant.accessLevels() : java.util.Map.of(),
         tenant.languages() != null ? tenant.languages() : java.util.List.of(),
         examplesOf(tenant),
-        blocksOf(tenant));
+        blocksOf(tenant),
+        sitemapQueriesOf(tenant));
   }
 
   /**
@@ -158,6 +160,22 @@ public class ApplicationConfig {
             block ->
                 new TenantConfiguration.Block(
                     block.name(), block.query(), block.limit() != null ? block.limit() : 100))
+        .toList();
+  }
+
+  /**
+   * Maps the tenant's sitemap entry-point queries (FR-HTML-16), or the shared defaults when the
+   * tenant configures none; the default limit is 1000 entries per query.
+   */
+  private static List<TenantConfiguration.Block> sitemapQueriesOf(TenantProperties tenant) {
+    if (tenant.sitemapQueries().isEmpty()) {
+      return TenantConfiguration.DEFAULT_SITEMAP_QUERIES;
+    }
+    return tenant.sitemapQueries().stream()
+        .map(
+            query ->
+                new TenantConfiguration.Block(
+                    query.name(), query.query(), query.limit() != null ? query.limit() : 1000))
         .toList();
   }
 

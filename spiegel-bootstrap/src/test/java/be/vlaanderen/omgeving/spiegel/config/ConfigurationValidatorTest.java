@@ -58,12 +58,13 @@ class ConfigurationValidatorTest {
         null,
         null,
         null,
+        null,
         null);
   }
 
   private static SpiegelProperties properties(TenantProperties tenant) {
     return new SpiegelProperties(
-        Map.of("store", SPARQL_STORE), Map.of("example", tenant), List.of());
+        Map.of("store", SPARQL_STORE), Map.of("example", tenant), List.of(), null);
   }
 
   @Test
@@ -117,6 +118,7 @@ class ConfigurationValidatorTest {
             null,
             null,
             null,
+            null,
             null);
     assertThat(ConfigurationValidator.validate(properties(tenant)))
         .anyMatch(v -> v.contains("default-data-source 'missing'") && v.contains("AC-5.7"));
@@ -150,11 +152,15 @@ class ConfigurationValidatorTest {
             null,
             null,
             null,
+            null,
             null);
     TenantProperties withoutMatch = tenant(Map.of());
     SpiegelProperties props =
         new SpiegelProperties(
-            Map.of("store", SPARQL_STORE), Map.of("a", withMatch, "b", withoutMatch), List.of());
+            Map.of("store", SPARQL_STORE),
+            Map.of("a", withMatch, "b", withoutMatch),
+            List.of(),
+            null);
     assertThat(ConfigurationValidator.validate(props))
         .anyMatch(v -> v.contains("tenant 'b' has no match") && v.contains("AC-5.9"));
   }
@@ -288,7 +294,7 @@ class ConfigurationValidatorTest {
   @Test
   void missingTenantIsRefused() {
     SpiegelProperties props =
-        new SpiegelProperties(Map.of("store", SPARQL_STORE), Map.of(), List.of());
+        new SpiegelProperties(Map.of("store", SPARQL_STORE), Map.of(), List.of(), null);
     assertThat(ConfigurationValidator.validate(props))
         .anyMatch(v -> v.contains("at least one tenant"));
   }
@@ -335,7 +341,7 @@ class ConfigurationValidatorTest {
 
   @Test
   void constructorThrowsNamingAllViolations() {
-    SpiegelProperties props = new SpiegelProperties(null, Map.of(), List.of());
+    SpiegelProperties props = new SpiegelProperties(null, Map.of(), List.of(), null);
     assertThatThrownBy(() -> new ConfigurationValidator(props))
         .isInstanceOf(InvalidConfigurationException.class)
         .hasMessageContaining("at least one tenant");
