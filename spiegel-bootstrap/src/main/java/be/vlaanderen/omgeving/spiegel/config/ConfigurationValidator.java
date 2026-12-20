@@ -226,7 +226,8 @@ public class ConfigurationValidator {
               && endpoint.kind() != Kind.DOCUMENT
               && endpoint.kind() != Kind.STATIC
               && endpoint.kind() != Kind.SPARQL
-              && endpoint.kind() != Kind.PAGE) {
+              && endpoint.kind() != Kind.PAGE
+              && endpoint.kind() != Kind.PORTAL) {
             violations.add(
                 ep
                     + "kind '"

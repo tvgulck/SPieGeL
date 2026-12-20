@@ -75,6 +75,7 @@ public record EndpointConfiguration(
     DOCUMENT,
     STATIC,
     SPARQL,
-    PAGE
+    PAGE,
+    PORTAL
   }
 }

@@ -148,6 +148,12 @@ spiegel:
         sparql:
           kind: sparql
           path: "/sparql"
+        # Portal page on the umbrella domain (feature 019, FR-HTML-08): lists every published
+        # domain with name, description and a link to its front page. Configure it only on the
+        # umbrella tenant.
+        # portal:
+        #   kind: portal
+        #   path: "/"
         # Vocabulary (ns) page (feature 009, FR-URI-03): the document describes itself together
         # with every term whose URI is a fragment of it (FR-URI-12, describes: document-and-
         # fragments).

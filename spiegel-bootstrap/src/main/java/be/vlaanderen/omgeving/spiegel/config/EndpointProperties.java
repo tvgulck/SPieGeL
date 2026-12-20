@@ -42,6 +42,7 @@ public record EndpointProperties(
     DOCUMENT,
     SPARQL,
     PAGE,
+    PORTAL,
     STATIC,
     COLLECTION
   }

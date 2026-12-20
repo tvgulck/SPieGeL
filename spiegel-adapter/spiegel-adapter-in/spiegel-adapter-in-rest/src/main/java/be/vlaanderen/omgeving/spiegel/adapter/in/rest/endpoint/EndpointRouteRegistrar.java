@@ -73,6 +73,8 @@ public class EndpointRouteRegistrar implements SmartInitializingSingleton {
           registerSparql(tenant, endpoint);
         } else if (endpoint.kind() == EndpointConfiguration.Kind.PAGE) {
           registerPage(tenant, endpoint, statisticsOf(tenant));
+        } else if (endpoint.kind() == EndpointConfiguration.Kind.PORTAL) {
+          registerPortal(tenant, endpoint);
         }
       }
       // Feature 006 (FR-META-01): every tenant also serves its dataset description at the fixed
@@ -198,6 +200,23 @@ public class EndpointRouteRegistrar implements SmartInitializingSingleton {
         ReflectionUtils.findMethod(RobotsTxtHandler.class, "serve", HttpServletRequest.class);
     RequestMappingInfo info =
         RequestMappingInfo.paths(RobotsTxtHandler.PATH)
+            .methods(RequestMethod.GET, RequestMethod.HEAD)
+            .customCondition(new TenantRequestCondition(tenant))
+            .build();
+    handlerMapping.registerMapping(info, handler, method);
+  }
+
+  /**
+   * Registers a {@code portal} endpoint (FR-HTML-08): the portal page listing every published
+   * domain of this deployment, from the tenant configuration.
+   */
+  private void registerPortal(TenantConfiguration tenant, EndpointConfiguration endpoint) {
+    PortalEndpointHandler handler =
+        new PortalEndpointHandler(tenant, endpoint, configuration.tenants(), templateEngine);
+    Method method =
+        ReflectionUtils.findMethod(PortalEndpointHandler.class, "serve", HttpServletRequest.class);
+    RequestMappingInfo info =
+        RequestMappingInfo.paths(endpoint.path())
             .methods(RequestMethod.GET, RequestMethod.HEAD)
             .customCondition(new TenantRequestCondition(tenant))
             .build();
