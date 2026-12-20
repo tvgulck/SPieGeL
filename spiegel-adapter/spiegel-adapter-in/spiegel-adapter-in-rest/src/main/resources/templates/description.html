@@ -51,6 +51,15 @@
           <li th:each="link : ${listLinks}"><a th:href="${link}" th:text="${link}">list</a></li>
         </ul>
       </nav>
+      <nav th:if="${!inverseRelations.isEmpty()}">
+        <h2>Incoming relations</h2>
+        <ul>
+          <li th:each="relation : ${inverseRelations}">
+            <a th:href="${relation.url}" th:text="${relation.predicate}">predicate</a>:
+            <span th:text="${relation.count}">0</span>
+          </li>
+        </ul>
+      </nav>
     </main>
     <footer th:if="${licence != null}">
       Licence: <a th:href="${licence}" th:text="${licence}">licence</a>

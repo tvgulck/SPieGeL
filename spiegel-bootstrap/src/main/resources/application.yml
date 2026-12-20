@@ -120,6 +120,11 @@ spiegel:
       # (ADR 0015): prefixed names, listed under reserved query parameters and serialised with
       # the terms of the shipped /context/hydra.jsonld.
       large-properties: ["skos:narrower", "dcat:dataset"]
+      # Predicates through which incoming relations are served as a paged Hydra list on a document
+      # URI with ?_inverse=… (FR-HTML-05, ADR 0015): only these predicates are answered, any other
+      # predicate gets the 404 problem, and the HTML document page shows per declared predicate a
+      # bounded count of the referring resources and the link to its list.
+      inverse-properties: ["skos:broader"]
       # Members per page of a large property's list (ADR 0015, decision 7): 100 by default,
       # at most 1000.
       page-size: 100

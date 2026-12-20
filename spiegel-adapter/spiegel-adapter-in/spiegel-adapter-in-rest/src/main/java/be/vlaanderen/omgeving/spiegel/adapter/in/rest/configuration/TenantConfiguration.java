@@ -19,6 +19,12 @@ import java.util.List;
  * @param largeProperties the tenant's large properties as prefixed names, e.g. {@code co:element}
  *     (ADR 0015, decision 4): only these properties are answered as a paged list on a document URI
  *     with {@code ?_property=...}; a description links to such a list with {@code hydra:view}
+ * @param inverseProperties the tenant's inverse-able predicates as prefixed names, e.g. {@code
+ *     skos:broader} (FR-HTML-05, feature 023): only these predicates are answered as a paged list
+ *     of the resources that refer to the document's resource on a document URI with {@code
+ *     ?_inverse=...}; any other predicate gets the 404 problem, and the HTML document page shows
+ *     per declared predicate a bounded count and the link to its list; empty when the tenant
+ *     declares none
  * @param pageSize the fixed number of members per page of the tenant's lists (ADR 0015, decision
  *     7); {@link #DEFAULT_PAGE_SIZE} when the tenant does not configure one
  * @param roleAccessLevels the tenant's role-to-access-level mapping (FR-AC-02): a caller's level is
@@ -47,6 +53,7 @@ public record TenantConfiguration(
     List<EndpointConfiguration> endpoints,
     String jsonLdContext,
     List<String> largeProperties,
+    List<String> inverseProperties,
     int pageSize,
     java.util.Map<String, String> prefixes,
     DatasetMetadata dataset,
@@ -135,6 +142,7 @@ public record TenantConfiguration(
 
   public TenantConfiguration {
     largeProperties = largeProperties == null ? List.of() : List.copyOf(largeProperties);
+    inverseProperties = inverseProperties == null ? List.of() : List.copyOf(inverseProperties);
     examples = examples == null ? List.of() : List.copyOf(examples);
     blocks = blocks == null ? List.of() : List.copyOf(blocks);
     sitemapQueries = sitemapQueries == null ? List.of() : List.copyOf(sitemapQueries);
@@ -169,6 +177,7 @@ public record TenantConfiguration(
         endpoints,
         jsonLdContext,
         List.of(),
+        List.of(),
         DEFAULT_PAGE_SIZE,
         java.util.Map.of(),
         null,
@@ -198,6 +207,7 @@ public record TenantConfiguration(
         endpoints,
         jsonLdContext,
         largeProperties,
+        List.of(),
         pageSize,
         java.util.Map.of(),
         null,
@@ -228,6 +238,7 @@ public record TenantConfiguration(
         endpoints,
         jsonLdContext,
         largeProperties,
+        List.of(),
         pageSize,
         prefixes,
         null,
@@ -256,8 +267,44 @@ public record TenantConfiguration(
         endpoints,
         jsonLdContext,
         largeProperties,
+        List.of(),
         DEFAULT_PAGE_SIZE,
         java.util.Map.of(),
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null);
+  }
+
+  /**
+   * Constructor with large properties, inverse-able predicates (FR-HTML-05, feature 023), a page
+   * size and a prefix map.
+   */
+  public TenantConfiguration(
+      String id,
+      URI base,
+      String matchHost,
+      String matchPathPrefix,
+      List<EndpointConfiguration> endpoints,
+      String jsonLdContext,
+      List<String> largeProperties,
+      List<String> inverseProperties,
+      int pageSize,
+      java.util.Map<String, String> prefixes) {
+    this(
+        id,
+        base,
+        matchHost,
+        matchPathPrefix,
+        endpoints,
+        jsonLdContext,
+        largeProperties,
+        inverseProperties,
+        pageSize,
+        prefixes,
         null,
         null,
         null,

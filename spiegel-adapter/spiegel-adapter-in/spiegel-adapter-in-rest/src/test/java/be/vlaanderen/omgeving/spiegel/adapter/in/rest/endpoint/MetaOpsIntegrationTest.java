@@ -93,6 +93,7 @@ class MetaOpsIntegrationTest {
                       "{base}/id/{concept}/{id}")),
               null,
               List.of(),
+              List.of(),
               TenantConfiguration.DEFAULT_PAGE_SIZE,
               java.util.Map.of(),
               new TenantConfiguration.DatasetMetadata(

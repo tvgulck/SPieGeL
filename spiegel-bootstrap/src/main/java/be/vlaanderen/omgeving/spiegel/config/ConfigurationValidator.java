@@ -219,6 +219,15 @@ public class ConfigurationValidator {
                 + "' is not a prefixed name: it must contain ':'");
       }
     }
+    for (String inverseProperty : tenant.inverseProperties()) {
+      if (inverseProperty == null || !inverseProperty.contains(":")) {
+        violations.add(
+            prefix
+                + "inverse-properties entry '"
+                + inverseProperty
+                + "' is not a prefixed name: it must contain ':' (FR-HTML-05)");
+      }
+    }
 
     Map<String, EndpointProperties> endpoints =
         tenant.endpoints() == null || tenant.endpoints().isEmpty()

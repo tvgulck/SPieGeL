@@ -89,6 +89,7 @@ class SparqlEndpointIntegrationTest {
                       EndpointConfiguration.Kind.SPARQL, "/sparql", null, 0, null)),
               null,
               List.of(),
+              List.of(),
               TenantConfiguration.DEFAULT_PAGE_SIZE,
               Map.of("skos", "http://www.w3.org/2004/02/skos/core#"),
               new TenantConfiguration.DatasetMetadata(

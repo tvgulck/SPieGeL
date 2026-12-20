@@ -81,6 +81,7 @@ public class ApplicationConfig {
         endpointConfigurations,
         tenant.jsonLdContext(),
         tenant.largeProperties(),
+        tenant.inverseProperties(),
         tenant.pageSize() != null ? tenant.pageSize() : TenantProperties.DEFAULT_PAGE_SIZE,
         tenant.prefixes(),
         datasetMetadataOf(tenant, properties.dataSources()),

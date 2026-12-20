@@ -91,6 +91,7 @@ class FrontPageIntegrationTest {
                       EndpointConfiguration.Kind.SPARQL, "/sparql", null, 0, null)),
               null,
               List.of(),
+              List.of(),
               TenantConfiguration.DEFAULT_PAGE_SIZE,
               Map.of(),
               new TenantConfiguration.DatasetMetadata(

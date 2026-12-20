@@ -61,6 +61,9 @@ public final class HtmlView {
     view.put("types", typeLabels(model, root, priority));
     view.put("rows", propertyRows(model, root, priority));
     view.put("listLinks", listLinks(model, documentUri));
+    // Feature 023 (FR-HTML-05): the inverse-relations block; the document handler overrides this
+    // with the block of the page when the tenant declares inverse-able predicates.
+    view.put("inverseRelations", List.of());
     view.put("isList", HydraListPage.isListPage(model));
     if (HydraListPage.isListPage(model)) {
       view.put("members", memberLabels(model, root, priority));

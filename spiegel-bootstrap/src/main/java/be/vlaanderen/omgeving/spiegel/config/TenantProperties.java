@@ -21,6 +21,10 @@ import java.util.Map;
  * @param largeProperties the properties whose values are served as a paged Hydra list rather than
  *     in the description, as prefixed names such as {@code skos:narrower} (ADR 0015); empty when
  *     the tenant declares none
+ * @param inverseProperties the predicates through which incoming relations are served as a paged
+ *     Hydra list on a document URI with {@code ?_inverse=…}, as prefixed names such as {@code
+ *     skos:broader} (FR-HTML-05, ADR 0015); only these predicates are answered as an inverse list,
+ *     any other predicate gets the 404 problem; empty when the tenant declares none
  * @param pageSize the number of members per page of a large property's list (ADR 0015, decision 7);
  *     {@link #DEFAULT_PAGE_SIZE} when omitted, at most {@link #MAX_PAGE_SIZE}
  * @param title the tenant's human-readable title, used in the dataset description (FR-META-01) and
@@ -47,6 +51,7 @@ public record TenantProperties(
     Map<String, EndpointProperties> endpoints,
     String jsonLdContext,
     List<String> largeProperties,
+    List<String> inverseProperties,
     Integer pageSize,
     Map<String, String> prefixes,
     String title,
@@ -71,6 +76,9 @@ public record TenantProperties(
   public TenantProperties {
     if (largeProperties == null) {
       largeProperties = List.of();
+    }
+    if (inverseProperties == null) {
+      inverseProperties = List.of();
     }
     if (prefixes == null) {
       prefixes = Map.of();

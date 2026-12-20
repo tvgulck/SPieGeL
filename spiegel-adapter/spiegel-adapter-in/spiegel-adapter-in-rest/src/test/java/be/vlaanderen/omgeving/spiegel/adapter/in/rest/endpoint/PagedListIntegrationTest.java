@@ -142,6 +142,7 @@ class PagedListIntegrationTest {
                       "{base}/id/{concept}/{id}")),
               "/context/v1.jsonld",
               List.of("co:element"),
+              List.of("imjv:stof"),
               2,
               java.util.Map.of(
                   "co", "https://data.example.org/ns/co#",

@@ -98,6 +98,7 @@ class AccessLevelIntegrationTest {
                       "{base}/id/{concept}/{id}")),
               null,
               List.of(),
+              List.of(),
               TenantConfiguration.DEFAULT_PAGE_SIZE,
               Map.of(),
               null,
