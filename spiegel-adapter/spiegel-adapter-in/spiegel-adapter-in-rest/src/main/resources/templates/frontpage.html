@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<html th:attr="lang=${pageLang}" xmlns:th="http://www.thymeleaf.org">
+<head>
+  <meta charset="utf-8">
+  <title th:text="${title}">Domain</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+</head>
+<body>
+  <vl-page>
+    <main>
+      <h1 th:text="${title}">Domain</h1>
+      <p th:if="${!#strings.isEmpty(description)}" th:text="${description}">description</p>
+      <nav>
+        <ul>
+          <li th:each="link : ${links}">
+            <a th:href="${link.uri}" th:text="${link.label}">link</a>
+          </li>
+        </ul>
+      </nav>
+    </main>
+    <footer th:if="${licence != null}">
+      Licence: <a th:href="${licence}" th:text="${licence}">licence</a>
+    </footer>
+  </vl-page>
+</body>
+</html>

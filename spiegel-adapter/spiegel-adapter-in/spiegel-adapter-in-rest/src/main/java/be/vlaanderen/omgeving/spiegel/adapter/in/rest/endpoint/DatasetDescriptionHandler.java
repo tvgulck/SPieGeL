@@ -69,7 +69,7 @@ public class DatasetDescriptionHandler {
           true);
     }
     String datasetUri = tenant.base() + PATH;
-    Model model = datasetModel(datasetUri);
+    Model model = datasetModel(tenant, datasetUri);
     String etag = weakTag(model);
     String ifNoneMatch = request.getHeader(HttpHeaders.IF_NONE_MATCH);
     org.springframework.http.MediaType etagMediaType =
@@ -134,7 +134,7 @@ public class DatasetDescriptionHandler {
    * Builds the dataset description from the tenant's configuration: a {@code void:Dataset} and
    * {@code dcat:Dataset} at the well-known URI with the configured fixed facts.
    */
-  private Model datasetModel(String datasetUri) {
+  static Model datasetModel(TenantConfiguration tenant, String datasetUri) {
     Model model = ModelFactory.createDefaultModel();
     model.setNsPrefix("void", VOID.getURI());
     model.setNsPrefix("dcat", DCAT.getURI());

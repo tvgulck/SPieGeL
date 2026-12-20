@@ -71,6 +71,8 @@ public class EndpointRouteRegistrar implements SmartInitializingSingleton {
           registerStatic(tenant, endpoint);
         } else if (endpoint.kind() == EndpointConfiguration.Kind.SPARQL) {
           registerSparql(tenant, endpoint);
+        } else if (endpoint.kind() == EndpointConfiguration.Kind.PAGE) {
+          registerPage(tenant, endpoint);
         }
       }
       // Feature 006 (FR-META-01): every tenant also serves its dataset description at the fixed
@@ -106,6 +108,22 @@ public class EndpointRouteRegistrar implements SmartInitializingSingleton {
     RequestMappingInfo info =
         RequestMappingInfo.paths(endpoint.path())
             .methods(RequestMethod.GET, RequestMethod.HEAD, RequestMethod.POST)
+            .customCondition(new TenantRequestCondition(tenant))
+            .build();
+    handlerMapping.registerMapping(info, handler, method);
+  }
+
+  /**
+   * Registers a {@code page} endpoint (FR-HTML-02): the domain's front page, HTML by default, the
+   * dataset description in RDF (feature 013).
+   */
+  private void registerPage(TenantConfiguration tenant, EndpointConfiguration endpoint) {
+    PageEndpointHandler handler = new PageEndpointHandler(tenant, endpoint, templateEngine);
+    Method method =
+        ReflectionUtils.findMethod(PageEndpointHandler.class, "serve", HttpServletRequest.class);
+    RequestMappingInfo info =
+        RequestMappingInfo.paths(endpoint.path())
+            .methods(RequestMethod.GET, RequestMethod.HEAD)
             .customCondition(new TenantRequestCondition(tenant))
             .build();
     handlerMapping.registerMapping(info, handler, method);

@@ -118,7 +118,8 @@ public class ApplicationConfig {
         ? Map.of(
             "id", ConfigurationValidator.DEFAULT_REDIRECT,
             "doc", ConfigurationValidator.DEFAULT_DOCUMENT,
-            "sparql", ConfigurationValidator.DEFAULT_SPARQL)
+            "sparql", ConfigurationValidator.DEFAULT_SPARQL,
+            "page", ConfigurationValidator.DEFAULT_PAGE)
         : tenant.endpoints();
   }
 

@@ -74,6 +74,7 @@ public record EndpointConfiguration(
     REDIRECT,
     DOCUMENT,
     STATIC,
-    SPARQL
+    SPARQL,
+    PAGE
   }
 }

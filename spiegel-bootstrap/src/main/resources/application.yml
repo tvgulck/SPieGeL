@@ -143,6 +143,11 @@ spiegel:
           kind: document
           path: "/.well-known/genid/{id}"
           resource: "{base}/.well-known/genid/{id}"
+        # The domain's front page (feature 013, FR-HTML-02): HTML with the dataset facts and
+        # links; in RDF it serves the same dataset description as /.well-known/void.
+        page:
+          kind: page
+          path: "/"
         # ELI-conformant legislative paths (FR-URI-05), alongside the generic id/doc scheme.
         eli:
           kind: redirect

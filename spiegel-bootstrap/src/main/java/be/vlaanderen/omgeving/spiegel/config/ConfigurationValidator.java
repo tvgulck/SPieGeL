@@ -49,6 +49,10 @@ public class ConfigurationValidator {
   public static final EndpointProperties DEFAULT_SPARQL =
       new EndpointProperties(Kind.SPARQL, "/sparql", null, null, null, null, null, null, null);
 
+  /** The default front page of a tenant that configures none (ADR 0031, decision 13). */
+  public static final EndpointProperties DEFAULT_PAGE =
+      new EndpointProperties(Kind.PAGE, "/", null, null, null, null, null, null, null);
+
   public ConfigurationValidator(SpiegelProperties properties) {
     List<String> violations = validate(properties);
     if (!violations.isEmpty()) {
@@ -167,7 +171,11 @@ public class ConfigurationValidator {
 
     Map<String, EndpointProperties> endpoints =
         tenant.endpoints() == null || tenant.endpoints().isEmpty()
-            ? Map.of("id", DEFAULT_REDIRECT, "doc", DEFAULT_DOCUMENT, "sparql", DEFAULT_SPARQL)
+            ? Map.of(
+                "id", DEFAULT_REDIRECT,
+                "doc", DEFAULT_DOCUMENT,
+                "sparql", DEFAULT_SPARQL,
+                "page", DEFAULT_PAGE)
             : tenant.endpoints();
 
     List<Map.Entry<String, EndpointProperties>> parsed = new ArrayList<>();
@@ -181,7 +189,8 @@ public class ConfigurationValidator {
           if (endpoint.kind() != Kind.REDIRECT
               && endpoint.kind() != Kind.DOCUMENT
               && endpoint.kind() != Kind.STATIC
-              && endpoint.kind() != Kind.SPARQL) {
+              && endpoint.kind() != Kind.SPARQL
+              && endpoint.kind() != Kind.PAGE) {
             violations.add(
                 ep
                     + "kind '"
