@@ -62,6 +62,13 @@ spiegel:
     store:
       kind: sparql
       url: https://data-ontwikkel.omgeving.vlaanderen.be/sparql
+      # Read-only credentials per access level (feature 020, FR-AC-03): level name to a key in
+      # the platform's secret store (resolved from SPIEGEL_SECRET_<KEY>); credential-key is the
+      # fallback for the public level and levels without their own key.
+      # credential-key: store-public
+      # level-credential-keys:
+      #   INTERNAL: store-internal
+      #   CONFIDENTIAL: store-confidential
   tenants:
     omgeving:
       base: https://data.omgeving.vlaanderen.be

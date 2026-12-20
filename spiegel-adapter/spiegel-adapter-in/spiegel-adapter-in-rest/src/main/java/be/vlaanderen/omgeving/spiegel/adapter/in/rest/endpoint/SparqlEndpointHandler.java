@@ -102,11 +102,7 @@ public class SparqlEndpointHandler {
     QueryResult result =
         binding
             .queryPort()
-            .execute(
-                UserContext.of("anonymous", Set.of()),
-                query,
-                binding.timeout(),
-                binding.maxResults());
+            .execute(userContextOf(request), query, binding.timeout(), binding.maxResults());
     boolean askOrSelect = parsed.isSelectType() || parsed.isAskType();
     return resultResponse(request, serviceUri, query, result, askOrSelect);
   }
@@ -598,6 +594,20 @@ public class SparqlEndpointHandler {
   /** The URL that opens a query in the editor: the endpoint with the query as parameter. */
   private static String exampleUrl(String serviceUri, String query) {
     return serviceUri + "?query=" + UriUtils.encodeQueryParam(query, StandardCharsets.UTF_8);
+  }
+
+  /**
+   * The caller's {@link UserContext} from the {@code AuthenticationFilter} (feature 010), carrying
+   * the effective access level (FR-AC-03); an anonymous public caller when the filter did not run.
+   */
+  private static UserContext userContextOf(HttpServletRequest request) {
+    Object attribute =
+        request.getAttribute(
+            be.vlaanderen.omgeving.spiegel.adapter.in.rest.request.AuthenticationFilter
+                .USER_CONTEXT_ATTRIBUTE);
+    return attribute instanceof UserContext userContext
+        ? userContext
+        : UserContext.of("anonymous", Set.of());
   }
 
   private String licenceOfTenant() {

@@ -53,7 +53,7 @@ public class AuthenticationFilter extends OncePerRequestFilter {
   protected void doFilterInternal(
       HttpServletRequest request, HttpServletResponse response, FilterChain chain)
       throws ServletException, IOException {
-    UserContext userContext = UserContext.of("anonymous", Set.of());
+    UserContext userContext = UserContext.of("anonymous", Set.of(), "public");
     AccessLevel level = AccessLevel.PUBLIC;
     Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
     if (authentication instanceof JwtAuthenticationToken jwtAuthentication
@@ -68,7 +68,7 @@ public class AuthenticationFilter extends OncePerRequestFilter {
       if (rolesClaim instanceof Collection<?> collection) {
         collection.forEach(role -> roles.add(String.valueOf(role)));
       }
-      userContext = UserContext.of(username, roles);
+      userContext = UserContext.of(username, roles, level.name().toLowerCase(Locale.ROOT));
       level = levelOf(request, roles);
     }
     request.setAttribute(USER_CONTEXT_ATTRIBUTE, userContext);

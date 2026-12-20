@@ -97,6 +97,21 @@ public class ConfigurationValidator {
                     + dataSource.kind()
                     + "': only 'sparql' is supported in feature 001");
           }
+          if (dataSource.levelCredentialKeys() != null) {
+            for (String level : dataSource.levelCredentialKeys().keySet()) {
+              try {
+                be.vlaanderen.omgeving.spiegel.model.AccessLevel.valueOf(
+                    level.trim().toUpperCase(java.util.Locale.ROOT));
+              } catch (IllegalArgumentException | NullPointerException e) {
+                violations.add(
+                    "data source '"
+                        + name
+                        + "': level-credential-key '"
+                        + level
+                        + "' is not an access level (FR-AC-03)");
+              }
+            }
+          }
           if (dataSource.url() == null) {
             violations.add("data source '" + name + "' has no url");
           }

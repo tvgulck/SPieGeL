@@ -53,6 +53,9 @@ public class SparqlEndpointRepository implements ResourceRepository {
   private final QueryCatalog sparqlQueryCatalog;
   private final Duration timeout;
   private final JenaModelMapper mapper = new JenaModelMapper();
+  private final java.util.Map<String, String> credentialKeysByLevel;
+  private final String defaultCredentialKey;
+  private final be.vlaanderen.omgeving.spiegel.application.port.out.SecretStore secretStore;
 
   public SparqlEndpointRepository(
       URI sparqlQueryEndpoint, HttpClient httpClient, QueryCatalog sparqlQueryCatalog) {
@@ -64,10 +67,59 @@ public class SparqlEndpointRepository implements ResourceRepository {
       HttpClient httpClient,
       QueryCatalog sparqlQueryCatalog,
       Duration timeout) {
+    this(
+        sparqlQueryEndpoint,
+        httpClient,
+        sparqlQueryCatalog,
+        timeout,
+        java.util.Map.of(),
+        null,
+        key -> java.util.Optional.empty());
+  }
+
+  /**
+   * @param credentialKeysByLevel per-access-level credential keys (FR-AC-03), level name uppercase
+   * @param defaultCredentialKey the fallback key (the data source's {@code credential-key})
+   * @param secretStore resolves a key to a {@code username:password} secret
+   */
+  public SparqlEndpointRepository(
+      URI sparqlQueryEndpoint,
+      HttpClient httpClient,
+      QueryCatalog sparqlQueryCatalog,
+      Duration timeout,
+      java.util.Map<String, String> credentialKeysByLevel,
+      String defaultCredentialKey,
+      be.vlaanderen.omgeving.spiegel.application.port.out.SecretStore secretStore) {
     this.sparqlQueryEndpoint = sparqlQueryEndpoint;
     this.httpClient = httpClient != null ? httpClient : defaultHttpClient(timeout);
     this.sparqlQueryCatalog = sparqlQueryCatalog;
     this.timeout = timeout;
+    this.credentialKeysByLevel =
+        credentialKeysByLevel != null ? credentialKeysByLevel : java.util.Map.of();
+    this.defaultCredentialKey = defaultCredentialKey;
+    this.secretStore = secretStore;
+  }
+
+  /**
+   * The {@code Authorization} header value for a caller at the given access level (FR-AC-03);
+   * {@code null} when no key resolves to a secret.
+   */
+  String authorizationFor(String accessLevel) {
+    String key =
+        credentialKeysByLevel.getOrDefault(
+            accessLevel == null ? "PUBLIC" : accessLevel.trim().toUpperCase(java.util.Locale.ROOT),
+            defaultCredentialKey);
+    if (key == null || secretStore == null) {
+      return null;
+    }
+    return secretStore
+        .secret(key)
+        .map(
+            secret ->
+                "Basic "
+                    + java.util.Base64.getEncoder()
+                        .encodeToString(secret.getBytes(java.nio.charset.StandardCharsets.UTF_8)))
+        .orElse(null);
   }
 
   /** Builds the HTTP client used when none is supplied, with the configured connect time-out. */
@@ -83,7 +135,7 @@ public class SparqlEndpointRepository implements ResourceRepository {
     List<String> queries = sparqlQueryCatalog.lookupQueries(spResource, profile);
     QuerySolutionMap bindings = bindingsOf(spResource);
 
-    Model model = executeConstructQueries(queries, bindings);
+    Model model = executeConstructQueries(queries, bindings, userContext.accessLevel());
     Graph graph = mapper.toRdfGraph(model);
     return graph.size() > 0 ? Optional.of(graph) : Optional.empty();
   }
@@ -162,13 +214,18 @@ public class SparqlEndpointRepository implements ResourceRepository {
     }
   }
 
-  private Model executeConstructQueries(List<String> queries, QuerySolutionMap bindings) {
+  private Model executeConstructQueries(
+      List<String> queries, QuerySolutionMap bindings, String accessLevel) {
     Model result = ModelFactory.createDefaultModel();
-    queries.forEach(query -> result.add(executeConstructQuery(query, bindings)));
+    queries.forEach(query -> result.add(executeConstructQuery(query, bindings, accessLevel)));
     return result;
   }
 
   private Model executeConstructQuery(String query, QuerySolutionMap bindings) {
+    return executeConstructQuery(query, bindings, "public");
+  }
+
+  private Model executeConstructQuery(String query, QuerySolutionMap bindings, String accessLevel) {
     // The bindings are substituted into the template text before it is parsed, so that a bound
     // variable may also stand where the SPARQL grammar does not allow a variable, such as the
     // LIMIT and OFFSET of the list templates (ADR 0015, decision 7). The numeric window variables
@@ -177,10 +234,14 @@ public class SparqlEndpointRepository implements ResourceRepository {
     String substituted = substituteWindowVariables(query, bindings);
     substituted = new ParameterizedSparqlString(substituted, bindings).toString();
     Query parsedQuery = QueryFactory.create(substituted, Syntax.syntaxARQ);
-    return executeConstructQuery(parsedQuery, new QuerySolutionMap());
+    return executeConstructQuery(parsedQuery, new QuerySolutionMap(), accessLevel);
   }
 
   public Model executeConstructQuery(Query query, QuerySolutionMap bindings) {
+    return executeConstructQuery(query, bindings, "public");
+  }
+
+  public Model executeConstructQuery(Query query, QuerySolutionMap bindings, String accessLevel) {
 
     query = buildQuery(query, bindings);
     String sparqlEndpointUrl = sparqlQueryEndpoint.toString();
@@ -189,6 +250,11 @@ public class SparqlEndpointRepository implements ResourceRepository {
     service.httpClient(httpClient);
     // Applies the configured time-out to every request sent to the endpoint.
     service.timeout(timeout.toMillis(), TimeUnit.MILLISECONDS);
+    // FR-AC-03: the caller's access level picks the data source's read-only credentials.
+    String authorization = authorizationFor(accessLevel);
+    if (authorization != null) {
+      service.httpHeader("Authorization", authorization);
+    }
 
     try (QueryExecution queryExecution = service.query(query).build()) {
       //   TODO   if (modelContentType != null)

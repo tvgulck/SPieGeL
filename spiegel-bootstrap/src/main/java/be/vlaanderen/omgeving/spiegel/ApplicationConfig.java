@@ -278,7 +278,8 @@ public class ApplicationConfig {
    */
   @Bean
   Map<String, be.vlaanderen.omgeving.spiegel.adapter.in.rest.configuration.DataSourceBinding>
-      dataSourceBindings() {
+      dataSourceBindings(
+          be.vlaanderen.omgeving.spiegel.application.port.out.SecretStore secretStore) {
     Map<String, be.vlaanderen.omgeving.spiegel.adapter.in.rest.configuration.DataSourceBinding>
         bindings = new HashMap<>();
     properties
@@ -290,18 +291,48 @@ public class ApplicationConfig {
                     name,
                     new be.vlaanderen.omgeving.spiegel.adapter.in.rest.configuration
                         .DataSourceBinding(
-                        new SparqlQueryPort(dataSource.url(), null),
+                        new SparqlQueryPort(
+                            dataSource.url(),
+                            null,
+                            dataSource.levelCredentialKeys(),
+                            dataSource.credentialKey(),
+                            secretStore),
                         dataSource.timeout(),
-                        MAX_QUERY_RESULTS));
+                        MAX_QUERY_RESULTS,
+                        dataSource.levelCredentialKeys()));
               }
             });
     return bindings;
   }
 
+  /**
+   * The platform's secret store (ADR 0028, decision 6): resolves a credential key to a {@code
+   * username:password} secret from the environment ({@code SPIEGEL_SECRET_<KEY>}). Used for the
+   * per-access-level read-only credentials of a data source (FR-AC-03).
+   */
   @Bean
-  ResourceRepository resourceRepository(QueryCatalog queryCatalog) {
+  be.vlaanderen.omgeving.spiegel.application.port.out.SecretStore secretStore() {
+    return key -> {
+      String envName =
+          "SPIEGEL_SECRET_"
+              + key.trim().toUpperCase(java.util.Locale.ROOT).replaceAll("[^A-Z0-9]", "_");
+      return java.util.Optional.ofNullable(System.getenv(envName));
+    };
+  }
+
+  @Bean
+  ResourceRepository resourceRepository(
+      QueryCatalog queryCatalog,
+      be.vlaanderen.omgeving.spiegel.application.port.out.SecretStore secretStore) {
     DataSourceProperties dataSource = defaultDataSource();
-    return new SparqlEndpointRepository(dataSource.url(), null, queryCatalog, dataSource.timeout());
+    return new SparqlEndpointRepository(
+        dataSource.url(),
+        null,
+        queryCatalog,
+        dataSource.timeout(),
+        dataSource.levelCredentialKeys(),
+        dataSource.credentialKey(),
+        secretStore);
   }
 
   /**

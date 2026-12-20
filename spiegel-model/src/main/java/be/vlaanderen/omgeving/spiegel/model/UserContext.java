@@ -14,8 +14,11 @@ import java.util.Set;
  * @param username the identifier of the authenticated user; never {@code null}
  * @param roles the set of roles granted to the user, used to determine access rights; never {@code
  *     null}, but may be empty
+ * @param accessLevel the caller's effective access level (FR-AC-02), computed by the inbound
+ *     adapter from the tenant's role-to-level mapping and carried along so outbound adapters can
+ *     pick per-level credentials (FR-AC-03); {@code "public"} when unknown
  */
-public record UserContext(String username, Set<String> roles) {
+public record UserContext(String username, Set<String> roles, String accessLevel) {
   public UserContext {
     if (username == null) {
       throw new IllegalArgumentException("Username cannot be null");
@@ -23,10 +26,21 @@ public record UserContext(String username, Set<String> roles) {
     if (roles == null) {
       throw new IllegalArgumentException("Roles cannot be null");
     }
+    if (accessLevel == null || accessLevel.isBlank()) {
+      accessLevel = "public";
+    }
+  }
+
+  public UserContext(String username, Set<String> roles) {
+    this(username, roles, "public");
   }
 
   public static UserContext of(String username, Set<String> roles) {
     return new UserContext(username, roles);
+  }
+
+  public static UserContext of(String username, Set<String> roles, String accessLevel) {
+    return new UserContext(username, roles, accessLevel);
   }
 
   @Override

@@ -40,22 +40,75 @@ public class SparqlQueryPort implements QueryPort {
   private final HttpClient httpClient;
   private final JenaModelMapper mapper = new JenaModelMapper();
   private final SimpleRDF rdf = new SimpleRDF();
+  private final java.util.Map<String, String> credentialKeysByLevel;
+  private final String defaultCredentialKey;
+  private final be.vlaanderen.omgeving.spiegel.application.port.out.SecretStore secretStore;
 
   public SparqlQueryPort(URI sparqlQueryEndpoint, HttpClient httpClient) {
+    this(
+        sparqlQueryEndpoint,
+        httpClient,
+        java.util.Map.of(),
+        null,
+        key -> java.util.Optional.empty());
+  }
+
+  /**
+   * @param credentialKeysByLevel per-access-level credential keys (FR-AC-03), level name uppercase
+   * @param defaultCredentialKey the fallback key (the data source's {@code credential-key})
+   * @param secretStore resolves a key to a {@code username:password} secret
+   */
+  public SparqlQueryPort(
+      URI sparqlQueryEndpoint,
+      HttpClient httpClient,
+      java.util.Map<String, String> credentialKeysByLevel,
+      String defaultCredentialKey,
+      be.vlaanderen.omgeving.spiegel.application.port.out.SecretStore secretStore) {
     this.sparqlQueryEndpoint = sparqlQueryEndpoint;
     this.httpClient = httpClient != null ? httpClient : HttpClient.newBuilder().build();
+    this.credentialKeysByLevel =
+        credentialKeysByLevel != null ? credentialKeysByLevel : java.util.Map.of();
+    this.defaultCredentialKey = defaultCredentialKey;
+    this.secretStore = secretStore;
+  }
+
+  /**
+   * The {@code Authorization} header value for a caller at the given access level (FR-AC-03): the
+   * level's own credential key when configured, else the data source's default key; {@code null}
+   * when no key resolves to a secret.
+   */
+  String authorizationFor(String accessLevel) {
+    String key =
+        credentialKeysByLevel.getOrDefault(
+            accessLevel == null ? "PUBLIC" : accessLevel.trim().toUpperCase(java.util.Locale.ROOT),
+            defaultCredentialKey);
+    if (key == null || secretStore == null) {
+      return null;
+    }
+    return secretStore
+        .secret(key)
+        .map(
+            secret ->
+                "Basic "
+                    + java.util.Base64.getEncoder()
+                        .encodeToString(secret.getBytes(java.nio.charset.StandardCharsets.UTF_8)))
+        .orElse(null);
   }
 
   @Override
   public QueryResult execute(
       UserContext userContext, String queryText, Duration timeout, int maxResults) {
     Query query = QueryFactory.create(queryText, Syntax.syntaxSPARQL_11);
-    try (QueryExecution execution =
+    QueryExecutionHTTPBuilder builder =
         QueryExecutionHTTPBuilder.service(sparqlQueryEndpoint.toString())
             .httpClient(httpClient)
             .timeout(timeout.toMillis(), TimeUnit.MILLISECONDS)
-            .query(query)
-            .build()) {
+            .query(query);
+    String authorization = authorizationFor(userContext.accessLevel());
+    if (authorization != null) {
+      builder.httpHeader("Authorization", authorization);
+    }
+    try (QueryExecution execution = builder.build()) {
       if (query.isAskType()) {
         return QueryResult.ask(execution.execAsk());
       }

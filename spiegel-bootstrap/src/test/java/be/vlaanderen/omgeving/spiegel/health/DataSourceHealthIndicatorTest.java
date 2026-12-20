@@ -34,7 +34,8 @@ class DataSourceHealthIndicatorTest {
 
   private SpiegelProperties properties(URI url) {
     return new SpiegelProperties(
-        Map.of("store", new DataSourceProperties("sparql", url, null, Duration.ofSeconds(10))),
+        Map.of(
+            "store", new DataSourceProperties("sparql", url, null, Duration.ofSeconds(10), null)),
         Map.of(),
         java.util.List.of(),
         null);

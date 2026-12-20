@@ -13,7 +13,8 @@ import org.junit.jupiter.api.Test;
 class ConfigurationValidatorTest {
 
   private static final DataSourceProperties SPARQL_STORE =
-      new DataSourceProperties("sparql", URI.create("https://example.org/sparql"), null, null);
+      new DataSourceProperties(
+          "sparql", URI.create("https://example.org/sparql"), null, null, null);
 
   private static EndpointProperties redirect(String path, String location) {
     return new EndpointProperties(Kind.REDIRECT, path, location, 303, null, null, null, null, null);
@@ -97,6 +98,40 @@ class ConfigurationValidatorTest {
         properties(tenant(Map.of("doc", document("/doc/{id:[}", "{base}/id/{id}"))));
     assertThat(ConfigurationValidator.validate(props))
         .anyMatch(v -> v.contains("does not compile"));
+  }
+
+  @Test
+  void levelCredentialKeyWithAnUnknownLevelIsRefused() {
+    DataSourceProperties storeWithBadLevel =
+        new DataSourceProperties(
+            "sparql",
+            URI.create("https://example.org/sparql"),
+            null,
+            null,
+            Map.of("NOT_A_LEVEL", "some-key"));
+    SpiegelProperties props =
+        new SpiegelProperties(
+            Map.of("store", storeWithBadLevel),
+            Map.of("example", tenant(Map.of())),
+            List.of(),
+            null);
+    assertThat(ConfigurationValidator.validate(props))
+        .anyMatch(v -> v.contains("level-credential-key 'NOT_A_LEVEL'") && v.contains("FR-AC-03"));
+  }
+
+  @Test
+  void levelCredentialKeyWithAValidLevelIsAccepted() {
+    DataSourceProperties storeWithLevel =
+        new DataSourceProperties(
+            "sparql",
+            URI.create("https://example.org/sparql"),
+            "default-key",
+            null,
+            Map.of("INTERNAL", "internal-key"));
+    SpiegelProperties props =
+        new SpiegelProperties(
+            Map.of("store", storeWithLevel), Map.of("example", tenant(Map.of())), List.of(), null);
+    assertThat(ConfigurationValidator.validate(props)).isEmpty();
   }
 
   @Test
