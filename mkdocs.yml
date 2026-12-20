@@ -131,6 +131,7 @@ nav:
       - 0036 The URI policy is configuration: adr/0036-the-uri-policy-is-configuration-ns-fragments-skolem-eli.md
       - 0037 Authentication and access levels: adr/0037-authentication-and-access-levels-in-the-web-adapter.md
       - 0038 Moves and removals as data, answered 301/410: adr/0038-moves-and-removals-are-data-on-the-resource-answered-with-301-and-410.md
+      - 0039 Page language negotiation: adr/0039-page-language-negotiation.md
       - Template: adr/template.md
   - Specifications:
       - 001 Dereference a resource as RDF:
@@ -155,3 +156,5 @@ nav:
           - Specification: specs/010-access-levels/spec.md
       - 011 Moved and removed URIs (301/410):
           - Specification: specs/011-moved-and-removed-uris/spec.md
+      - 012 Page language negotiation:
+          - Specification: specs/012-page-language/spec.md
