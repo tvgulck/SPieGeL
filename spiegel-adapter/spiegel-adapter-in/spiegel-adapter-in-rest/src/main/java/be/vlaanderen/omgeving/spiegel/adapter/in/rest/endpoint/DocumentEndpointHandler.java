@@ -7,6 +7,7 @@ import be.vlaanderen.omgeving.spiegel.adapter.in.rest.mapper.RdfGraphToJenaMappe
 import be.vlaanderen.omgeving.spiegel.adapter.in.rest.metrics.MetricsRecorder;
 import be.vlaanderen.omgeving.spiegel.adapter.in.rest.model.exception.InvalidRequestException;
 import be.vlaanderen.omgeving.spiegel.adapter.in.rest.model.exception.NotAcceptableException;
+import be.vlaanderen.omgeving.spiegel.adapter.in.rest.request.AuthenticationFilter;
 import be.vlaanderen.omgeving.spiegel.application.port.in.GetResourceUseCase;
 import be.vlaanderen.omgeving.spiegel.application.port.out.DescriptionCache;
 import be.vlaanderen.omgeving.spiegel.application.service.GetResourceService;
@@ -117,8 +118,9 @@ public class DocumentEndpointHandler {
    */
   private static final String HYDRA_CONTEXT_PATH = "/context/hydra.jsonld";
 
-  /** The access level of the public, unauthenticated requests of feature 001/002. */
-  private static final String ACCESS_LEVEL = AccessLevel.PUBLIC.name().toLowerCase(Locale.ROOT);
+  /** The access level of an unauthenticated request (FR-AC-01). */
+  private static final String PUBLIC_ACCESS_LEVEL =
+      AccessLevel.PUBLIC.name().toLowerCase(Locale.ROOT);
 
   /**
    * Revalidation is always required: the tag decides whether the cached representation is still
@@ -219,11 +221,18 @@ public class DocumentEndpointHandler {
           toSpResource(resourceUri, pathVariables, null, documentUri));
     }
     SpResource spResource = toSpResource(resourceUri, pathVariables, list, documentUri);
+    // FR-AC-01/02 (step 3): the caller's access level and UserContext come from the
+    // AuthenticationFilter; the level is part of the cache key (NFR-SEC-03), so callers at
+    // different
+    // levels never share a cache entry or an entity tag.
+    String accessLevel = accessLevelOf(request);
+    UserContext userContext = userContextOf(request);
     // FR-CN-03 (step 7): the profile is negotiated per request — _profile, then Accept-Profile,
     // then the endpoint's default — and takes part in the cache key and the entity tag.
     ProfileNegotiator.Selection profileSelection = profileNegotiator.negotiate(request, endpoint);
     Profile profile = list != null ? LIST_PROFILE : new Profile(profileSelection.profile());
-    DescriptionCache.CacheKey cacheKey = cacheKey(spResource, profileKey(list, profileSelection));
+    DescriptionCache.CacheKey cacheKey =
+        cacheKey(spResource, profileKey(list, profileSelection), accessLevel);
 
     // ADR 0020: the tag of the negotiated variant is computed from the key, the versions and the
     // variant alone, so a matching If-None-Match is answered without a query and serialisation.
@@ -234,14 +243,19 @@ public class DocumentEndpointHandler {
     String etag = entityTags.weakTag(cacheKey, etagMediaType);
     String ifNoneMatch = request.getHeader(HttpHeaders.IF_NONE_MATCH);
     if (ifNoneMatch != null && EntityTags.matches(ifNoneMatch, etag)) {
-      return ResponseEntity.status(HttpStatus.NOT_MODIFIED)
-          .header(HttpHeaders.ETAG, etag)
-          .header(HttpHeaders.CACHE_CONTROL, CACHE_CONTROL)
-          .header(ProfileNegotiator.CONTENT_PROFILE_HEADER, profileSelection.profile())
-          .build();
+      ResponseEntity.BodyBuilder notModified =
+          ResponseEntity.status(HttpStatus.NOT_MODIFIED)
+              .header(HttpHeaders.ETAG, etag)
+              .header(HttpHeaders.CACHE_CONTROL, cacheControlOf(accessLevel))
+              .header(ProfileNegotiator.CONTENT_PROFILE_HEADER, profileSelection.profile());
+      if (!PUBLIC_ACCESS_LEVEL.equals(accessLevel)) {
+        // FR-HTML-16: a non-public response is not indexed.
+        notModified.header("X-Robots-Tag", "noindex");
+      }
+      return notModified.build();
     }
 
-    Graph graph = cachedGraph(cacheKey, spResource, profile);
+    Graph graph = cachedGraph(cacheKey, spResource, profile, userContext);
     Model model = mapper.toJenaModel(graph);
     if (model.contains(
         null,
@@ -277,7 +291,8 @@ public class DocumentEndpointHandler {
           cacheKey,
           negotiation,
           listQueryForHtml,
-          profileSelection);
+          profileSelection,
+          accessLevel);
     }
     RdfFormat.Variant variant = chooseWritableFormat(negotiation, model);
     String contextUri = HydraListPage.isListPage(model) ? hydraContextUri() : contextUri();
@@ -286,7 +301,7 @@ public class DocumentEndpointHandler {
         ResponseEntity.ok()
             .contentType(variant.mediaType())
             .header(HttpHeaders.ETAG, entityTags.weakTag(cacheKey, variant.mediaType()))
-            .header(HttpHeaders.CACHE_CONTROL, CACHE_CONTROL)
+            .header(HttpHeaders.CACHE_CONTROL, cacheControlOf(accessLevel))
             .header(ProfileNegotiator.CONTENT_PROFILE_HEADER, profileSelection.profile())
             .header(
                 HttpHeaders.LINK,
@@ -296,6 +311,9 @@ public class DocumentEndpointHandler {
     if (profileSelection.byHeader()) {
       // FR-CN-06: a profile negotiated from the header varies with it.
       response.header(HttpHeaders.VARY, ProfileNegotiator.ACCEPT_PROFILE_HEADER);
+    }
+    if (!PUBLIC_ACCESS_LEVEL.equals(accessLevel)) {
+      response.header("X-Robots-Tag", "noindex");
     }
     if (negotiation.byAccept()) {
       // AC-3.7: a response negotiated by Accept varies with it and points at the format-specific
@@ -393,14 +411,15 @@ public class DocumentEndpointHandler {
    * for fills the entry for every format of the profile.
    */
   private Graph cachedGraph(
-      DescriptionCache.CacheKey cacheKey, SpResource spResource, Profile profile) {
+      DescriptionCache.CacheKey cacheKey,
+      SpResource spResource,
+      Profile profile,
+      UserContext userContext) {
     return descriptionCache
         .get(cacheKey)
         .orElseGet(
             () -> {
-              Graph graph =
-                  useCase.getResourceDescription(
-                      UserContext.of("anonymous", Set.of()), spResource, profile);
+              Graph graph = useCase.getResourceDescription(userContext, spResource, profile);
               descriptionCache.put(cacheKey, graph);
               return graph;
             });
@@ -416,7 +435,8 @@ public class DocumentEndpointHandler {
    * the parameters go into the profile string, which keeps every page and every list in its own
    * cache entry and its own entity tag.
    */
-  private DescriptionCache.CacheKey cacheKey(SpResource spResource, String profileKey) {
+  private DescriptionCache.CacheKey cacheKey(
+      SpResource spResource, String profileKey, String accessLevel) {
     return new DescriptionCache.CacheKey(
         tenant.id(),
         spResource.configid(),
@@ -424,7 +444,34 @@ public class DocumentEndpointHandler {
         spResource.pad(),
         spResource.localid(),
         profileKey,
-        ACCESS_LEVEL);
+        accessLevel);
+  }
+
+  /** The caller's access level from the {@link AuthenticationFilter}, {@code public} by default. */
+  private static String accessLevelOf(HttpServletRequest request) {
+    Object attribute = request.getAttribute(AuthenticationFilter.ACCESS_LEVEL_ATTRIBUTE);
+    return attribute instanceof String level && !level.isBlank() ? level : PUBLIC_ACCESS_LEVEL;
+  }
+
+  /**
+   * The caller's {@link UserContext} from the {@link AuthenticationFilter}, anonymous by default.
+   */
+  private static UserContext userContextOf(HttpServletRequest request) {
+    Object attribute = request.getAttribute(AuthenticationFilter.USER_CONTEXT_ATTRIBUTE);
+    return attribute instanceof UserContext userContext
+        ? userContext
+        : UserContext.of("anonymous", Set.of());
+  }
+
+  /**
+   * The {@code Cache-Control} of a description: public responses may be revalidated; a non-public
+   * level's response is {@code private} (NFR-SEC-03) and tells crawlers not to index it
+   * (FR-HTML-16, {@code X-Robots-Tag}).
+   */
+  private static String cacheControlOf(String accessLevel) {
+    return PUBLIC_ACCESS_LEVEL.equals(accessLevel)
+        ? CACHE_CONTROL
+        : "private, max-age=0, must-revalidate";
   }
 
   /**
@@ -493,7 +540,8 @@ public class DocumentEndpointHandler {
       DescriptionCache.CacheKey cacheKey,
       ContentNegotiator.Negotiation negotiation,
       String listQuery,
-      ProfileNegotiator.Selection profileSelection) {
+      ProfileNegotiator.Selection profileSelection,
+      String accessLevel) {
     String html =
         templateEngine.process(
             "description",
@@ -504,7 +552,7 @@ public class DocumentEndpointHandler {
             .contentType(ContentNegotiator.HTML_MEDIA_TYPE)
             .header(
                 HttpHeaders.ETAG, entityTags.weakTag(cacheKey, ContentNegotiator.HTML_MEDIA_TYPE))
-            .header(HttpHeaders.CACHE_CONTROL, CACHE_CONTROL)
+            .header(HttpHeaders.CACHE_CONTROL, cacheControlOf(accessLevel))
             .header(ProfileNegotiator.CONTENT_PROFILE_HEADER, profileSelection.profile())
             .header(
                 HttpHeaders.LINK,
@@ -514,6 +562,9 @@ public class DocumentEndpointHandler {
             .header("Content-Security-Policy", "default-src 'self'");
     if (profileSelection.byHeader()) {
       response.header(HttpHeaders.VARY, ProfileNegotiator.ACCEPT_PROFILE_HEADER);
+    }
+    if (!PUBLIC_ACCESS_LEVEL.equals(accessLevel)) {
+      response.header("X-Robots-Tag", "noindex");
     }
     if (negotiation.byAccept()) {
       response

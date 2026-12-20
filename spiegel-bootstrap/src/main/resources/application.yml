@@ -1,6 +1,8 @@
 spring:
   application:
     name: spiegel
+  # security.oauth2.resourceserver.jwt.issuer-uri: the platform's OpenID Connect provider; when
+  # unset, every caller is public (FR-AC-01), e.g. issuer-uri: https://auth.vlaanderen.be/op
   mvc:
     problemdetails:
       enabled: true
@@ -68,6 +70,11 @@ spiegel:
       description: "Open data van Omgeving Vlaanderen"
       publisher: https://www.vlaanderen.be/organisaties/administratieve-overheden-van-de-vlaamse-overheid/overheidsagentschap/omgeving
       licence: https://www.vlaanderen.be/podium/werken-bij-de-vlaamse-overheid/open-data-licentie-vlaanderen
+      # Role-to-access-level mapping (feature 010, FR-AC-02): a caller authenticated with OIDC gets
+      # the highest level granted to any of their roles; unauthenticated callers are public.
+      # access-levels:
+      #   beheerder: INTERNAL
+      #   domeinbeheerder: CONFIDENTIAL
       prefixes:
         rdf: http://www.w3.org/1999/02/22-rdf-syntax-ns#
         rdfs: http://www.w3.org/2000/01/rdf-schema#

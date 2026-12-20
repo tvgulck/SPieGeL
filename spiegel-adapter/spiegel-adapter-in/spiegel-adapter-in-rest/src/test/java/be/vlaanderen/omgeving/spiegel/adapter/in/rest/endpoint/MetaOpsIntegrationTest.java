@@ -22,6 +22,7 @@ import be.vlaanderen.omgeving.spiegel.application.port.in.GetResourceUseCase;
 import be.vlaanderen.omgeving.spiegel.model.exception.ResourceNotFoundException;
 import java.net.URI;
 import java.util.List;
+import java.util.Map;
 import org.apache.commons.rdf.api.Graph;
 import org.apache.commons.rdf.api.IRI;
 import org.apache.commons.rdf.simple.SimpleRDF;
@@ -100,7 +101,8 @@ class MetaOpsIntegrationTest {
                   URI.create("https://example.org/publisher"),
                   URI.create(LICENCE),
                   URI.create("https://sparql.example.org/sparql")),
-              "store");
+              "store",
+              Map.of());
       return new WebAdapterConfiguration(List.of(example), List.of());
     }
 

@@ -83,7 +83,8 @@ public class ApplicationConfig {
         tenant.pageSize() != null ? tenant.pageSize() : TenantProperties.DEFAULT_PAGE_SIZE,
         tenant.prefixes(),
         datasetMetadataOf(tenant, properties.dataSources()),
-        tenant.defaultDataSource());
+        tenant.defaultDataSource(),
+        tenant.accessLevels() != null ? tenant.accessLevels() : java.util.Map.of());
   }
 
   /**

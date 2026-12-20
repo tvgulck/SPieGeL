@@ -31,6 +31,9 @@ import java.util.Map;
  *     description (FR-META-01); may be omitted
  * @param licence the IRI of the tenant's licence (FR-META-02), sent as a {@code Link} header with
  *     {@code rel="license"} on every response and shown on every HTML page; may be omitted
+ * @param accessLevels the tenant's role-to-access-level mapping (FR-AC-02): role name to level name
+ *     ({@code PUBLIC}, {@code INTERNAL}, {@code CONFIDENTIAL}, {@code SECRET}, {@code TOP_SECRET});
+ *     a caller's level is the highest level granted to any of their roles
  */
 public record TenantProperties(
     URI base,
@@ -44,7 +47,8 @@ public record TenantProperties(
     String title,
     String description,
     URI publisher,
-    URI licence) {
+    URI licence,
+    Map<String, String> accessLevels) {
 
   /**
    * The page size of a large property's list when the tenant configures none (ADR 0015, decision

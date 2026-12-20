@@ -21,6 +21,8 @@ import java.util.List;
  *     with {@code ?_property=...}; a description links to such a list with {@code hydra:view}
  * @param pageSize the fixed number of members per page of the tenant's lists (ADR 0015, decision
  *     7); {@link #DEFAULT_PAGE_SIZE} when the tenant does not configure one
+ * @param roleAccessLevels the tenant's role-to-access-level mapping (FR-AC-02): a caller's level is
+ *     the highest level granted to any of their roles; empty when the tenant maps none
  * @param dataset the tenant's dataset metadata for the dataset description served at {@code
  *     /.well-known/void} (FR-META-01) and the licence header and footer (FR-META-02); {@code null}
  *     when the tenant configures none of it
@@ -36,7 +38,8 @@ public record TenantConfiguration(
     int pageSize,
     java.util.Map<String, String> prefixes,
     DatasetMetadata dataset,
-    String defaultDataSource) {
+    String defaultDataSource,
+    java.util.Map<String, String> roleAccessLevels) {
 
   /**
    * The dataset metadata of a tenant: the fixed facts of its dataset description at {@code
@@ -85,6 +88,7 @@ public record TenantConfiguration(
         DEFAULT_PAGE_SIZE,
         java.util.Map.of(),
         null,
+        null,
         null);
   }
 
@@ -108,6 +112,7 @@ public record TenantConfiguration(
         largeProperties,
         pageSize,
         java.util.Map.of(),
+        null,
         null,
         null);
   }
@@ -134,6 +139,7 @@ public record TenantConfiguration(
         pageSize,
         prefixes,
         null,
+        null,
         null);
   }
 
@@ -156,6 +162,7 @@ public record TenantConfiguration(
         largeProperties,
         DEFAULT_PAGE_SIZE,
         java.util.Map.of(),
+        null,
         null,
         null);
   }

@@ -111,7 +111,8 @@ class HashUriAndUriPolicyIntegrationTest {
               TenantConfiguration.DEFAULT_PAGE_SIZE,
               Map.of(),
               null,
-              "store");
+              "store",
+              Map.of());
       return new WebAdapterConfiguration(List.of(example), List.of());
     }
 

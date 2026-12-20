@@ -332,11 +332,12 @@ class FramedJsonLdIntegrationTest {
   }
 
   @Test
-  void staticPathThatTriesToEscapeTheDirectoryGivesA404Problem() throws Exception {
+  void staticPathThatTriesToEscapeTheDirectoryIsRejected() throws Exception {
+    // With the security filter chain on the classpath, the StrictHttpFirewall rejects the
+    // non-normalised path with 400 before it reaches the app; the handler-level check is covered by
+    // StaticEndpointHandlerTest.
     mockMvc
         .perform(get("/context/..%2F..%2Fsecret.jsonld").with(serverName("data.example.org")))
-        .andExpect(status().isNotFound())
-        .andExpect(content().contentTypeCompatibleWith("application/problem+json"))
-        .andExpect(jsonPath("$.type").value(NOT_FOUND_TYPE));
+        .andExpect(status().isBadRequest());
   }
 }

@@ -136,6 +136,25 @@ public class ConfigurationValidator {
               + " when present: "
               + tenant.pageSize());
     }
+    if (tenant.accessLevels() != null) {
+      tenant
+          .accessLevels()
+          .forEach(
+              (role, level) -> {
+                try {
+                  be.vlaanderen.omgeving.spiegel.model.AccessLevel.valueOf(
+                      level.trim().toUpperCase(java.util.Locale.ROOT));
+                } catch (IllegalArgumentException | NullPointerException e) {
+                  violations.add(
+                      prefix
+                          + "access-levels maps role '"
+                          + role
+                          + "' to unknown level '"
+                          + level
+                          + "' (FR-AC-02)");
+                }
+              });
+    }
     for (String largeProperty : tenant.largeProperties()) {
       if (largeProperty == null || !largeProperty.contains(":")) {
         violations.add(

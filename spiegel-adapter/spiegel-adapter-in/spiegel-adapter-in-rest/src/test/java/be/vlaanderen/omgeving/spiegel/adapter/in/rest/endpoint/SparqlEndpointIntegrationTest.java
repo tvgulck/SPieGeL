@@ -93,7 +93,8 @@ class SparqlEndpointIntegrationTest {
               Map.of("skos", "http://www.w3.org/2004/02/skos/core#"),
               new TenantConfiguration.DatasetMetadata(
                   "Example domain", null, null, URI.create("https://example.org/licence"), null),
-              "store");
+              "store",
+              Map.of());
       return new WebAdapterConfiguration(List.of(example), List.of());
     }
 
