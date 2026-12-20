@@ -36,6 +36,9 @@ import java.util.Map;
  * @param accessLevels the tenant's role-to-access-level mapping (FR-AC-02): role name to level name
  *     ({@code PUBLIC}, {@code INTERNAL}, {@code CONFIDENTIAL}, {@code SECRET}, {@code TOP_SECRET});
  *     a caller's level is the highest level granted to any of their roles
+ * @param examples the tenant's example SPARQL queries (FR-SPARQL-04): each an {@code .rq} file
+ *     under version control, listed on the front page and the {@code /sparql} editor page and
+ *     opened in the editor through its URL; empty when the tenant configures none
  */
 public record TenantProperties(
     URI base,
@@ -51,7 +54,8 @@ public record TenantProperties(
     URI publisher,
     URI licence,
     Map<String, String> accessLevels,
-    List<String> languages) {
+    List<String> languages,
+    List<ExampleProperties> examples) {
 
   /**
    * The page size of a large property's list when the tenant configures none (ADR 0015, decision
@@ -69,7 +73,17 @@ public record TenantProperties(
     if (prefixes == null) {
       prefixes = Map.of();
     }
+    if (examples == null) {
+      examples = List.of();
+    }
   }
+
+  /**
+   * One example SPARQL query of a tenant (FR-SPARQL-04): the {@code .rq} {@code file} under version
+   * control (a classpath resource such as {@code examples/count-resources.rq}), shown under {@code
+   * name} with a plain-language {@code description}.
+   */
+  public record ExampleProperties(String name, String file, String description) {}
 
   /** The rule that matches an incoming request to this tenant. */
   public record Match(String host, String pathPrefix) {}

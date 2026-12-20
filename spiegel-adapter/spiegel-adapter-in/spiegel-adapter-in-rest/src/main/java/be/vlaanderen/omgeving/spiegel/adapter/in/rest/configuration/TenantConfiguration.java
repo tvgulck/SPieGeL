@@ -29,6 +29,9 @@ import java.util.List;
  * @param dataset the tenant's dataset metadata for the dataset description served at {@code
  *     /.well-known/void} (FR-META-01) and the licence header and footer (FR-META-02); {@code null}
  *     when the tenant configures none of it
+ * @param examples the tenant's example SPARQL queries (FR-SPARQL-04), listed on the front page and
+ *     the {@code /sparql} editor page and opened in the editor through their URL; empty when the
+ *     tenant configures none
  */
 public record TenantConfiguration(
     String id,
@@ -43,7 +46,8 @@ public record TenantConfiguration(
     DatasetMetadata dataset,
     String defaultDataSource,
     java.util.Map<String, String> roleAccessLevels,
-    List<String> languages) {
+    List<String> languages,
+    List<ExampleQuery> examples) {
 
   /**
    * The dataset metadata of a tenant: the fixed facts of its dataset description at {@code
@@ -53,11 +57,19 @@ public record TenantConfiguration(
   public record DatasetMetadata(
       String title, String description, URI publisher, URI licence, URI sparqlEndpoint) {}
 
+  /**
+   * One example SPARQL query of a tenant (FR-SPARQL-04): an {@code .rq} file under version control,
+   * loaded into {@code query}, with a plain-language {@code description} and shown under {@code
+   * name} on the front page and the {@code /sparql} page.
+   */
+  public record ExampleQuery(String name, String description, String query) {}
+
   /** The page size of a tenant that configures no {@code pageSize} (ADR 0015, decision 7). */
   public static final int DEFAULT_PAGE_SIZE = 100;
 
   public TenantConfiguration {
     largeProperties = largeProperties == null ? List.of() : List.copyOf(largeProperties);
+    examples = examples == null ? List.of() : List.copyOf(examples);
     if (pageSize <= 0) {
       throw new IllegalArgumentException("pageSize must be positive: " + pageSize);
     }
@@ -94,6 +106,7 @@ public record TenantConfiguration(
         null,
         null,
         null,
+        null,
         null);
   }
 
@@ -117,6 +130,7 @@ public record TenantConfiguration(
         largeProperties,
         pageSize,
         java.util.Map.of(),
+        null,
         null,
         null,
         null,
@@ -147,6 +161,7 @@ public record TenantConfiguration(
         null,
         null,
         null,
+        null,
         null);
   }
 
@@ -169,6 +184,7 @@ public record TenantConfiguration(
         largeProperties,
         DEFAULT_PAGE_SIZE,
         java.util.Map.of(),
+        null,
         null,
         null,
         null,

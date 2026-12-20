@@ -159,6 +159,15 @@ public class ConfigurationValidator {
                 }
               });
     }
+    for (TenantProperties.ExampleProperties example : tenant.examples()) {
+      if (example.name() == null || example.name().isBlank()) {
+        violations.add(prefix + "an example query has no name (FR-SPARQL-04)");
+      }
+      if (example.file() == null || example.file().isBlank()) {
+        violations.add(
+            prefix + "example query '" + example.name() + "' has no .rq file (FR-SPARQL-04)");
+      }
+    }
     for (String largeProperty : tenant.largeProperties()) {
       if (largeProperty == null || !largeProperty.contains(":")) {
         violations.add(

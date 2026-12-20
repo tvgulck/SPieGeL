@@ -1,0 +1,9 @@
+# List the DCAT catalogues of this domain with their datasets.
+SELECT ?catalog ?title ?dataset
+WHERE {
+  ?catalog a <http://www.w3.org/ns/dcat#Catalog> .
+  OPTIONAL { ?catalog <http://purl.org/dc/terms/title> ?title }
+  OPTIONAL { ?catalog <http://www.w3.org/ns/dcat#dataset> ?dataset }
+}
+ORDER BY ?catalog
+LIMIT 100

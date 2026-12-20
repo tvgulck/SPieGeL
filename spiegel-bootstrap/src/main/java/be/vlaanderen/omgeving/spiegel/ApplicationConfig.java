@@ -85,7 +85,8 @@ public class ApplicationConfig {
         datasetMetadataOf(tenant, properties.dataSources()),
         tenant.defaultDataSource(),
         tenant.accessLevels() != null ? tenant.accessLevels() : java.util.Map.of(),
-        tenant.languages() != null ? tenant.languages() : java.util.List.of());
+        tenant.languages() != null ? tenant.languages() : java.util.List.of(),
+        examplesOf(tenant));
   }
 
   /**
@@ -111,6 +112,36 @@ public class ApplicationConfig {
     }
     return new TenantConfiguration.DatasetMetadata(
         tenant.title(), tenant.description(), tenant.publisher(), tenant.licence(), sparqlEndpoint);
+  }
+
+  /**
+   * Maps the tenant's example queries (FR-SPARQL-04) to the web adapter's type, loading every
+   * {@code .rq} file from the classpath; a missing file fails the boot.
+   */
+  private static List<TenantConfiguration.ExampleQuery> examplesOf(TenantProperties tenant) {
+    return tenant.examples().stream()
+        .map(
+            example -> {
+              String file =
+                  example.file().startsWith("classpath:")
+                      ? example.file().substring("classpath:".length())
+                      : example.file();
+              while (file.startsWith("/")) {
+                file = file.substring(1);
+              }
+              try (var in =
+                  new org.springframework.core.io.ClassPathResource(file).getInputStream()) {
+                return new TenantConfiguration.ExampleQuery(
+                    example.name(),
+                    example.description(),
+                    new String(in.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8));
+              } catch (java.io.IOException e) {
+                throw new IllegalStateException(
+                    "Example query file of tenant not found on the classpath: " + example.file(),
+                    e);
+              }
+            })
+        .toList();
   }
 
   private static Map<String, EndpointProperties> endpointsOf(TenantProperties tenant) {

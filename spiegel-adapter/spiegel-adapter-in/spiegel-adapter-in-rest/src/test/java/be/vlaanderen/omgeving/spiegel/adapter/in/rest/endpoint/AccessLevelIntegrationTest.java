@@ -103,7 +103,8 @@ class AccessLevelIntegrationTest {
               null,
               "store",
               Map.of("beheerder", "INTERNAL", "domeinbeheerder", "CONFIDENTIAL"),
-              List.of("nl", "en"));
+              List.of("nl", "en"),
+              List.of());
       return new WebAdapterConfiguration(List.of(example), List.of());
     }
 

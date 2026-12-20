@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html th:attr="lang=${pageLang}" xmlns:th="http://www.thymeleaf.org">
+<head>
+  <meta charset="utf-8">
+  <title th:text="'SPARQL — ' + ${endpointUri}">SPARQL endpoint</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+</head>
+<body>
+  <vl-page>
+    <main>
+      <h1>SPARQL endpoint</h1>
+      <p><code th:text="${endpointUri}">/sparql</code></p>
+
+      <form method="get" th:attr="action=${endpointUri}">
+        <label for="query">Query</label>
+        <textarea id="query" name="query" rows="12" cols="100" th:text="${query}">SELECT * WHERE { ?s ?p ?o } LIMIT 10</textarea>
+        <button type="submit">Run</button>
+      </form>
+
+      <section th:if="${!prefixes.isEmpty()}">
+        <h2>Prefixes</h2>
+        <ul>
+          <li th:each="prefix : ${prefixes}"><code th:text="${prefix.line}">PREFIX …</code></li>
+        </ul>
+      </section>
+
+      <section th:if="${!examples.isEmpty()}">
+        <h2>Example queries</h2>
+        <ul>
+          <li th:each="example : ${examples}">
+            <a th:href="${example.url}" th:text="${example.name}">example</a>
+            <span th:if="${!#strings.isEmpty(example.description)}" th:text="' — ' + ${example.description}"></span>
+          </li>
+        </ul>
+      </section>
+
+      <section th:if="${askResult != null}">
+        <h2>Result</h2>
+        <p th:text="${askResult}">true</p>
+      </section>
+
+      <section th:if="${resultVars != null}">
+        <h2>Result</h2>
+        <table>
+          <thead>
+            <tr>
+              <th th:each="var : ${resultVars}" th:text="'?' + ${var}">?s</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr th:each="row : ${resultRows}">
+              <td th:each="cell : ${row}">
+                <a th:if="${cell.iri == 'true'}" th:href="${cell.value}" th:text="${cell.value}">iri</a>
+                <span th:if="${cell.iri != 'true'}" th:text="${cell.value}">value</span>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </section>
+    </main>
+  </vl-page>
+</body>
+</html>

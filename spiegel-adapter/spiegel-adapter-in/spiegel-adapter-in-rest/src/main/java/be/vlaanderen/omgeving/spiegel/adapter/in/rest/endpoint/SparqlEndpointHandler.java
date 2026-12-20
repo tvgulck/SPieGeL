@@ -11,6 +11,7 @@ import jakarta.servlet.http.HttpServletRequest;
 import java.io.ByteArrayOutputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -26,6 +27,7 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.web.util.UriUtils;
 import org.thymeleaf.context.Context;
 import org.thymeleaf.spring6.SpringTemplateEngine;
 
@@ -35,11 +37,16 @@ import org.thymeleaf.spring6.SpringTemplateEngine;
  * or as a direct {@code application/sparql-query} body. A request without a query answers the
  * SPARQL 1.1 Service Description (FR-META-03): an {@code sd:Service} at the endpoint URI with the
  * supported languages and result formats and the tenant's dataset description (feature 006) as its
- * default dataset, negotiated like any description. A query is checked against the tenant's query
- * policy (ADR 0011) before it reaches the store, then run on the endpoint's data source with its
- * time-out and result ceiling, and answered in the negotiated result format (FR-SPARQL-02): SPARQL
- * JSON, XML, CSV and TSV for SELECT and ASK, the RDF formats for CONSTRUCT and DESCRIBE, HTML
- * included (feature 005).
+ * default dataset, negotiated like any description. As HTML that page is the SPARQL editor
+ * (FR-SPARQL-03, feature 014): a form pre-filled with a default or example query, the tenant's
+ * prefixes as insertable {@code PREFIX} lines and the tenant's example queries (FR-SPARQL-04), each
+ * with a URL that opens it in the editor. A query is checked against the tenant's query policy (ADR
+ * 0011) before it reaches the store, then run on the endpoint's data source with its time-out and
+ * result ceiling, and answered in the negotiated result format (FR-SPARQL-02): SPARQL JSON, XML,
+ * CSV and TSV for SELECT and ASK, the RDF formats for CONSTRUCT and DESCRIBE, HTML included
+ * (feature 005) — an HTML request gets the results as a table with clickable IRIs. The tenant's
+ * prefixes are also published in the service description as SHACL {@code sh:prefix} and {@code
+ * sh:namespace} declarations (FR-SPARQL-03).
  */
 public class SparqlEndpointHandler {
 
@@ -57,6 +64,9 @@ public class SparqlEndpointHandler {
 
   /** The SPARQL 1.1 Service Description vocabulary (FR-META-03). */
   private static final String SD_NS = "http://www.w3.org/ns/sparql-service-description#";
+
+  /** The SHACL vocabulary, for the prefix declarations of FR-SPARQL-03. */
+  private static final String SH_NS = "http://www.w3.org/ns/shacl#";
 
   private final TenantConfiguration tenant;
   private final EndpointConfiguration endpoint;
@@ -98,7 +108,7 @@ public class SparqlEndpointHandler {
                 binding.timeout(),
                 binding.maxResults());
     boolean askOrSelect = parsed.isSelectType() || parsed.isAskType();
-    return resultResponse(request, serviceUri, result, askOrSelect);
+    return resultResponse(request, serviceUri, query, result, askOrSelect);
   }
 
   /**
@@ -130,23 +140,7 @@ public class SparqlEndpointHandler {
     }
     Model model = serviceModel(serviceUri);
     if (negotiation.html()) {
-      String html =
-          templateEngine.process(
-              "description",
-              new Context(
-                  Locale.ENGLISH, HtmlView.of(model, serviceUri, serviceUri, licenceOfTenant())));
-      ResponseEntity.BodyBuilder response =
-          ResponseEntity.ok()
-              .contentType(ContentNegotiator.HTML_MEDIA_TYPE)
-              .header(HttpHeaders.LINK, alternateLinks(request).toArray(new String[0]))
-              .header("Content-Security-Policy", "default-src 'self'");
-      if (negotiation.byAccept()) {
-        response.header(HttpHeaders.VARY, HttpHeaders.ACCEPT);
-      }
-      if (HttpMethod.HEAD.matches(request.getMethod())) {
-        return response.body(null);
-      }
-      return response.body(html);
+      return editorPage(request, serviceUri, null, negotiation, null);
     }
     RdfFormat.Variant variant = negotiation.candidates().get(0);
     ResponseEntity.BodyBuilder response =
@@ -171,6 +165,24 @@ public class SparqlEndpointHandler {
     Model model = org.apache.jena.rdf.model.ModelFactory.createDefaultModel();
     model.setNsPrefix("sd", SD_NS);
     model.setNsPrefix("dct", DCTerms.getURI());
+    model.setNsPrefix("sh", SH_NS);
+    // FR-SPARQL-03: the tenant's prefixes as SHACL prefix declarations, so editors and other
+    // clients can read them.
+    tenant.prefixes().entrySet().stream()
+        .sorted(Map.Entry.comparingByKey())
+        .forEach(
+            entry -> {
+              org.apache.jena.rdf.model.Resource declaration = model.createResource();
+              model.add(declaration, RDF.type, model.createResource(SH_NS + "PrefixDeclaration"));
+              model.add(
+                  declaration,
+                  model.createProperty(SH_NS, "prefix"),
+                  model.createLiteral(entry.getKey()));
+              model.add(
+                  declaration,
+                  model.createProperty(SH_NS, "namespace"),
+                  model.createResource(entry.getValue()));
+            });
     org.apache.jena.rdf.model.Resource service = model.createResource(serviceUri);
     org.apache.jena.rdf.model.Property endpoint = model.createProperty(SD_NS, "endpoint");
     org.apache.jena.rdf.model.Property supportedLanguage =
@@ -210,9 +222,19 @@ public class SparqlEndpointHandler {
 
   /** Answers a query in the negotiated result format (FR-SPARQL-02). */
   private ResponseEntity<?> resultResponse(
-      HttpServletRequest request, String serviceUri, QueryResult result, boolean askOrSelect) {
+      HttpServletRequest request,
+      String serviceUri,
+      String query,
+      QueryResult result,
+      boolean askOrSelect) {
     String accept = request.getHeader(HttpHeaders.ACCEPT);
     if (askOrSelect) {
+      ContentNegotiator.Negotiation negotiation = negotiator.negotiate(request);
+      // A browser (an Accept header that asks for text/html) gets the editor with the results as a
+      // table; without an Accept header the SPARQL protocol default stays SPARQL JSON.
+      if (negotiation.html() && accept != null && !accept.isBlank()) {
+        return editorPage(request, serviceUri, query, negotiation, result);
+      }
       MediaType format = resultFormatOf(accept);
       if (format == null) {
         throw new NotAcceptableException(
@@ -463,6 +485,120 @@ public class SparqlEndpointHandler {
         .replace("<", "&lt;")
         .replace(">", "&gt;")
         .replace("\"", "&quot;");
+  }
+
+  /**
+   * The HTML answer of this endpoint (FR-SPARQL-03): the editor page with the query form
+   * pre-filled, the tenant's prefixes as {@code PREFIX} lines, the tenant's example queries with
+   * their URLs, and, when a SELECT or ASK was run, the results as a table with clickable IRIs.
+   */
+  private ResponseEntity<?> editorPage(
+      HttpServletRequest request,
+      String serviceUri,
+      String query,
+      ContentNegotiator.Negotiation negotiation,
+      QueryResult result) {
+    LanguageNegotiator.Selection language = languageNegotiator.negotiate(request, tenant);
+    String html =
+        templateEngine.process(
+            "sparql",
+            new Context(Locale.ENGLISH, editorModel(serviceUri, query, result, language)));
+    ResponseEntity.BodyBuilder response =
+        ResponseEntity.ok()
+            .contentType(ContentNegotiator.HTML_MEDIA_TYPE)
+            .header(HttpHeaders.CONTENT_LANGUAGE, language.language())
+            .header(
+                HttpHeaders.LINK,
+                "<"
+                    + tenant.base()
+                    + DatasetDescriptionHandler.PATH
+                    + ">; rel=\"describedby\"; type=\"text/turtle\"")
+            .header("Content-Security-Policy", "default-src 'self'");
+    if (language.byHeader()) {
+      response.header(HttpHeaders.VARY, HttpHeaders.ACCEPT_LANGUAGE);
+    }
+    if (negotiation.byAccept()) {
+      response.header(HttpHeaders.VARY, HttpHeaders.ACCEPT);
+    }
+    if (HttpMethod.HEAD.matches(request.getMethod())) {
+      return response.body(null);
+    }
+    return response.body(html);
+  }
+
+  /** The model of the editor page: endpoint, form, prefixes, example queries and results. */
+  private Map<String, Object> editorModel(
+      String serviceUri, String query, QueryResult result, LanguageNegotiator.Selection language) {
+    Map<String, Object> view = new LinkedHashMap<>();
+    view.put("endpointUri", serviceUri);
+    view.put("pageLang", language.language());
+    List<TenantConfiguration.ExampleQuery> examples = tenant.examples();
+    String defaultQuery =
+        query != null
+            ? query
+            : examples.isEmpty() ? "SELECT * WHERE { ?s ?p ?o } LIMIT 10" : examples.get(0).query();
+    view.put("query", defaultQuery);
+    List<Map<String, String>> prefixes = new ArrayList<>();
+    tenant.prefixes().entrySet().stream()
+        .sorted(Map.Entry.comparingByKey())
+        .forEach(
+            entry -> {
+              Map<String, String> prefix = new LinkedHashMap<>();
+              prefix.put("prefix", entry.getKey());
+              prefix.put("namespace", entry.getValue());
+              prefix.put("line", "PREFIX " + entry.getKey() + ": <" + entry.getValue() + ">");
+              prefixes.add(prefix);
+            });
+    view.put("prefixes", prefixes);
+    List<Map<String, String>> exampleViews = new ArrayList<>();
+    for (TenantConfiguration.ExampleQuery example : examples) {
+      Map<String, String> exampleView = new LinkedHashMap<>();
+      exampleView.put("name", example.name());
+      exampleView.put("description", example.description() != null ? example.description() : "");
+      exampleView.put("url", exampleUrl(serviceUri, example.query()));
+      exampleViews.add(exampleView);
+    }
+    view.put("examples", exampleViews);
+    if (result != null) {
+      if (result.form() == QueryResult.Form.ASK) {
+        view.put("askResult", result.askResult());
+      } else {
+        List<Map<String, RDFTerm>> rows = result.rows();
+        List<String> vars = rows.isEmpty() ? List.of() : new ArrayList<>(rows.get(0).keySet());
+        List<List<Map<String, String>>> table = new ArrayList<>();
+        for (Map<String, RDFTerm> row : rows) {
+          List<Map<String, String>> cells = new ArrayList<>();
+          for (String var : vars) {
+            RDFTerm term = row.get(var);
+            Map<String, String> cell = new LinkedHashMap<>();
+            cell.put("var", var);
+            if (term == null) {
+              cell.put("value", "");
+              cell.put("iri", "false");
+            } else if (term instanceof org.apache.commons.rdf.api.IRI iri) {
+              cell.put("value", iri.getIRIString());
+              cell.put("iri", "true");
+            } else if (term instanceof org.apache.commons.rdf.api.Literal literal) {
+              cell.put("value", literal.getLexicalForm());
+              cell.put("iri", "false");
+            } else {
+              cell.put("value", term.ntriplesString());
+              cell.put("iri", "false");
+            }
+            cells.add(cell);
+          }
+          table.add(cells);
+        }
+        view.put("resultVars", vars);
+        view.put("resultRows", table);
+      }
+    }
+    return view;
+  }
+
+  /** The URL that opens a query in the editor: the endpoint with the query as parameter. */
+  private static String exampleUrl(String serviceUri, String query) {
+    return serviceUri + "?query=" + UriUtils.encodeQueryParam(query, StandardCharsets.UTF_8);
   }
 
   private String licenceOfTenant() {

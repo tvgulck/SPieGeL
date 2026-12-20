@@ -4,6 +4,7 @@ import be.vlaanderen.omgeving.spiegel.adapter.in.rest.configuration.EndpointConf
 import be.vlaanderen.omgeving.spiegel.adapter.in.rest.configuration.TenantConfiguration;
 import be.vlaanderen.omgeving.spiegel.adapter.in.rest.model.exception.NotAcceptableException;
 import jakarta.servlet.http.HttpServletRequest;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -13,6 +14,7 @@ import org.apache.jena.rdf.model.Model;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.ResponseEntity;
+import org.springframework.web.util.UriUtils;
 import org.thymeleaf.context.Context;
 import org.thymeleaf.spring6.SpringTemplateEngine;
 
@@ -111,12 +113,17 @@ public class PageEndpointHandler {
     return view;
   }
 
-  /** The links of the front page: the dataset description, the SPARQL endpoints, the doc scheme. */
+  /**
+   * The links of the front page: the dataset description, the SPARQL endpoints, the doc scheme and
+   * the tenant's example queries (FR-SPARQL-04), each opening in the editor through its URL.
+   */
   private List<Map<String, String>> linksOf() {
     List<Map<String, String>> links = new ArrayList<>();
     links.add(link("Dataset description", tenant.base() + DatasetDescriptionHandler.PATH));
+    String sparqlPath = null;
     for (EndpointConfiguration e : tenant.endpoints()) {
       if (e.kind() == EndpointConfiguration.Kind.SPARQL) {
+        sparqlPath = e.path();
         links.add(link("SPARQL endpoint", tenant.base() + e.path()));
       }
       if (e.kind() == EndpointConfiguration.Kind.DOCUMENT) {
@@ -124,6 +131,17 @@ public class PageEndpointHandler {
       }
       if (e.kind() == EndpointConfiguration.Kind.REDIRECT) {
         links.add(link("Identifier redirects", tenant.base() + e.path()));
+      }
+    }
+    if (sparqlPath != null) {
+      for (TenantConfiguration.ExampleQuery example : tenant.examples()) {
+        links.add(
+            link(
+                "Example: " + example.name(),
+                tenant.base()
+                    + sparqlPath
+                    + "?query="
+                    + UriUtils.encodeQueryParam(example.query(), StandardCharsets.UTF_8)));
       }
     }
     return links;

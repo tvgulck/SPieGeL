@@ -1,0 +1,8 @@
+# Count the resources per type in this domain.
+SELECT ?type (COUNT(DISTINCT ?resource) AS ?count)
+WHERE {
+  ?resource a ?type .
+}
+GROUP BY ?type
+ORDER BY DESC(?count)
+LIMIT 50

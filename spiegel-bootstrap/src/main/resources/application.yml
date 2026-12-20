@@ -73,6 +73,15 @@ spiegel:
       # Language priority for HTML pages (feature 012, FR-HTML-12): ?lang=, then Accept-Language,
       # then the first entry as default. Labels are chosen by this list.
       languages: ["nl", "en"]
+      # Example SPARQL queries (feature 014, FR-SPARQL-04): .rq files under version control, listed
+      # on the front page and the /sparql editor page, each opened in the editor through its URL.
+      examples:
+        - name: "Ressourcentypes tellen"
+          file: "classpath:/examples/count-resources.rq"
+          description: "Tel per type hoeveel resources dit domein publiceert."
+        - name: "DCAT-catalogi oplijsten"
+          file: "classpath:/examples/dcat-catalogues.rq"
+          description: "Lijst de DCAT-catalogi van dit domein met hun datasets."
       # Role-to-access-level mapping (feature 010, FR-AC-02): a caller authenticated with OIDC gets
       # the highest level granted to any of their roles; unauthenticated callers are public.
       # access-levels:

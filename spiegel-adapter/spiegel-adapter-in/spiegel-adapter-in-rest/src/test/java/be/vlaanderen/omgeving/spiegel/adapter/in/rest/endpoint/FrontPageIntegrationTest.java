@@ -97,7 +97,8 @@ class FrontPageIntegrationTest {
                   "Example domain", "An example dataset", null, URI.create(LICENCE), null),
               "store",
               Map.of(),
-              List.of("nl", "en"));
+              List.of("nl", "en"),
+              List.of());
       return new WebAdapterConfiguration(List.of(example), List.of());
     }
 
