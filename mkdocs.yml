@@ -132,6 +132,7 @@ nav:
       - 0037 Authentication and access levels: adr/0037-authentication-and-access-levels-in-the-web-adapter.md
       - 0038 Moves and removals as data, answered 301/410: adr/0038-moves-and-removals-are-data-on-the-resource-answered-with-301-and-410.md
       - 0039 Page language negotiation: adr/0039-page-language-negotiation.md
+      - 0040 The front page is a page endpoint: adr/0040-the-front-page-is-a-page-endpoint.md
       - Template: adr/template.md
   - Specifications:
       - 001 Dereference a resource as RDF:
@@ -158,3 +159,5 @@ nav:
           - Specification: specs/011-moved-and-removed-uris/spec.md
       - 012 Page language negotiation:
           - Specification: specs/012-page-language/spec.md
+      - 013 The domain front page:
+          - Specification: specs/013-front-page/spec.md
