@@ -134,6 +134,7 @@ nav:
       - 0039 Page language negotiation: adr/0039-page-language-negotiation.md
       - 0040 The front page is a page endpoint: adr/0040-the-front-page-is-a-page-endpoint.md
       - 0041 The SPARQL editor is server-rendered HTML on the /sparql endpoint: adr/0041-the-sparql-editor-is-server-rendered-html-on-the-sparql-endpoint.md
+      - 0042 Front-page blocks are configured queries, run public and cached per boot: adr/0042-front-page-blocks-are-configured-queries-run-public-and-cached-per-boot.md
       - Template: adr/template.md
   - Specifications:
       - 001 Dereference a resource as RDF:
@@ -164,3 +165,5 @@ nav:
           - Specification: specs/013-front-page/spec.md
       - 014 The SPARQL editor page and example queries:
           - Specification: specs/014-sparql-editor/spec.md
+      - 015 Discovered content blocks on the front page:
+          - Specification: specs/015-front-page-blocks/spec.md
