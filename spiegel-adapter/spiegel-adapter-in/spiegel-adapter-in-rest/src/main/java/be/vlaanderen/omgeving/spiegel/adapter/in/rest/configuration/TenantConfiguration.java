@@ -32,6 +32,9 @@ import java.util.List;
  * @param examples the tenant's example SPARQL queries (FR-SPARQL-04), listed on the front page and
  *     the {@code /sparql} editor page and opened in the editor through their URL; empty when the
  *     tenant configures none
+ * @param blocks the tenant's front-page content blocks (FR-HTML-09): each a configured query run at
+ *     the public access level, shown on the {@code page} endpoint when non-empty; {@link
+ *     #DEFAULT_BLOCKS} when the tenant configures none
  */
 public record TenantConfiguration(
     String id,
@@ -47,7 +50,8 @@ public record TenantConfiguration(
     String defaultDataSource,
     java.util.Map<String, String> roleAccessLevels,
     List<String> languages,
-    List<ExampleQuery> examples) {
+    List<ExampleQuery> examples,
+    List<Block> blocks) {
 
   /**
    * The dataset metadata of a tenant: the fixed facts of its dataset description at {@code
@@ -64,12 +68,42 @@ public record TenantConfiguration(
    */
   public record ExampleQuery(String name, String description, String query) {}
 
+  /**
+   * One content block of the tenant's front page (FR-HTML-09): a configured query whose result rows
+   * are listed as links (the first variable is the linked subject, {@code ?label} its label), at
+   * most {@code limit} entries, run at the public access level and cached for the boot.
+   */
+  public record Block(String name, String query, int limit) {}
+
+  /** The default front-page blocks (FR-HTML-09): DCAT catalogues, SKOS concept schemes, classes. */
+  public static final List<Block> DEFAULT_BLOCKS =
+      List.of(
+          new Block(
+              "Catalogues",
+              "SELECT ?s ?label WHERE { ?s a <http://www.w3.org/ns/dcat#Catalog> ."
+                  + " OPTIONAL { ?s <http://www.w3.org/2000/01/rdf-schema#label> ?label } }"
+                  + " ORDER BY ?s",
+              100),
+          new Block(
+              "Concept schemes",
+              "SELECT ?s ?label WHERE { ?s a <http://www.w3.org/2004/02/skos/core#ConceptScheme> ."
+                  + " OPTIONAL { ?s <http://www.w3.org/2000/01/rdf-schema#label> ?label } }"
+                  + " ORDER BY ?s",
+              100),
+          new Block(
+              "Classes",
+              "SELECT ?s ?label WHERE { { ?s a <http://www.w3.org/2000/01/rdf-schema#Class> } UNION"
+                  + " { ?s a <http://www.w3.org/2002/07/owl#Class> } OPTIONAL { ?s"
+                  + " <http://www.w3.org/2000/01/rdf-schema#label> ?label } } ORDER BY ?s",
+              100));
+
   /** The page size of a tenant that configures no {@code pageSize} (ADR 0015, decision 7). */
   public static final int DEFAULT_PAGE_SIZE = 100;
 
   public TenantConfiguration {
     largeProperties = largeProperties == null ? List.of() : List.copyOf(largeProperties);
     examples = examples == null ? List.of() : List.copyOf(examples);
+    blocks = blocks == null ? List.of() : List.copyOf(blocks);
     if (pageSize <= 0) {
       throw new IllegalArgumentException("pageSize must be positive: " + pageSize);
     }
@@ -107,6 +141,7 @@ public record TenantConfiguration(
         null,
         null,
         null,
+        null,
         null);
   }
 
@@ -130,6 +165,7 @@ public record TenantConfiguration(
         largeProperties,
         pageSize,
         java.util.Map.of(),
+        null,
         null,
         null,
         null,
@@ -162,6 +198,7 @@ public record TenantConfiguration(
         null,
         null,
         null,
+        null,
         null);
   }
 
@@ -184,6 +221,7 @@ public record TenantConfiguration(
         largeProperties,
         DEFAULT_PAGE_SIZE,
         java.util.Map.of(),
+        null,
         null,
         null,
         null,

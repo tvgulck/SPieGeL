@@ -115,10 +115,16 @@ public class EndpointRouteRegistrar implements SmartInitializingSingleton {
 
   /**
    * Registers a {@code page} endpoint (FR-HTML-02): the domain's front page, HTML by default, the
-   * dataset description in RDF (feature 013).
+   * dataset description in RDF (feature 013). The front page's content blocks (FR-HTML-09, feature
+   * 015) run on the endpoint's data source, so the handler gets its binding; without a configured
+   * data source the blocks are reported as failed.
    */
   private void registerPage(TenantConfiguration tenant, EndpointConfiguration endpoint) {
-    PageEndpointHandler handler = new PageEndpointHandler(tenant, endpoint, templateEngine);
+    String dataSourceName =
+        endpoint.dataSource() != null ? endpoint.dataSource() : tenant.defaultDataSource();
+    DataSourceBinding binding = dataSourceName != null ? dataSources.get(dataSourceName) : null;
+    PageEndpointHandler handler =
+        new PageEndpointHandler(tenant, endpoint, binding, templateEngine);
     Method method =
         ReflectionUtils.findMethod(PageEndpointHandler.class, "serve", HttpServletRequest.class);
     RequestMappingInfo info =

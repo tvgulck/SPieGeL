@@ -168,6 +168,24 @@ public class ConfigurationValidator {
             prefix + "example query '" + example.name() + "' has no .rq file (FR-SPARQL-04)");
       }
     }
+    for (TenantProperties.BlockProperties block : tenant.blocks()) {
+      if (block.name() == null || block.name().isBlank()) {
+        violations.add(prefix + "a front-page block has no name (FR-HTML-09)");
+      }
+      if (block.query() == null || block.query().isBlank()) {
+        violations.add(
+            prefix + "front-page block '" + block.name() + "' has no query (FR-HTML-09)");
+      }
+      if (block.limit() != null && (block.limit() < 1 || block.limit() > 1000)) {
+        violations.add(
+            prefix
+                + "front-page block '"
+                + block.name()
+                + "' has limit "
+                + block.limit()
+                + ", which is not between 1 and 1000 (FR-HTML-09)");
+      }
+    }
     for (String largeProperty : tenant.largeProperties()) {
       if (largeProperty == null || !largeProperty.contains(":")) {
         violations.add(

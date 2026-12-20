@@ -82,6 +82,13 @@ spiegel:
         - name: "DCAT-catalogi oplijsten"
           file: "classpath:/examples/dcat-catalogues.rq"
           description: "Lijst de DCAT-catalogi van dit domein met hun datasets."
+      # Front-page content blocks (feature 015, FR-HTML-09): each a query run at the public access
+      # level and listed on the front page when non-empty; the shared defaults (DCAT catalogues,
+      # SKOS concept schemes, classes) are used when no blocks are configured.
+      # blocks:
+      #   - name: "Catalogi"
+      #     query: "SELECT ?s ?label WHERE { ?s a <http://www.w3.org/ns/dcat#Catalog> . OPTIONAL { ?s <http://www.w3.org/2000/01/rdf-schema#label> ?label } } ORDER BY ?s"
+      #     limit: 100
       # Role-to-access-level mapping (feature 010, FR-AC-02): a caller authenticated with OIDC gets
       # the highest level granted to any of their roles; unauthenticated callers are public.
       # access-levels:

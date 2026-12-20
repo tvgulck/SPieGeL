@@ -1,8 +1,11 @@
 package be.vlaanderen.omgeving.spiegel.adapter.in.rest.endpoint;
 
+import be.vlaanderen.omgeving.spiegel.adapter.in.rest.configuration.DataSourceBinding;
 import be.vlaanderen.omgeving.spiegel.adapter.in.rest.configuration.EndpointConfiguration;
 import be.vlaanderen.omgeving.spiegel.adapter.in.rest.configuration.TenantConfiguration;
 import be.vlaanderen.omgeving.spiegel.adapter.in.rest.model.exception.NotAcceptableException;
+import be.vlaanderen.omgeving.spiegel.application.port.out.QueryResult;
+import be.vlaanderen.omgeving.spiegel.model.UserContext;
 import jakarta.servlet.http.HttpServletRequest;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
@@ -10,6 +13,10 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+import org.apache.commons.rdf.api.Literal;
+import org.apache.commons.rdf.api.RDFTerm;
 import org.apache.jena.rdf.model.Model;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
@@ -21,26 +28,42 @@ import org.thymeleaf.spring6.SpringTemplateEngine;
 /**
  * One {@code page} endpoint (FR-HTML-02, ADR 0031 decision 13: a tenant that configures no
  * endpoints gets a page at {@code /}): the domain's front page. As HTML it shows the tenant's
- * title, description and licence (from the dataset metadata, feature 006) and links to the dataset
- * description, the SPARQL endpoints and the document scheme; in an RDF format it serves the same
- * dataset description as {@code /.well-known/void}. The page language is negotiated like any HTML
- * page (feature 012).
+ * title, description and licence (from the dataset metadata, feature 006), links to the dataset
+ * description, the SPARQL endpoints and the document scheme, the tenant's example queries (feature
+ * 014) and the discovered content blocks (FR-HTML-09, feature 015): each block's configured query
+ * runs at the public access level on the tenant's data source, bounded by its limit, cached for the
+ * boot; empty blocks are not shown and a failed block shows a note while the other blocks still
+ * render. In an RDF format the page serves the same dataset description as {@code
+ * /.well-known/void}. The page language is negotiated like any HTML page (feature 012).
  */
 public class PageEndpointHandler {
 
   private final TenantConfiguration tenant;
   private final EndpointConfiguration endpoint;
+  private final DataSourceBinding binding;
   private final ContentNegotiator negotiator = new ContentNegotiator();
   private final LanguageNegotiator languageNegotiator = new LanguageNegotiator();
   private final SpringTemplateEngine templateEngine;
 
+  /** The block results of this boot, keyed by block name (NFR-OPS-03: served from the cache). */
+  private final Map<String, BlockOutcome> blockCache = new ConcurrentHashMap<>();
+
   public PageEndpointHandler(
       TenantConfiguration tenant,
       EndpointConfiguration endpoint,
+      DataSourceBinding binding,
       SpringTemplateEngine templateEngine) {
     this.tenant = tenant;
     this.endpoint = endpoint;
+    this.binding = binding;
     this.templateEngine = templateEngine;
+  }
+
+  /** The outcome of one front-page block: its entries, or that it failed. */
+  private record BlockOutcome(List<Map<String, String>> entries, boolean failed) {
+    public static BlockOutcome failure() {
+      return new BlockOutcome(List.of(), true);
+    }
   }
 
   /** Handles a request for this page. */
@@ -110,7 +133,100 @@ public class PageEndpointHandler {
         "licence",
         dataset != null && dataset.licence() != null ? dataset.licence().toString() : null);
     view.put("links", linksOf());
+    view.put("blocks", blocksOf());
     return view;
+  }
+
+  /**
+   * Runs the tenant's front-page blocks (FR-HTML-09) at the public access level on the tenant's
+   * data source, bounded by each block's limit and cached for the boot. A block that fails is
+   * reported as failed; the others still render. Without a data source every block is empty.
+   */
+  private List<Map<String, Object>> blocksOf() {
+    List<Map<String, Object>> blocks = new ArrayList<>();
+    for (TenantConfiguration.Block block : tenant.blocks()) {
+      BlockOutcome outcome =
+          blockCache.computeIfAbsent(
+              block.name(), name -> binding == null ? BlockOutcome.failure() : runBlock(block));
+      Map<String, Object> blockView = new LinkedHashMap<>();
+      blockView.put("name", block.name());
+      blockView.put("failed", outcome.failed());
+      blockView.put("entries", outcome.entries());
+      blocks.add(blockView);
+    }
+    return blocks;
+  }
+
+  /** Runs one block's query, policy-checked like any query, at the public access level. */
+  private BlockOutcome runBlock(TenantConfiguration.Block block) {
+    try {
+      QueryPolicy.check(tenant, block.query());
+      QueryResult result =
+          binding
+              .queryPort()
+              .execute(
+                  UserContext.of("anonymous", Set.of()),
+                  block.query(),
+                  binding.timeout(),
+                  Math.min(block.limit(), binding.maxResults()));
+      if (result.form() != QueryResult.Form.SELECT) {
+        return BlockOutcome.failure();
+      }
+      List<Map<String, RDFTerm>> rows = result.rows();
+      if (rows.isEmpty()) {
+        return new BlockOutcome(List.of(), false);
+      }
+      String subjectVar = rows.get(0).keySet().iterator().next();
+      // Group the rows by subject; the label is chosen by the tenant's language priority.
+      Map<String, List<Literal>> labelsBySubject = new LinkedHashMap<>();
+      Map<String, String> subjects = new LinkedHashMap<>();
+      for (Map<String, RDFTerm> row : rows) {
+        RDFTerm subject = row.get(subjectVar);
+        if (subject == null) {
+          continue;
+        }
+        String uri =
+            subject instanceof org.apache.commons.rdf.api.IRI iri
+                ? iri.getIRIString()
+                : subject.ntriplesString();
+        subjects.putIfAbsent(uri, uri);
+        RDFTerm label = row.get("label");
+        if (label instanceof Literal literal) {
+          labelsBySubject.computeIfAbsent(uri, key -> new ArrayList<>()).add(literal);
+        }
+      }
+      List<Map<String, String>> entries = new ArrayList<>();
+      for (String uri : subjects.keySet()) {
+        Map<String, String> entry = new LinkedHashMap<>();
+        entry.put("uri", uri);
+        entry.put("label", labelOf(labelsBySubject.get(uri), uri));
+        entries.add(entry);
+      }
+      return new BlockOutcome(entries, false);
+    } catch (Exception e) {
+      return BlockOutcome.failure();
+    }
+  }
+
+  /** Chooses the label by the tenant's language priority (FR-HTML-10), else the URI. */
+  private String labelOf(List<Literal> labels, String uri) {
+    if (labels == null || labels.isEmpty()) {
+      return uri;
+    }
+    List<String> priority = tenant.languages();
+    for (String language : priority) {
+      for (Literal label : labels) {
+        if (label.getLanguageTag().map(language::equals).orElse(false)) {
+          return label.getLexicalForm();
+        }
+      }
+    }
+    for (Literal label : labels) {
+      if (!label.getLanguageTag().isPresent()) {
+        return label.getLexicalForm();
+      }
+    }
+    return labels.get(0).getLexicalForm();
   }
 
   /**

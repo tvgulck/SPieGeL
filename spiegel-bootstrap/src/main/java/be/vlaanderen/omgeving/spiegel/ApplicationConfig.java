@@ -86,7 +86,8 @@ public class ApplicationConfig {
         tenant.defaultDataSource(),
         tenant.accessLevels() != null ? tenant.accessLevels() : java.util.Map.of(),
         tenant.languages() != null ? tenant.languages() : java.util.List.of(),
-        examplesOf(tenant));
+        examplesOf(tenant),
+        blocksOf(tenant));
   }
 
   /**
@@ -141,6 +142,22 @@ public class ApplicationConfig {
                     e);
               }
             })
+        .toList();
+  }
+
+  /**
+   * Maps the tenant's front-page blocks (FR-HTML-09), or the shared defaults when the tenant
+   * configures none; the default limit is 100 entries per block.
+   */
+  private static List<TenantConfiguration.Block> blocksOf(TenantProperties tenant) {
+    if (tenant.blocks().isEmpty()) {
+      return TenantConfiguration.DEFAULT_BLOCKS;
+    }
+    return tenant.blocks().stream()
+        .map(
+            block ->
+                new TenantConfiguration.Block(
+                    block.name(), block.query(), block.limit() != null ? block.limit() : 100))
         .toList();
   }
 

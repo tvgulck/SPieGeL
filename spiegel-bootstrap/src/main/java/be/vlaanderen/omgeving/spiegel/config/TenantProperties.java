@@ -55,7 +55,8 @@ public record TenantProperties(
     URI licence,
     Map<String, String> accessLevels,
     List<String> languages,
-    List<ExampleProperties> examples) {
+    List<ExampleProperties> examples,
+    List<BlockProperties> blocks) {
 
   /**
    * The page size of a large property's list when the tenant configures none (ADR 0015, decision
@@ -76,7 +77,17 @@ public record TenantProperties(
     if (examples == null) {
       examples = List.of();
     }
+    if (blocks == null) {
+      blocks = List.of();
+    }
   }
+
+  /**
+   * One front-page content block of a tenant (FR-HTML-09): a {@code query} whose rows are listed on
+   * the front page (the first variable is the linked subject, {@code ?label} its label), at most
+   * {@code limit} entries (100 when omitted).
+   */
+  public record BlockProperties(String name, String query, Integer limit) {}
 
   /**
    * One example SPARQL query of a tenant (FR-SPARQL-04): the {@code .rq} {@code file} under version

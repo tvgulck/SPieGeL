@@ -114,6 +114,7 @@ class HashUriAndUriPolicyIntegrationTest {
               "store",
               Map.of(),
               List.of("nl", "en"),
+              List.of(),
               List.of());
       return new WebAdapterConfiguration(List.of(example), List.of());
     }

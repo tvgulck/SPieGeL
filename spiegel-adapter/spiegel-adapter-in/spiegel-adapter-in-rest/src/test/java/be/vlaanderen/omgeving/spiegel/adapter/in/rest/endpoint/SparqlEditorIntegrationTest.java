@@ -101,7 +101,8 @@ class SparqlEditorIntegrationTest {
               List.of("nl", "en"),
               List.of(
                   new TenantConfiguration.ExampleQuery(
-                      "Count by type", "Count the resources per type.", EXAMPLE_QUERY)));
+                      "Count by type", "Count the resources per type.", EXAMPLE_QUERY)),
+              List.of());
       return new WebAdapterConfiguration(List.of(example), List.of());
     }
 

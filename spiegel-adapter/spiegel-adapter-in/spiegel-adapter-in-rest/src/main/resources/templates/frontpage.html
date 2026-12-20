@@ -17,6 +17,18 @@
           </li>
         </ul>
       </nav>
+      <section th:each="block : ${blocks}" th:if="${!block.failed and !block.entries.isEmpty()}">
+        <h2 th:text="${block.name}">Block</h2>
+        <ul>
+          <li th:each="entry : ${block.entries}">
+            <a th:href="${entry.uri}" th:text="${entry.label}">entry</a>
+          </li>
+        </ul>
+      </section>
+      <section th:each="block : ${blocks}" th:if="${block.failed}">
+        <h2 th:text="${block.name}">Block</h2>
+        <p>Could not be loaded.</p>
+      </section>
     </main>
     <footer th:if="${licence != null}">
       Licence: <a th:href="${licence}" th:text="${licence}">licence</a>
