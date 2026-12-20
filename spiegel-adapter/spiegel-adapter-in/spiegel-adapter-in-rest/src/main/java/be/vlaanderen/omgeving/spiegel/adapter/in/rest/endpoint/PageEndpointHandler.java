@@ -95,6 +95,9 @@ public class PageEndpointHandler {
       Model embed = DatasetDescriptionHandler.datasetModel(tenant, datasetUri);
       statistics.addTo(embed, datasetUri);
       HtmlEmbed.enrich(view, embed, request, pageUri, tenant);
+      // FR-HTML-17 (feature 021): Open Graph tags and the schema.org Dataset block translated
+      // from the dataset description's DCAT facts.
+      HtmlEmbed.enrichFindability(view, embed, request, datasetUri, tenant, "website");
       String html = templateEngine.process("frontpage", new Context(Locale.ENGLISH, view));
       ResponseEntity.BodyBuilder response =
           ResponseEntity.ok()

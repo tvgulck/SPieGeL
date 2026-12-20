@@ -60,9 +60,12 @@ public class PortalEndpointHandler {
     String portalUri = tenant.base() + endpoint.path();
     if (negotiation.html()) {
       LanguageNegotiator.Selection language = languageNegotiator.negotiate(request, tenant);
-      String html =
-          templateEngine.process(
-              "portal", new Context(Locale.ENGLISH, portalModel(portalUri, language)));
+      Map<String, Object> view = portalModel(portalUri, language);
+      // FR-HTML-17 (feature 021): Open Graph tags and the schema.org DataCatalog block translated
+      // from the portal's DCAT facts.
+      HtmlEmbed.enrichFindability(
+          view, portalModel(portalUri), request, portalUri, tenant, "website");
+      String html = templateEngine.process("portal", new Context(Locale.ENGLISH, view));
       ResponseEntity.BodyBuilder response =
           ResponseEntity.ok()
               .contentType(ContentNegotiator.HTML_MEDIA_TYPE)
@@ -107,6 +110,11 @@ public class PortalEndpointHandler {
         tenant.dataset() != null && tenant.dataset().title() != null
             ? tenant.dataset().title()
             : tenant.id());
+    view.put(
+        "description",
+        tenant.dataset() != null && tenant.dataset().description() != null
+            ? tenant.dataset().description()
+            : "");
     view.put("domains", domainsOf());
     return view;
   }

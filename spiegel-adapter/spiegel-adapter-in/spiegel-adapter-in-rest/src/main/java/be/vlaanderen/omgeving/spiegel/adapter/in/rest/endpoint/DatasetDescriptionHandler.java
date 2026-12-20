@@ -99,6 +99,9 @@ public class DatasetDescriptionHandler {
       Map<String, Object> view = HtmlView.of(model, datasetUri, datasetUri, licenceOfTenant());
       // FR-HTML-04 (feature 017): subject IRI, alternate links and the description as JSON-LD.
       HtmlEmbed.enrich(view, model, request, datasetUri, tenant);
+      // FR-HTML-17 (feature 021): Open Graph tags and the schema.org Dataset block translated
+      // from the DCAT facts.
+      HtmlEmbed.enrichFindability(view, model, request, datasetUri, tenant, "website");
       String html = templateEngine.process("description", new Context(Locale.ENGLISH, view));
       ResponseEntity.BodyBuilder response =
           ResponseEntity.ok()

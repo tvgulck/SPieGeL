@@ -4,6 +4,10 @@
   <meta charset="utf-8">
   <title th:text="${title}">Portal</title>
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <th:block th:if="${ogTags != null}">
+    <meta th:each="og : ${ogTags}" th:attr="property=${og.key}, content=${og.value}">
+  </th:block>
+  <script th:if="${schemaOrgJson != null}" id="schema-org" type="application/ld+json" th:utext="${schemaOrgJson}">{}</script>
 </head>
 <body>
   <vl-page>

@@ -675,6 +675,10 @@ public class DocumentEndpointHandler {
             language.language());
     // FR-HTML-04 (feature 017): the page carries its data — subject IRI, alternate links, JSON-LD.
     HtmlEmbed.enrich(view, model, request, rootUri, tenant);
+    // FR-HTML-17 (feature 021): Open Graph tags and a separate schema.org block; a page about one
+    // resource is an article, a list page a website.
+    HtmlEmbed.enrichFindability(
+        view, model, request, rootUri, tenant, listQuery == null ? "article" : "website");
     String html = templateEngine.process("description", new Context(Locale.ENGLISH, view));
     ResponseEntity.BodyBuilder response =
         ResponseEntity.ok()

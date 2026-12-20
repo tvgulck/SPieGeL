@@ -7,6 +7,10 @@
   <link rel="canonical" th:attr="href=${canonicalUri}">
   <link th:each="alt : ${alternates}" rel="alternate" th:attr="type=${alt.type}, href=${alt.href}">
   <script th:if="${jsonld != null}" type="application/ld+json" th:utext="${jsonld}">{}</script>
+  <th:block th:if="${ogTags != null}">
+    <meta th:each="og : ${ogTags}" th:attr="property=${og.key}, content=${og.value}">
+  </th:block>
+  <script th:if="${schemaOrgJson != null}" id="schema-org" type="application/ld+json" th:utext="${schemaOrgJson}">{}</script>
 </head>
 <body th:attr="about=${subjectUri}">
   <vl-page>
