@@ -135,6 +135,7 @@ nav:
       - 0040 The front page is a page endpoint: adr/0040-the-front-page-is-a-page-endpoint.md
       - 0041 The SPARQL editor is server-rendered HTML on the /sparql endpoint: adr/0041-the-sparql-editor-is-server-rendered-html-on-the-sparql-endpoint.md
       - 0042 Front-page blocks are configured queries, run public and cached per boot: adr/0042-front-page-blocks-are-configured-queries-run-public-and-cached-per-boot.md
+      - 0043 Derived dataset statistics are VoID partitions, cached per boot: adr/0043-derived-dataset-statistics-are-void-partitions-cached-per-boot.md
       - Template: adr/template.md
   - Specifications:
       - 001 Dereference a resource as RDF:
@@ -167,3 +168,5 @@ nav:
           - Specification: specs/014-sparql-editor/spec.md
       - 015 Discovered content blocks on the front page:
           - Specification: specs/015-front-page-blocks/spec.md
+      - 016 Derived dataset statistics (VoID partitions):
+          - Specification: specs/016-derived-dataset-statistics/spec.md
