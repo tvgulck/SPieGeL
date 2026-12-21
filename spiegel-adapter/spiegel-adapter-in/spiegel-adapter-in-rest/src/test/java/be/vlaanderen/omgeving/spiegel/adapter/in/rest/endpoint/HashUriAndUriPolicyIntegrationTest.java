@@ -108,6 +108,7 @@ class HashUriAndUriPolicyIntegrationTest {
                       null)),
               null,
               List.of(),
+              List.of(),
               TenantConfiguration.DEFAULT_PAGE_SIZE,
               Map.of(),
               null,

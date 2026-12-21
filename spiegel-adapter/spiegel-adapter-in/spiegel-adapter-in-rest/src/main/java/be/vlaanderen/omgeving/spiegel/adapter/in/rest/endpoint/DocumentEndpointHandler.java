@@ -71,6 +71,12 @@ import org.thymeleaf.spring6.SpringTemplateEngine;
  * list:_property=co:element:_page=2}, because the {@link DescriptionCache.CacheKey} has fixed
  * fields; the profile passed to the use case stays plain {@code list}.
  *
+ * <p>Feature 023 (FR-HTML-05) narrows {@code _inverse=…} to the predicates the tenant declares
+ * inverse-able in {@code inverse-properties} (any other predicate gets the {@code 404} problem,
+ * like a property that is not large) and adds the inverse-relations block to the HTML document
+ * page: per declared predicate a bounded count of the referring resources and the link to its paged
+ * list, read from the cached overview graph of the bare {@code ?_inverse} list.
+ *
  * <p>A description links to its lists (ADR 0015, decision 5): when it holds values of a large
  * property, the document gets a {@code hydra:view} link to the list URI {@code
  * <doc>?_property=...}. The web adapter cannot expand the tenant's prefixes (they live in the
@@ -225,6 +231,15 @@ public class DocumentEndpointHandler {
       throw new ResourceNotFoundException(
           toSpResource(resourceUri, pathVariables, null, documentUri));
     }
+    if (list != null
+        && list.inverse() != null
+        && !list.inverse().isEmpty()
+        && !tenant.inverseProperties().contains(list.inverse())) {
+      // Feature 023 (FR-HTML-05): only predicates the tenant declares inverse-able are answered
+      // as an inverse list; any other predicate gets the 404 problem, before any query.
+      throw new ResourceNotFoundException(
+          toSpResource(resourceUri, pathVariables, null, documentUri));
+    }
     SpResource spResource = toSpResource(resourceUri, pathVariables, list, documentUri);
     // FR-AC-01/02 (step 3): the caller's access level and UserContext come from the
     // AuthenticationFilter; the level is part of the cache key (NFR-SEC-03), so callers at
@@ -305,7 +320,13 @@ public class DocumentEndpointHandler {
     String listQueryForHtml = list != null ? list.query() : null;
     if (negotiation.html()) {
       // Feature 005 (ADR 0027): HTML is one more format of the same description, rendered on the
-      // server from the same cached graph.
+      // server from the same cached graph. Feature 023 (FR-HTML-05): a document page also shows
+      // the resource's inverse relations, each with a bounded count and the link to its paged
+      // list.
+      List<Map<String, Object>> inverseRelations = List.of();
+      if (list == null && !tenant.inverseProperties().isEmpty()) {
+        inverseRelations = inverseRelationsOf(spResource, documentUri, accessLevel, userContext);
+      }
       return htmlResponse(
           request,
           model,
@@ -315,7 +336,8 @@ public class DocumentEndpointHandler {
           negotiation,
           listQueryForHtml,
           profileSelection,
-          accessLevel);
+          accessLevel,
+          inverseRelations);
     }
     RdfFormat.Variant variant = chooseWritableFormat(negotiation, model);
     String contextUri = HydraListPage.isListPage(model) ? hydraContextUri() : contextUri();
@@ -604,6 +626,15 @@ public class DocumentEndpointHandler {
     if (list == null) {
       return profileSelection.profile();
     }
+    return listProfileKey(list);
+  }
+
+  /**
+   * The profile string of the cache key of a list: the profile name {@code list} followed by the
+   * list parameters, so that the key — and with it the entity tag — differs per property, inverse
+   * and page. The profile passed to the use case itself stays plain {@code list}.
+   */
+  private static String listProfileKey(ListRequest list) {
     StringBuilder key = new StringBuilder(LIST_PROFILE.name());
     if (list.property() != null) {
       key.append(":_property=").append(list.property());
@@ -612,6 +643,49 @@ public class DocumentEndpointHandler {
       key.append(list.inverse().isEmpty() ? ":_inverse" : ":_inverse=" + list.inverse());
     }
     return key.append(":_page=").append(list.page()).toString();
+  }
+
+  /**
+   * The inverse-relations block of an HTML document page (FR-HTML-05, feature 023): for every
+   * predicate the tenant declares inverse-able, the bounded count of the resources that refer to
+   * the described resource through it and the link to its paged list. The counts come from the raw
+   * overview graph of the bare {@code _inverse} list (ADR 0015, decisions 3 and 8), fetched through
+   * the use case with the profile {@code list} and cached under the same key as a bare {@code
+   * ?_inverse} request, so the block and the overview page share one cache entry. A resource
+   * without incoming relations yields an empty graph, which the repository reports as not found;
+   * that means a count of zero here, not a 404.
+   */
+  private List<Map<String, Object>> inverseRelationsOf(
+      SpResource spResource, String documentUri, String accessLevel, UserContext userContext) {
+    ListRequest overview = new ListRequest(null, "", 1);
+    Map<String, String> variables = new LinkedHashMap<>(spResource.variables());
+    variables.put("collection", overview.uri(documentUri));
+    variables.put("page", String.valueOf(overview.page()));
+    variables.put("pageSize", String.valueOf(tenant.pageSize()));
+    SpResource overviewResource =
+        new SpResource(
+            spResource.namespace(),
+            spResource.pad(),
+            spResource.localid(),
+            spResource.resourceType(),
+            variables,
+            spResource.configid());
+    Graph graph;
+    try {
+      graph =
+          cachedGraph(
+              cacheKey(overviewResource, listProfileKey(overview), accessLevel),
+              overviewResource,
+              LIST_PROFILE,
+              userContext);
+    } catch (ResourceNotFoundException noIncomingRelations) {
+      graph = null;
+    }
+    return InverseRelations.of(
+        graph != null ? mapper.toJenaModel(graph) : null,
+        documentUri,
+        tenant.inverseProperties(),
+        tenant.prefixes());
   }
 
   /**
@@ -661,7 +735,8 @@ public class DocumentEndpointHandler {
       ContentNegotiator.Negotiation negotiation,
       String listQuery,
       ProfileNegotiator.Selection profileSelection,
-      String accessLevel) {
+      String accessLevel,
+      List<Map<String, Object>> inverseRelations) {
     // FR-HTML-12 (step 7a): the page language comes from ?lang=, then Accept-Language, then the
     // tenant's default; it affects rendering only, never the cache key.
     LanguageNegotiator.Selection language = languageNegotiator.negotiate(request, tenant);
@@ -673,6 +748,8 @@ public class DocumentEndpointHandler {
             licenceOfTenant(),
             tenant.languages(),
             language.language());
+    // Feature 023 (FR-HTML-05): the inverse-relations block of a document page.
+    view.put("inverseRelations", inverseRelations);
     // FR-HTML-04 (feature 017): the page carries its data — subject IRI, alternate links, JSON-LD.
     HtmlEmbed.enrich(view, model, request, rootUri, tenant);
     // FR-HTML-17 (feature 021): Open Graph tags and a separate schema.org block; a page about one

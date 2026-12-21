@@ -43,6 +43,15 @@ class ConfigurationValidatorTest {
       String jsonLdContext,
       List<String> largeProperties,
       Integer pageSize) {
+    return tenant(endpoints, jsonLdContext, largeProperties, null, pageSize);
+  }
+
+  private static TenantProperties tenant(
+      Map<String, EndpointProperties> endpoints,
+      String jsonLdContext,
+      List<String> largeProperties,
+      List<String> inverseProperties,
+      Integer pageSize) {
     return new TenantProperties(
         URI.create("https://data.example.org"),
         null,
@@ -50,6 +59,7 @@ class ConfigurationValidatorTest {
         endpoints,
         jsonLdContext,
         largeProperties,
+        inverseProperties,
         pageSize,
         null,
         null,
@@ -154,6 +164,7 @@ class ConfigurationValidatorTest {
             null,
             null,
             null,
+            null,
             null);
     assertThat(ConfigurationValidator.validate(properties(tenant)))
         .anyMatch(v -> v.contains("default-data-source 'missing'") && v.contains("AC-5.7"));
@@ -176,6 +187,7 @@ class ConfigurationValidatorTest {
             new TenantProperties.Match("a.example.org", null),
             "store",
             Map.of(),
+            null,
             null,
             null,
             null,
@@ -447,5 +459,28 @@ class ConfigurationValidatorTest {
   void largePropertiesDefaultToEmpty() {
     assertThat(tenant(Map.of()).largeProperties()).isEmpty();
     assertThat(tenant(Map.of()).pageSize()).isNull();
+  }
+
+  @Test
+  void inversePropertiesWithPrefixedNamesAreAccepted() {
+    SpiegelProperties props =
+        properties(tenant(Map.of(), null, null, List.of("skos:broader", "imjv:stof"), null));
+    assertThat(ConfigurationValidator.validate(props)).isEmpty();
+  }
+
+  @Test
+  void inversePropertyWithoutColonIsRefused() {
+    SpiegelProperties props = properties(tenant(Map.of(), null, null, List.of("broader"), null));
+    assertThat(ConfigurationValidator.validate(props))
+        .anyMatch(
+            v ->
+                v.contains("tenant 'example'")
+                    && v.contains("inverse-properties entry 'broader'")
+                    && v.contains("prefixed name"));
+  }
+
+  @Test
+  void inversePropertiesDefaultToEmpty() {
+    assertThat(tenant(Map.of()).inverseProperties()).isEmpty();
   }
 }

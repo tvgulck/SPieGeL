@@ -141,6 +141,7 @@ nav:
       - 0046 The portal is a portal endpoint listing the configured tenants: adr/0046-the-portal-is-a-portal-endpoint-listing-the-configured-tenants.md
       - 0047 Per-access-level store credentials via secret-store keys: adr/0047-per-access-level-store-credentials-via-secret-store-keys.md
       - 0048 Schema.org and Open Graph on every HTML page: adr/0048-schema-org-and-open-graph-on-every-html-page.md
+      - 0050 Inverse relations are paged lists like large properties: adr/0050-inverse-relations-are-paged-lists-like-large-properties.md
       - Template: adr/template.md
   - Specifications:
       - 001 Dereference a resource as RDF:
@@ -185,3 +186,5 @@ nav:
           - Specification: specs/020-per-level-store-credentials/spec.md
       - 021 Schema.org and Open Graph blocks:
           - Specification: specs/021-schema-org-and-open-graph/spec.md
+      - 023 Inverse relations on document pages:
+          - Specification: specs/023-inverse-relations/spec.md
