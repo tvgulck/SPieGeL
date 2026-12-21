@@ -220,7 +220,7 @@ public class DocumentEndpointHandler {
               + " RDF/XML, RDF/JSON) is acceptable to the client",
           true);
     }
-    String resourceUri = fillTemplate(pathVariables);
+    String resourceUri = ResourceUriTemplates.fillResourceUri(tenant, endpoint, pathVariables);
     ListRequest list = ListRequest.of(request);
     String documentUri = tenant.base() + request.getRequestURI();
     if (list != null
@@ -282,7 +282,9 @@ public class DocumentEndpointHandler {
       // FR-URI-08: a recorded move answers 301 to the new URI, whose own document is reached from
       // the new id URI through the redirect endpoint (FR-URI-02).
       return ResponseEntity.status(HttpStatus.MOVED_PERMANENTLY)
-          .header(HttpHeaders.LOCATION, documentUrlOf(moved.newUri()))
+          .header(
+              HttpHeaders.LOCATION,
+              ResourceUriTemplates.documentUrlOf(tenant, endpoint, moved.newUri()))
           .header(HttpHeaders.CACHE_CONTROL, CACHE_CONTROL)
           .header(ProfileNegotiator.CONTENT_PROFILE_HEADER, profileSelection.profile())
           .build();
@@ -506,66 +508,6 @@ public class DocumentEndpointHandler {
     return attribute instanceof UserContext userContext
         ? userContext
         : UserContext.of("anonymous", Set.of());
-  }
-
-  /**
-   * The document URL of a moved resource (FR-URI-08): the new resource URI matched against this
-   * endpoint's resource template, then filled into the endpoint's path template; the new URI itself
-   * when it does not match.
-   */
-  private String documentUrlOf(String newUri) {
-    String base = tenant.base().toString();
-    String template = endpoint.resource();
-    if (template == null) {
-      return newUri;
-    }
-    StringBuilder regex = new StringBuilder();
-    java.util.Map<String, String> vars = new LinkedHashMap<>();
-    java.util.regex.Matcher matcher =
-        java.util.regex.Pattern.compile("\\{([^}]+)}").matcher(template);
-    int last = 0;
-    while (matcher.find()) {
-      String token = matcher.group(1);
-      String literal = token.equals("base") ? base : null;
-      regex.append(
-          java.util.regex.Matcher.quoteReplacement(template.substring(last, matcher.start())));
-      if (literal != null) {
-        regex.append(literal);
-      } else {
-        regex.append("(?<").append(token).append(">[^/]+)");
-      }
-      last = matcher.end();
-    }
-    regex.append(java.util.regex.Matcher.quoteReplacement(template.substring(last)));
-    java.util.regex.Matcher match =
-        java.util.regex.Pattern.compile(regex.toString()).matcher(newUri);
-    if (!match.matches()) {
-      return newUri;
-    }
-    String path = endpoint.path();
-    for (String var : matcherGroupNames(template)) {
-      String value = match.group(var);
-      if (value != null) {
-        vars.put(var, value);
-      }
-    }
-    for (Map.Entry<String, String> entry : vars.entrySet()) {
-      path = path.replace("{" + entry.getKey() + "}", entry.getValue());
-    }
-    return tenant.base() + path;
-  }
-
-  /** The variable names of a URI template, in order. */
-  private static List<String> matcherGroupNames(String template) {
-    List<String> names = new ArrayList<>();
-    java.util.regex.Matcher matcher =
-        java.util.regex.Pattern.compile("\\{([^}]+)}").matcher(template);
-    while (matcher.find()) {
-      if (!matcher.group(1).equals("base")) {
-        names.add(matcher.group(1));
-      }
-    }
-    return names;
   }
 
   /**
@@ -852,15 +794,6 @@ public class DocumentEndpointHandler {
         + request.getRequestURI()
         + format.suffix()
         + (listQuery == null || listQuery.isEmpty() ? "" : "?" + listQuery);
-  }
-
-  /** Fills the endpoint's resource URI template with the path variables and the tenant's base. */
-  private String fillTemplate(Map<String, String> pathVariables) {
-    String resource = endpoint.resource();
-    for (Map.Entry<String, String> variable : pathVariables.entrySet()) {
-      resource = resource.replace("{" + variable.getKey() + "}", variable.getValue());
-    }
-    return resource.replace("{base}", tenant.base().toString());
   }
 
   /**

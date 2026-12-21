@@ -1,0 +1,631 @@
+package be.vlaanderen.omgeving.spiegel.adapter.in.rest.endpoint;
+
+import be.vlaanderen.omgeving.spiegel.adapter.in.rest.configuration.EndpointConfiguration;
+import be.vlaanderen.omgeving.spiegel.adapter.in.rest.configuration.TenantConfiguration;
+import be.vlaanderen.omgeving.spiegel.adapter.in.rest.mapper.FramedJsonLdWriter;
+import be.vlaanderen.omgeving.spiegel.adapter.in.rest.mapper.RdfGraphToJenaMapper;
+import be.vlaanderen.omgeving.spiegel.adapter.in.rest.metrics.MetricsRecorder;
+import be.vlaanderen.omgeving.spiegel.adapter.in.rest.model.exception.HtmlErrorPages;
+import be.vlaanderen.omgeving.spiegel.adapter.in.rest.model.exception.NotAcceptableException;
+import be.vlaanderen.omgeving.spiegel.adapter.in.rest.request.AuthenticationFilter;
+import be.vlaanderen.omgeving.spiegel.adapter.in.rest.request.RequestIdFilter;
+import be.vlaanderen.omgeving.spiegel.application.port.in.GetResourceUseCase;
+import be.vlaanderen.omgeving.spiegel.application.port.out.DescriptionCache;
+import be.vlaanderen.omgeving.spiegel.application.service.GetResourceService;
+import be.vlaanderen.omgeving.spiegel.model.AccessLevel;
+import be.vlaanderen.omgeving.spiegel.model.Profile;
+import be.vlaanderen.omgeving.spiegel.model.SpResource;
+import be.vlaanderen.omgeving.spiegel.model.UserContext;
+import be.vlaanderen.omgeving.spiegel.model.exception.MovedException;
+import be.vlaanderen.omgeving.spiegel.model.exception.RemovedException;
+import be.vlaanderen.omgeving.spiegel.model.exception.ResourceNotFoundException;
+import jakarta.servlet.http.HttpServletRequest;
+import java.io.ByteArrayOutputStream;
+import java.net.URI;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+import org.apache.commons.rdf.api.Graph;
+import org.apache.jena.rdf.model.Model;
+import org.apache.jena.rdf.model.ModelFactory;
+import org.apache.jena.rdf.model.RDFNode;
+import org.apache.jena.rdf.model.Resource;
+import org.apache.jena.rdf.model.Statement;
+import org.apache.jena.riot.Lang;
+import org.apache.jena.riot.RDFDataMgr;
+import org.apache.jena.sparql.vocabulary.FOAF;
+import org.apache.jena.vocabulary.SKOS;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpMethod;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.thymeleaf.context.Context;
+import org.thymeleaf.spring6.SpringTemplateEngine;
+
+/**
+ * One {@code collection} endpoint (FR-HTML-05, feature 022): answers with a SKOS collection and its
+ * members. The endpoint is configured like a {@code document} endpoint — a path template such as
+ * {@code /collection/{concept}/{id}} and a resource template such as {@code
+ * {base}/id/{concept}/{id}} — and resolves the collection's resource URI from the path variables
+ * with the same {@link ResourceUriTemplates} arithmetic. The collection's description graph is
+ * fetched through the {@link GetResourceUseCase}, the same pattern as {@link
+ * DocumentEndpointHandler}, including the {@link MovedException} and {@link RemovedException}
+ * handling (FR-URI-08/10): a recorded move answers {@code 301} to the new collection URL, a
+ * recorded removal {@code 410} with a tombstone for a public caller and the same {@code 404} as an
+ * unknown resource for any other caller.
+ *
+ * <p>In an RDF format the answer is the description graph plus the collection's members: every
+ * {@code skos:member} triple of the description is re-rooted as a {@code hydra:member} of a {@code
+ * hydra:Collection} at the request URI ({@link HydraListPage#addCollection}), without paging — the
+ * description keeps its {@code skos:member} triples and the paged lists of ADR 0015 stay on the
+ * document URIs. The request URI is linked to the collection with {@code foaf:primaryTopic} and
+ * {@code foaf:page}, like a document (FR-URI-07). Because the graph holds a {@code
+ * hydra:Collection}, the JSON-LD variants use the fixed Hydra context, like a list page (ADR 0015,
+ * decision 10). As HTML the answer is a page with the collection's label and its members as links,
+ * rendered from the same cached graph with the {@code collection} template; the page language is
+ * negotiated like any HTML page (feature 012).
+ *
+ * <p>Content negotiation, profile negotiation, the entity tag and the description cache follow the
+ * document endpoint (ADR 0020): one cached graph per profile and access level serves every format,
+ * and a matching {@code If-None-Match} is answered with {@code 304} before anything is queried or
+ * serialised.
+ */
+public class CollectionEndpointHandler {
+
+  /** The access level of an unauthenticated request (FR-AC-01). */
+  private static final String PUBLIC_ACCESS_LEVEL =
+      AccessLevel.PUBLIC.name().toLowerCase(Locale.ROOT);
+
+  /**
+   * Revalidation is always required: the tag decides whether the cached representation is still
+   * valid, so no fixed lifetime is promised (ADR 0020, NFR-OPS-03).
+   */
+  private static final String CACHE_CONTROL = "public, max-age=0, must-revalidate";
+
+  /**
+   * The fixed JSON-LD context of graphs with a {@code hydra:Collection}, published by SPieGeL at
+   * the tenant's base plus this path (ADR 0015, decision 10).
+   */
+  private static final String HYDRA_CONTEXT_PATH = "/context/hydra.jsonld";
+
+  private final TenantConfiguration tenant;
+  private final EndpointConfiguration endpoint;
+  private final GetResourceUseCase useCase;
+  private final DescriptionCache descriptionCache;
+  private final EntityTags entityTags;
+  private final ContentNegotiator negotiator = new ContentNegotiator();
+  private final ProfileNegotiator profileNegotiator = new ProfileNegotiator();
+  private final LanguageNegotiator languageNegotiator = new LanguageNegotiator();
+  private final RdfGraphToJenaMapper mapper = new RdfGraphToJenaMapper();
+  private final FramedJsonLdWriter framedJsonLd = new FramedJsonLdWriter();
+  private final SpringTemplateEngine templateEngine;
+  private final MetricsRecorder metrics;
+
+  public CollectionEndpointHandler(
+      TenantConfiguration tenant,
+      EndpointConfiguration endpoint,
+      GetResourceUseCase useCase,
+      DescriptionCache descriptionCache,
+      EntityTags entityTags,
+      SpringTemplateEngine templateEngine,
+      MetricsRecorder metrics) {
+    this.tenant = tenant;
+    this.endpoint = endpoint;
+    this.useCase = useCase;
+    this.descriptionCache = descriptionCache;
+    this.entityTags = entityTags;
+    this.templateEngine = templateEngine;
+    this.metrics = metrics;
+  }
+
+  /**
+   * Handles a request that matched this endpoint's path template.
+   *
+   * @param pathVariables the variables of the endpoint's path template
+   * @param request the incoming request, with the tenant's prefix and format suffix already
+   *     stripped by the filter
+   * @return the collection with its members in the negotiated variant: a Jena {@link Model} for the
+   *     plain RDF formats, the framed JSON-LD document as bytes for the JSON-LD variants
+   */
+  public ResponseEntity<?> serve(
+      @PathVariable Map<String, String> pathVariables, HttpServletRequest request) {
+    long start = System.nanoTime();
+    ResponseEntity<?> response = doServe(pathVariables, request);
+    // NFR-OPS-05: every answered collection is timed, tagged by tenant, endpoint, format and
+    // status.
+    metrics.recordRequest(
+        tenant.id(),
+        endpoint.path(),
+        formatOf(response),
+        response.getStatusCode().value(),
+        (System.nanoTime() - start) / 1_000_000);
+    return response;
+  }
+
+  /**
+   * The served format token of a response, for the metrics tags: {@code html} or a format token.
+   */
+  private static String formatOf(ResponseEntity<?> response) {
+    org.springframework.http.MediaType contentType = response.getHeaders().getContentType();
+    if (contentType == null) {
+      return "none";
+    }
+    if (ContentNegotiator.HTML_MEDIA_TYPE.isCompatibleWith(contentType)) {
+      return ContentNegotiator.HTML_TOKEN;
+    }
+    for (RdfFormat format : RdfFormat.values()) {
+      if (format.mediaType().isCompatibleWith(contentType)) {
+        return format.token();
+      }
+    }
+    return contentType.getSubtype();
+  }
+
+  private ResponseEntity<?> doServe(Map<String, String> pathVariables, HttpServletRequest request) {
+    ContentNegotiator.Negotiation negotiation = negotiator.negotiate(request);
+    if (negotiation.candidates().isEmpty() && !negotiation.html()) {
+      throw new NotAcceptableException(
+          "None of the offered formats (Turtle, JSON-LD also as plain application/json, N-Triples,"
+              + " RDF/XML, RDF/JSON) is acceptable to the client",
+          true);
+    }
+    String resourceUri = ResourceUriTemplates.fillResourceUri(tenant, endpoint, pathVariables);
+    String documentUri = tenant.base() + request.getRequestURI();
+    SpResource spResource = toSpResource(resourceUri, pathVariables);
+    // FR-AC-01/02 (step 3): the caller's access level and UserContext come from the
+    // AuthenticationFilter; the level is part of the cache key (NFR-SEC-03), so callers at
+    // different levels never share a cache entry or an entity tag.
+    String accessLevel = accessLevelOf(request);
+    UserContext userContext = userContextOf(request);
+    // FR-CN-03 (step 7): the profile is negotiated per request, like on a document endpoint.
+    ProfileNegotiator.Selection profileSelection = profileNegotiator.negotiate(request, endpoint);
+    Profile profile = new Profile(profileSelection.profile());
+    DescriptionCache.CacheKey cacheKey =
+        cacheKey(spResource, profileSelection.profile(), accessLevel);
+
+    // ADR 0020: the tag of the negotiated variant is computed from the key, the versions and the
+    // variant alone, so a matching If-None-Match is answered without a query and serialisation.
+    org.springframework.http.MediaType etagMediaType =
+        negotiation.html()
+            ? ContentNegotiator.HTML_MEDIA_TYPE
+            : negotiation.candidates().get(0).mediaType();
+    String etag = entityTags.weakTag(cacheKey, etagMediaType);
+    String ifNoneMatch = request.getHeader(HttpHeaders.IF_NONE_MATCH);
+    if (ifNoneMatch != null && EntityTags.matches(ifNoneMatch, etag)) {
+      ResponseEntity.BodyBuilder notModified =
+          ResponseEntity.status(HttpStatus.NOT_MODIFIED)
+              .header(HttpHeaders.ETAG, etag)
+              .header(HttpHeaders.CACHE_CONTROL, cacheControlOf(accessLevel))
+              .header(ProfileNegotiator.CONTENT_PROFILE_HEADER, profileSelection.profile());
+      if (!PUBLIC_ACCESS_LEVEL.equals(accessLevel)) {
+        // FR-HTML-16: a non-public response is not indexed.
+        notModified.header("X-Robots-Tag", "noindex");
+      }
+      return notModified.build();
+    }
+
+    Graph graph;
+    try {
+      graph = cachedGraph(cacheKey, spResource, profile, userContext);
+    } catch (MovedException moved) {
+      // FR-URI-08: a recorded move answers 301 to the new URI, mapped back to this endpoint's path
+      // template like on a document endpoint.
+      return ResponseEntity.status(HttpStatus.MOVED_PERMANENTLY)
+          .header(
+              HttpHeaders.LOCATION,
+              ResourceUriTemplates.documentUrlOf(tenant, endpoint, moved.newUri()))
+          .header(HttpHeaders.CACHE_CONTROL, CACHE_CONTROL)
+          .header(ProfileNegotiator.CONTENT_PROFILE_HEADER, profileSelection.profile())
+          .build();
+    } catch (RemovedException removed) {
+      // FR-URI-10/06: a recorded removal answers 410 with a tombstone — but only to a public
+      // caller; a non-public caller gets the same 404 as a resource that does not exist.
+      if (!PUBLIC_ACCESS_LEVEL.equals(accessLevel)) {
+        throw new ResourceNotFoundException(spResource);
+      }
+      return goneResponse(request, spResource, removed, negotiation, profileSelection);
+    }
+    Model model = mapper.toJenaModel(graph);
+    if (model.contains(
+        null, model.createProperty(GetResourceService.INCOMPLETE_PREDICATE), (RDFNode) null)) {
+      // NFR-OPS-09: a description that reached the ceiling is counted per tenant.
+      metrics.recordIncomplete(tenant.id());
+    }
+    // FR-HTML-05 (feature 022): the collection's members — every skos:member of the description —
+    // as a hydra:Collection at the request URI, without paging.
+    Resource collection = model.createResource(resourceUri);
+    List<Resource> members = membersOf(model, collection);
+    HydraListPage.addCollection(model, documentUri, members);
+    // FR-URI-07: the request URI is the collection's document, the collection its primary topic.
+    model.add(model.createResource(documentUri), FOAF.primaryTopic, collection);
+    model.add(collection, FOAF.page, model.createResource(documentUri));
+
+    if (negotiation.html()) {
+      // Feature 005 (ADR 0027): HTML is one more format of the same graph, rendered on the server
+      // from the same cached graph.
+      return htmlResponse(
+          request,
+          model,
+          resourceUri,
+          members,
+          cacheKey,
+          negotiation,
+          profileSelection,
+          accessLevel);
+    }
+    RdfFormat.Variant variant = chooseWritableFormat(negotiation, model);
+    String contextUri = HydraListPage.isListPage(model) ? hydraContextUri() : contextUri();
+    ResponseEntity.BodyBuilder response =
+        ResponseEntity.ok()
+            .contentType(variant.mediaType())
+            .header(HttpHeaders.ETAG, entityTags.weakTag(cacheKey, variant.mediaType()))
+            .header(HttpHeaders.CACHE_CONTROL, cacheControlOf(accessLevel))
+            .header(ProfileNegotiator.CONTENT_PROFILE_HEADER, profileSelection.profile())
+            .header(
+                HttpHeaders.LINK, linkHeaders(request, variant, contextUri).toArray(new String[0]))
+            .header(HttpHeaders.ACCESS_CONTROL_ALLOW_ORIGIN, "*")
+            .header(HttpHeaders.ACCESS_CONTROL_EXPOSE_HEADERS, "Link, Location, Content-Location");
+    if (profileSelection.byHeader()) {
+      // FR-CN-06: a profile negotiated from the header varies with it.
+      response.header(HttpHeaders.VARY, ProfileNegotiator.ACCEPT_PROFILE_HEADER);
+    }
+    if (!PUBLIC_ACCESS_LEVEL.equals(accessLevel)) {
+      response.header("X-Robots-Tag", "noindex");
+    }
+    if (negotiation.byAccept()) {
+      // AC-3.7: a response negotiated by Accept varies with it and points at the format-specific
+      // URL; a format-specific URL carries neither (AC-3.8).
+      response
+          .header(HttpHeaders.VARY, HttpHeaders.ACCEPT)
+          .header(HttpHeaders.CONTENT_LOCATION, suffixUrl(request, variant.format()));
+    }
+    // AC-3.10: HEAD answers with the same status and headers as GET, and an empty body.
+    if (HttpMethod.HEAD.matches(request.getMethod())) {
+      return response.body(null);
+    }
+    if (variant.format() == RdfFormat.JSON_LD) {
+      // ADR 0017, amended 2026-12-17: the JSON-LD variants are framed; ADR 0015, decision 10: a
+      // graph with a hydra:Collection uses the fixed Hydra context instead of the tenant's.
+      return response.body(
+          framedJsonLd.write(model, documentUri, contextUri).getBytes(StandardCharsets.UTF_8));
+    }
+    return response.body(model);
+  }
+
+  /** The members of the collection: the objects of its {@code skos:member} triples. */
+  private static List<Resource> membersOf(Model model, Resource collection) {
+    List<Resource> members = new ArrayList<>();
+    for (Statement statement :
+        model.listStatements(collection, SKOS.member, (RDFNode) null).toList()) {
+      if (statement.getObject().isResource()) {
+        members.add(statement.getObject().asResource());
+      }
+    }
+    return members;
+  }
+
+  /**
+   * Renders the collection page as HTML (feature 005, ADR 0027): the same graph, the same cache
+   * entry, the same entity tag per variant; the {@code .html} suffix URL as {@code
+   * Content-Location} when negotiated by {@code Accept}.
+   */
+  private ResponseEntity<?> htmlResponse(
+      HttpServletRequest request,
+      Model model,
+      String resourceUri,
+      List<Resource> members,
+      DescriptionCache.CacheKey cacheKey,
+      ContentNegotiator.Negotiation negotiation,
+      ProfileNegotiator.Selection profileSelection,
+      String accessLevel) {
+    // FR-HTML-12 (step 7a): the page language comes from ?lang=, then Accept-Language, then the
+    // tenant's default; it affects rendering only, never the cache key.
+    LanguageNegotiator.Selection language = languageNegotiator.negotiate(request, tenant);
+    Map<String, Object> view = collectionView(model, resourceUri, members, language.language());
+    // FR-HTML-04 (feature 017): the page carries its data — subject IRI, alternate links, JSON-LD.
+    HtmlEmbed.enrich(view, model, request, resourceUri, tenant);
+    String html = templateEngine.process("collection", new Context(Locale.ENGLISH, view));
+    ResponseEntity.BodyBuilder response =
+        ResponseEntity.ok()
+            .contentType(ContentNegotiator.HTML_MEDIA_TYPE)
+            .header(
+                HttpHeaders.ETAG, entityTags.weakTag(cacheKey, ContentNegotiator.HTML_MEDIA_TYPE))
+            .header(HttpHeaders.CACHE_CONTROL, cacheControlOf(accessLevel))
+            .header(ProfileNegotiator.CONTENT_PROFILE_HEADER, profileSelection.profile())
+            .header(
+                HttpHeaders.LINK, linkHeaders(request, null, contextUri()).toArray(new String[0]))
+            .header(HttpHeaders.ACCESS_CONTROL_ALLOW_ORIGIN, "*")
+            .header(HttpHeaders.ACCESS_CONTROL_EXPOSE_HEADERS, "Link, Location, Content-Location")
+            // script-src 'unsafe-inline' allows the embedded JSON-LD block (FR-HTML-04).
+            .header("Content-Security-Policy", "default-src 'self'; script-src 'unsafe-inline'")
+            .header(HttpHeaders.CONTENT_LANGUAGE, language.language());
+    if (profileSelection.byHeader()) {
+      response.header(HttpHeaders.VARY, ProfileNegotiator.ACCEPT_PROFILE_HEADER);
+    }
+    if (language.byHeader()) {
+      response.header(HttpHeaders.VARY, HttpHeaders.ACCEPT_LANGUAGE);
+    }
+    if (!PUBLIC_ACCESS_LEVEL.equals(accessLevel)) {
+      response.header("X-Robots-Tag", "noindex");
+    }
+    if (negotiation.byAccept()) {
+      response
+          .header(HttpHeaders.VARY, HttpHeaders.ACCEPT)
+          .header(HttpHeaders.CONTENT_LOCATION, htmlUrl(request));
+    }
+    if (HttpMethod.HEAD.matches(request.getMethod())) {
+      return response.body(null);
+    }
+    return response.body(html);
+  }
+
+  /**
+   * The template model of the collection page: the collection's label as the title and its members
+   * as links, each with its label chosen by the tenant's language priority (FR-HTML-10/12), like on
+   * a document page.
+   */
+  private Map<String, Object> collectionView(
+      Model model, String resourceUri, List<Resource> members, String pageLang) {
+    Map<String, Object> view = new LinkedHashMap<>();
+    List<String> priority = tenant.languages();
+    Resource collection = model.createResource(resourceUri);
+    view.put("pageLang", pageLang);
+    view.put("resourceUri", resourceUri);
+    view.put("title", HtmlView.labelOf(model, collection, priority));
+    view.put("licence", licenceOfTenant());
+    List<Map<String, String>> memberViews = new ArrayList<>();
+    for (Resource member : members) {
+      if (!member.isURIResource()) {
+        continue;
+      }
+      Map<String, String> entry = new LinkedHashMap<>();
+      entry.put("uri", member.getURI());
+      entry.put("label", HtmlView.labelOf(model, member, priority));
+      memberViews.add(entry);
+    }
+    memberViews.sort(Comparator.comparing(entry -> entry.get("uri")));
+    view.put("members", memberViews);
+    return view;
+  }
+
+  /** The tenant's licence IRI as a string (FR-META-02), or {@code null} when it configures none. */
+  private String licenceOfTenant() {
+    return tenant.dataset() != null && tenant.dataset().licence() != null
+        ? tenant.dataset().licence().toString()
+        : null;
+  }
+
+  /**
+   * The tenant's context URI: its base followed by the configured context path, or {@code null}
+   * when the tenant configures no JSON-LD context.
+   */
+  private String contextUri() {
+    String path = tenant.jsonLdContext();
+    if (path == null || path.isBlank()) {
+      return null;
+    }
+    return tenant.base() + (path.startsWith("/") ? path : "/" + path);
+  }
+
+  /**
+   * The fixed context URI of a graph with a {@code hydra:Collection} (ADR 0015, decision 10): the
+   * tenant's base plus {@code /context/hydra.jsonld}, published by SPieGeL itself.
+   */
+  private String hydraContextUri() {
+    return tenant.base() + HYDRA_CONTEXT_PATH;
+  }
+
+  /**
+   * Returns the cached graph, querying the use case only on a miss and storing its result in the
+   * cache (ADR 0020, decision 1). The media type is not part of the key, so the first format asked
+   * for fills the entry for every format of the profile.
+   */
+  private Graph cachedGraph(
+      DescriptionCache.CacheKey cacheKey,
+      SpResource spResource,
+      Profile profile,
+      UserContext userContext) {
+    return descriptionCache
+        .get(cacheKey)
+        .orElseGet(
+            () -> {
+              Graph graph = useCase.getResourceDescription(userContext, spResource, profile);
+              descriptionCache.put(cacheKey, graph);
+              return graph;
+            });
+  }
+
+  /**
+   * The cache key of the collection (ADR 0020): tenant, endpoint, the resource's
+   * namespace/pad/localid, profile and access level. The endpoint key is the resource's {@code
+   * configid}, {@code tenantId:path}.
+   */
+  private DescriptionCache.CacheKey cacheKey(
+      SpResource spResource, String profileKey, String accessLevel) {
+    return new DescriptionCache.CacheKey(
+        tenant.id(),
+        spResource.configid(),
+        spResource.namespace(),
+        spResource.pad(),
+        spResource.localid(),
+        profileKey,
+        accessLevel);
+  }
+
+  /** The caller's access level from the {@link AuthenticationFilter}, {@code public} by default. */
+  private static String accessLevelOf(HttpServletRequest request) {
+    Object attribute = request.getAttribute(AuthenticationFilter.ACCESS_LEVEL_ATTRIBUTE);
+    return attribute instanceof String level && !level.isBlank() ? level : PUBLIC_ACCESS_LEVEL;
+  }
+
+  /**
+   * The caller's {@link UserContext} from the {@link AuthenticationFilter}, anonymous by default.
+   */
+  private static UserContext userContextOf(HttpServletRequest request) {
+    Object attribute = request.getAttribute(AuthenticationFilter.USER_CONTEXT_ATTRIBUTE);
+    return attribute instanceof UserContext userContext
+        ? userContext
+        : UserContext.of("anonymous", Set.of());
+  }
+
+  /**
+   * The {@code 410 Gone} answer with a short tombstone (FR-URI-10): the removal triple in RDF, or
+   * an HTML page saying what happened, without the old data.
+   */
+  private ResponseEntity<?> goneResponse(
+      HttpServletRequest request,
+      SpResource spResource,
+      RemovedException removed,
+      ContentNegotiator.Negotiation negotiation,
+      ProfileNegotiator.Selection profileSelection) {
+    String resourceUri = spResource.namespace() + spResource.pad() + "/" + spResource.localid();
+    Model tombstone = ModelFactory.createDefaultModel();
+    Resource subject = tombstone.createResource(resourceUri);
+    tombstone.add(
+        subject,
+        tombstone.createProperty(RemovedException.REMOVED_PREDICATE),
+        tombstone.createLiteral(removed.removedAt() != null ? removed.removedAt() : "true"));
+    if (negotiation.html()) {
+      return HtmlErrorPages.render(
+          templateEngine,
+          request,
+          HttpStatus.GONE,
+          "Gone",
+          "This resource was removed and its URI will not be reused.",
+          RequestIdFilter.instanceOf(request).toString());
+    }
+    RdfFormat.Variant variant =
+        negotiation.candidates().isEmpty()
+            ? new RdfFormat.Variant(RdfFormat.TURTLE)
+            : negotiation.candidates().get(0);
+    return ResponseEntity.status(HttpStatus.GONE)
+        .contentType(variant.mediaType())
+        .header(HttpHeaders.CACHE_CONTROL, CACHE_CONTROL)
+        .header(ProfileNegotiator.CONTENT_PROFILE_HEADER, profileSelection.profile())
+        .body(tombstone);
+  }
+
+  /**
+   * The {@code Cache-Control} of a collection: public responses may be revalidated; a non-public
+   * level's response is {@code private} (NFR-SEC-03) and tells crawlers not to index it
+   * (FR-HTML-16, {@code X-Robots-Tag}).
+   */
+  private static String cacheControlOf(String accessLevel) {
+    return PUBLIC_ACCESS_LEVEL.equals(accessLevel)
+        ? CACHE_CONTROL
+        : "private, max-age=0, must-revalidate";
+  }
+
+  /**
+   * Picks the first candidate that the graph can be written in. RDF/XML is checked before anything
+   * is sent, because Jena's RDF/XML writer fails on predicates that are not valid XML; when RDF/XML
+   * was only negotiated among other acceptable formats, the next acceptable format is chosen
+   * instead (AC-3.15).
+   *
+   * @throws NotAcceptableException when every candidate is an RDF/XML the graph cannot be expressed
+   *     in (AC-3.14)
+   */
+  private RdfFormat.Variant chooseWritableFormat(
+      ContentNegotiator.Negotiation negotiation, Model model) {
+    for (RdfFormat.Variant candidate : negotiation.candidates()) {
+      if (candidate.format().lang() != Lang.RDFXML || canBeWrittenAsRdfXml(model)) {
+        return candidate;
+      }
+    }
+    throw new NotAcceptableException(
+        "The description cannot be expressed in RDF/XML", negotiation.byAccept());
+  }
+
+  /**
+   * Whether the model can be serialised as RDF/XML: Jena's writer is tried on a buffer, so no part
+   * of a body is ever sent when it fails (FR-3, AC-3.14).
+   */
+  private static boolean canBeWrittenAsRdfXml(Model model) {
+    try {
+      RDFDataMgr.write(new ByteArrayOutputStream(), model, Lang.RDFXML);
+      return true;
+    } catch (RuntimeException exception) {
+      return false;
+    }
+  }
+
+  /**
+   * The {@code Link} header values: an {@code alternate} for each of the five formats (AC-3.9), and
+   * for the plain JSON variant of JSON-LD also the context, as JSON-LD 1.1 allows for a document
+   * served as {@code application/json} (ADR 0017, decision 6).
+   */
+  private List<String> linkHeaders(
+      HttpServletRequest request, RdfFormat.Variant variant, String contextUri) {
+    List<String> links = new ArrayList<>(alternateLinks(request));
+    String licence = licenceOfTenant();
+    if (licence != null) {
+      // FR-META-02: the licence rides along in the Link header (the filter's own licence header is
+      // replaced when this header is written, so it is repeated here).
+      links.add("<" + licence + ">; rel=\"license\"");
+    }
+    if (variant != null && variant.plainJson() && contextUri != null) {
+      links.add("<" + contextUri + ">; rel=\"http://www.w3.org/ns/json-ld#context\"");
+    }
+    return links;
+  }
+
+  /** The {@code Link} header values with an {@code alternate} for each of the five formats. */
+  private List<String> alternateLinks(HttpServletRequest request) {
+    List<String> links = new ArrayList<>();
+    for (RdfFormat format : RdfFormat.values()) {
+      links.add(
+          "<"
+              + suffixUrl(request, format)
+              + ">; rel=\"alternate\"; type=\""
+              + format.mediaType()
+              + "\"");
+    }
+    links.add(
+        "<"
+            + htmlUrl(request)
+            + ">; rel=\"alternate\"; type=\""
+            + ContentNegotiator.HTML_MEDIA_TYPE
+            + "\"");
+    return links;
+  }
+
+  /**
+   * The absolute format-specific URL of the requested collection: the tenant's base, the request
+   * path (tenant prefix and suffix already stripped) and the format's suffix.
+   */
+  private String suffixUrl(HttpServletRequest request, RdfFormat format) {
+    return tenant.base() + request.getRequestURI() + format.suffix();
+  }
+
+  /** The absolute {@code .html} URL of the requested collection. */
+  private String htmlUrl(HttpServletRequest request) {
+    return tenant.base() + request.getRequestURI() + ".html";
+  }
+
+  /**
+   * Splits the resource URI into a {@link SpResource} (ADR 0031, decision 11), like a document
+   * endpoint does: the namespace is the scheme and host, the local id is what follows the last
+   * {@code /} of the path, query and fragment included, and the pad is the path in between, without
+   * the last {@code /}. The resource type is {@code collection}, so the SPARQL side can tell a
+   * collection's description query apart from a document's.
+   */
+  private SpResource toSpResource(String resourceUri, Map<String, String> pathVariables) {
+    URI uri = URI.create(resourceUri);
+    String namespace = uri.getScheme() + "://" + uri.getHost();
+    String path = uri.getRawPath();
+    String pad = path.substring(0, path.lastIndexOf('/'));
+    String localid = resourceUri.substring(resourceUri.lastIndexOf('/') + 1);
+    Map<String, String> variables = new LinkedHashMap<>(pathVariables);
+    // FR-URI-12 (phase 2): the describes mode travels with the resource, like on a document
+    // endpoint.
+    variables.put("describes", endpoint.describes() != null ? endpoint.describes() : "resource");
+    return new SpResource(
+        namespace, pad, localid, "collection", variables, tenant.id() + ":" + endpoint.path());
+  }
+}

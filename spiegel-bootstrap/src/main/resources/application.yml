@@ -166,6 +166,14 @@ spiegel:
         # portal:
         #   kind: portal
         #   path: "/"
+        # Collection endpoint (feature 022, FR-HTML-05): a SKOS collection with its members — in
+        # RDF the description graph plus the members as a hydra:Collection at the request URI, as
+        # HTML a page with the collection's label and its members as links. Configured like a
+        # document endpoint; not part of the default endpoint set.
+        # collection:
+        #   kind: collection
+        #   path: "/collection/{concept}/{id}"
+        #   resource: "{base}/id/{concept}/{id}"
         # Vocabulary (ns) page (feature 009, FR-URI-03): the document describes itself together
         # with every term whose URI is a fragment of it (FR-URI-12, describes: document-and-
         # fragments).
