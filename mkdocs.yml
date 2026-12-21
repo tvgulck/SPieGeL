@@ -140,6 +140,7 @@ nav:
       - 0045 Sitemap and robots per tenant, with a production flag: adr/0045-sitemap-and-robots-per-tenant-with-a-production-flag.md
       - 0046 The portal is a portal endpoint listing the configured tenants: adr/0046-the-portal-is-a-portal-endpoint-listing-the-configured-tenants.md
       - 0047 Per-access-level store credentials via secret-store keys: adr/0047-per-access-level-store-credentials-via-secret-store-keys.md
+      - 0049 A collection endpoint serves SKOS collections with their members: adr/0049-a-collection-endpoint-serves-skos-collections-with-their-members.md
       - Template: adr/template.md
   - Specifications:
       - 001 Dereference a resource as RDF:
@@ -182,3 +183,5 @@ nav:
           - Specification: specs/019-portal-page/spec.md
       - 020 Per-access-level store credentials:
           - Specification: specs/020-per-level-store-credentials/spec.md
+      - 022 A collection endpoint for SKOS collections:
+          - Specification: specs/022-collection-endpoint/spec.md
