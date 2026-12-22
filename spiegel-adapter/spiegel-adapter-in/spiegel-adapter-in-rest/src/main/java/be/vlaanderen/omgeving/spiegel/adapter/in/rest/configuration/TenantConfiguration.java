@@ -116,6 +116,14 @@ import java.util.List;
  *     <p>Insertion position (feature 031): {@code renderRules} is <strong>appended after {@code
  *     hierarchy}</strong> (which feature 030 appended after {@code layouts}) as ONE component (the
  *     {@link RenderRules} group record), so every existing positional argument keeps its meaning.
+ * @param mapSettings the tenant's map settings (FR-HTML-07, feature 032, phase 1): the URL template
+ *     of the map viewer that a geometry value links to, and the predicates whose literal values
+ *     count as geometries; {@link MapSettings#EMPTY} when the tenant configures none, in which case
+ *     pages render exactly as before
+ *     <p>Insertion position (feature 032): {@code mapSettings} is <strong>appended after {@code
+ *     renderRules}</strong> (which feature 031 appended after {@code hierarchy}, which feature 030
+ *     appended after {@code layouts}) as ONE component (the {@link MapSettings} group record), so
+ *     every existing positional argument keeps its meaning.
  */
 public record TenantConfiguration(
     String id,
@@ -143,7 +151,8 @@ public record TenantConfiguration(
     LabelSources labelSources,
     Layouts layouts,
     Hierarchy hierarchy,
-    RenderRules renderRules) {
+    RenderRules renderRules,
+    MapSettings mapSettings) {
 
   /**
    * The dataset metadata of a tenant: the fixed facts of its dataset description at {@code
@@ -389,6 +398,38 @@ public record TenantConfiguration(
     }
   }
 
+  /**
+   * The map settings of a tenant (FR-HTML-07, feature 032, phase 1): a server-written link to an
+   * external map viewer next to a geometry value on the HTML pages. No JavaScript map is embedded;
+   * the viewer is a separate application the tenant chooses.
+   *
+   * @param viewerUrlTemplate the URL template of the map viewer, with the {@code {uri}} placeholder
+   *     replaced by the subject URI of the described resource and the {@code {wkt}} placeholder
+   *     replaced by the URL-encoded lexical form of the geometry literal, e.g. {@code
+   *     https://viewer.example.org/map?uri={uri}&wkt={wkt}}; {@code null} when the tenant
+   *     configures none, in which case no map link is shown and pages render exactly as before. The
+   *     {@code {uri}} placeholder is filled in as-is, so the template may use it in a path as well
+   *     as in a query parameter; {@code {wkt}} is always URL-encoded, because WKT holds spaces and
+   *     parentheses
+   * @param geometryPredicates the predicates whose literal values count as geometries, as prefixed
+   *     names expanded with the tenant's prefix map, e.g. {@code geo:hasGeometry}; empty when the
+   *     tenant configures none. A literal value also counts as a geometry when its datatype is
+   *     {@code <http://www.opengis.net/ont/geosparql#wktLiteral>}, whatever its predicate. A
+   *     predicate whose prefix is not configured matches nothing — a misconfiguration the page must
+   *     not fail on, as with the image properties of FR-HTML-14
+   */
+  public record MapSettings(String viewerUrlTemplate, List<String> geometryPredicates) {
+
+    /** No map viewer configured: geometry values render as today, without a map link. */
+    public static final MapSettings EMPTY = new MapSettings(null, List.of());
+
+    public MapSettings {
+      viewerUrlTemplate =
+          viewerUrlTemplate == null || viewerUrlTemplate.isBlank() ? null : viewerUrlTemplate;
+      geometryPredicates = geometryPredicates == null ? List.of() : List.copyOf(geometryPredicates);
+    }
+  }
+
   /** The default front-page blocks (FR-HTML-09): DCAT catalogues, SKOS concept schemes, classes. */
   public static final List<Block> DEFAULT_BLOCKS =
       List.of(
@@ -507,6 +548,7 @@ public record TenantConfiguration(
     layouts = layouts == null ? Layouts.EMPTY : layouts;
     hierarchy = hierarchy == null ? Hierarchy.DEFAULT : hierarchy;
     renderRules = renderRules == null ? RenderRules.EMPTY : renderRules;
+    mapSettings = mapSettings == null ? MapSettings.EMPTY : mapSettings;
   }
 
   /** Constructor without a JSON-LD context, large properties or page size. */
@@ -553,6 +595,7 @@ public record TenantConfiguration(
         null,
         null,
         null,
+        null,
         null);
   }
 
@@ -589,6 +632,7 @@ public record TenantConfiguration(
         List.of(),
         null,
         List.of(),
+        null,
         null,
         null,
         null,
@@ -632,6 +676,7 @@ public record TenantConfiguration(
         null,
         null,
         null,
+        null,
         null);
   }
 
@@ -667,6 +712,7 @@ public record TenantConfiguration(
         List.of(),
         null,
         List.of(),
+        null,
         null,
         null,
         null,
@@ -711,6 +757,7 @@ public record TenantConfiguration(
         List.of(),
         null,
         List.of(),
+        null,
         null,
         null,
         null,
@@ -764,6 +811,7 @@ public record TenantConfiguration(
         null,
         null,
         null,
+        null,
         null);
   }
 
@@ -811,6 +859,7 @@ public record TenantConfiguration(
         null,
         List.of(),
         labelSources,
+        null,
         null,
         null,
         null);

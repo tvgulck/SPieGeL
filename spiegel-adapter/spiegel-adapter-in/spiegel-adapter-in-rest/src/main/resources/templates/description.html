@@ -31,6 +31,7 @@
                 <a th:if="${value.link != null and value.image == null}" th:href="${value.link}" th:text="${value.text}">value</a>
                 <a th:if="${value.image != null}" th:href="${value.link}"><img th:src="${value.image}" th:alt="${value.alt}"></a>
                 <span th:if="${value.link == null}" th:text="${value.text}">value</span>
+                <a th:if="${value.map != null}" th:href="${value.map}">View on map</a>
                 <ul th:if="${value.nested != null}">
                   <li th:each="nested : ${value.nested}">
                     <span th:text="${nested.predicate}">p</span>:

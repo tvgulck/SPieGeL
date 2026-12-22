@@ -128,6 +128,14 @@ import java.util.Map;
  *     hierarchy}</strong> (which feature 030 appended after {@code dumps}) as ONE component (the
  *     {@link RenderRulesProperties} group record), so every existing positional argument keeps its
  *     meaning.
+ * @param mapSettings the tenant's map settings (FR-HTML-07, feature 032, phase 1): the URL template
+ *     of the map viewer that a geometry value on the HTML pages links to, and the predicates whose
+ *     literal values count as geometries; a tenant that configures none gets no map link and its
+ *     pages render exactly as before
+ *     <p>Insertion position (feature 032): {@code mapSettings} is <strong>appended after {@code
+ *     renderRules}</strong> (which feature 031 appended after {@code hierarchy}, which feature 030
+ *     appended after {@code dumps}) as ONE component (the {@link MapSettingsProperties} group
+ *     record), so every existing positional argument keeps its meaning.
  */
 public record TenantProperties(
     URI base,
@@ -160,7 +168,8 @@ public record TenantProperties(
     List<AccessPointProperties> eventStreams,
     List<AccessPointProperties> dumps,
     HierarchyProperties hierarchy,
-    RenderRulesProperties renderRules) {
+    RenderRulesProperties renderRules,
+    MapSettingsProperties mapSettings) {
 
   /**
    * The page size of a large property's list when the tenant configures none (ADR 0015, decision
@@ -207,6 +216,9 @@ public record TenantProperties(
     }
     if (renderRules == null) {
       renderRules = new RenderRulesProperties(List.of());
+    }
+    if (mapSettings == null) {
+      mapSettings = new MapSettingsProperties(null, List.of());
     }
   }
 
@@ -298,4 +310,25 @@ public record TenantProperties(
    * the web adapter's configuration.
    */
   public record LayoutRuleProperties(String template, String type, String pattern) {}
+
+  /**
+   * The map settings of a tenant (FR-HTML-07, feature 032, phase 1): a server-written link to an
+   * external map viewer next to a geometry value on the HTML pages. No JavaScript map is embedded;
+   * the viewer is a separate application the tenant chooses.
+   *
+   * @param viewerUrlTemplate the URL template of the map viewer, with the {@code {uri}} placeholder
+   *     replaced by the subject URI of the described resource and the {@code {wkt}} placeholder
+   *     replaced by the URL-encoded lexical form of the geometry literal, e.g. {@code
+   *     https://viewer.example.org/map?uri={uri}&wkt={wkt}}; may be omitted, in which case no map
+   *     link is shown and pages render exactly as before
+   * @param geometryPredicates the predicates whose literal values count as geometries, as prefixed
+   *     names expanded with the tenant's prefix map, e.g. {@code geo:hasGeometry}; empty when the
+   *     tenant configures none. A literal value also counts as a geometry when its datatype is
+   *     {@code <http://www.opengis.net/ont/geosparql#wktLiteral>}, whatever its predicate
+   */
+  public record MapSettingsProperties(String viewerUrlTemplate, List<String> geometryPredicates) {
+    public MapSettingsProperties {
+      geometryPredicates = geometryPredicates == null ? List.of() : List.copyOf(geometryPredicates);
+    }
+  }
 }

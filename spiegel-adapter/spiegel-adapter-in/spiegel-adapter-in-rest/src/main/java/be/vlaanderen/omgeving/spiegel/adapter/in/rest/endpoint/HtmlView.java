@@ -40,10 +40,22 @@ import org.apache.jena.vocabulary.SKOS;
  * rules ({@link DataDrivenRendering}) — the first rule whose datatype or predicate matches selects
  * the renderer, then the shipped defaults (dates as {@code yyyy-MM-dd}, booleans as {@code
  * yes}/{@code no}); when no rule matches, the lexical form is shown, as before.
+ *
+ * <p>Feature 032 (FR-HTML-07, phase 1): a literal value that is a geometry — its predicate is one
+ * of the tenant's configured geometry predicates, or its datatype is the GeoSPARQL {@code
+ * wktLiteral} — carries a {@code map} next to its {@code text}: the URL of the tenant's map viewer,
+ * built on the server from the configured URL template ({@code {uri}} = the subject URI, {@code
+ * {wkt}} = the URL-encoded lexical form of the literal). The template renders a 'View on map' link
+ * written on the server, so the map shows without JavaScript; without a configured template no link
+ * is added and the page renders exactly as before.
  */
 public final class HtmlView {
 
   private HtmlView() {}
+
+  /** The GeoSPARQL datatype whose literal values are geometries whatever their predicate. */
+  private static final String WKT_LITERAL_DATATYPE =
+      "http://www.opengis.net/ont/geosparql#wktLiteral";
 
   /** The label properties, in priority order (FR-HTML-10/12). */
   private static final List<Property> LABEL_PROPERTIES =
@@ -162,6 +174,47 @@ public final class HtmlView {
       Map<String, String> prefixes,
       VocabularyLabels vocabularyLabels,
       TenantConfiguration.RenderRules renderRules) {
+    return of(
+        model,
+        rootUri,
+        documentUri,
+        licence,
+        languages,
+        pageLang,
+        imageProperties,
+        imageUrlTemplate,
+        prefixes,
+        vocabularyLabels,
+        renderRules,
+        null,
+        List.of());
+  }
+
+  /**
+   * The template model of the description or list page of {@code rootUri}, with the tenant's map
+   * settings (FR-HTML-07, feature 032, phase 1) next to the rendering rules: {@code
+   * mapViewerUrlTemplate} is the URL template of the tenant's map viewer, with its {@code {uri}}
+   * placeholder replaced by the subject URI and its {@code {wkt}} placeholder by the URL-encoded
+   * lexical form of the geometry literal ({@code null} when the tenant configures none, in which
+   * case no map link is added), and {@code geometryPredicates} the predicates whose literal values
+   * count as geometries, as prefixed names expanded with the tenant's {@code prefixes} map. A
+   * literal also counts as a geometry when its datatype is the GeoSPARQL {@code wktLiteral},
+   * whatever its predicate.
+   */
+  public static Map<String, Object> of(
+      Model model,
+      String rootUri,
+      String documentUri,
+      String licence,
+      List<String> languages,
+      String pageLang,
+      List<String> imageProperties,
+      String imageUrlTemplate,
+      Map<String, String> prefixes,
+      VocabularyLabels vocabularyLabels,
+      TenantConfiguration.RenderRules renderRules,
+      String mapViewerUrlTemplate,
+      List<String> geometryPredicates) {
     Map<String, Object> view = new LinkedHashMap<>();
     view.put("resourceUri", rootUri);
     view.put("documentUri", documentUri);
@@ -181,7 +234,9 @@ public final class HtmlView {
             imageUrlTemplate,
             vocabularyLabels,
             prefixes,
-            renderRules));
+            renderRules,
+            mapViewerUrlTemplate,
+            geometryIris(geometryPredicates, prefixes)));
     view.put("listLinks", listLinks(model, documentUri));
     // Feature 023 (FR-HTML-05): the inverse-relations block; the document handler overrides this
     // with the block of the page when the tenant declares inverse-able predicates.
@@ -309,7 +364,9 @@ public final class HtmlView {
       String imageUrlTemplate,
       VocabularyLabels vocabularyLabels,
       Map<String, String> prefixes,
-      TenantConfiguration.RenderRules renderRules) {
+      TenantConfiguration.RenderRules renderRules,
+      String mapViewerUrlTemplate,
+      Set<String> geometryIris) {
     List<Map<String, Object>> rows = new ArrayList<>();
     for (Statement statement : model.listStatements(root, null, (RDFNode) null).toList()) {
       if (statement.getPredicate().equals(RDF.type)) {
@@ -329,7 +386,9 @@ public final class HtmlView {
               imageUrlTemplate,
               vocabularyLabels,
               prefixes,
-              renderRules));
+              renderRules,
+              mapViewerUrlTemplate,
+              geometryIris));
       rows.add(row);
     }
     return rows;
@@ -343,7 +402,9 @@ public final class HtmlView {
       String imageUrlTemplate,
       VocabularyLabels vocabularyLabels,
       Map<String, String> prefixes,
-      TenantConfiguration.RenderRules renderRules) {
+      TenantConfiguration.RenderRules renderRules,
+      String mapViewerUrlTemplate,
+      Set<String> geometryIris) {
     List<Map<String, Object>> views = new ArrayList<>();
     Map<String, Object> view = new LinkedHashMap<>();
     // Every key is always present (null when unused): SpEL map access fails on absent keys.
@@ -352,6 +413,7 @@ public final class HtmlView {
     view.put("nested", null);
     view.put("image", null);
     view.put("alt", null);
+    view.put("map", null);
     RDFNode value = statement.getObject();
     if (value.isLiteral()) {
       // FR-HTML-06 (feature 031): the tenant's rendering rules, then the shipped defaults, decide
@@ -360,6 +422,21 @@ public final class HtmlView {
           "text",
           DataDrivenRendering.render(
               value.asLiteral(), statement.getPredicate().getURI(), renderRules, prefixes));
+      // FR-HTML-07 (feature 032): a geometry value gets a server-written link to the tenant's map
+      // viewer next to its text. The link is built on the literal's lexical form, not on the
+      // rendered text, so a rendering rule never changes the geometry the viewer receives. The
+      // subject of a nested row is a blank node without a URI, so only a row of the described
+      // resource itself carries the link in phase 1.
+      if (mapViewerUrlTemplate != null
+          && statement.getSubject().isURIResource()
+          && isGeometry(statement, geometryIris)) {
+        view.put(
+            "map",
+            mapUrl(
+                mapViewerUrlTemplate,
+                statement.getSubject().getURI(),
+                value.asLiteral().getString()));
+      }
     } else if (value.isResource() && value.asResource().isURIResource()) {
       String uri = value.asResource().getURI();
       view.put("text", labelOf(model, value.asResource(), priority, vocabularyLabels, prefixes));
@@ -381,7 +458,9 @@ public final class HtmlView {
               imageUrlTemplate,
               vocabularyLabels,
               prefixes,
-              renderRules));
+              renderRules,
+              mapViewerUrlTemplate,
+              geometryIris));
     }
     views.add(view);
     return views;
@@ -404,6 +483,51 @@ public final class HtmlView {
       }
     }
     return iris;
+  }
+
+  /**
+   * The full IRIs of the tenant's geometry predicates (FR-HTML-07, feature 032): each prefixed name
+   * expanded with the tenant's prefix map, like the image properties. A predicate whose prefix is
+   * not configured matches nothing — a misconfiguration the page must not fail on.
+   */
+  private static Set<String> geometryIris(
+      List<String> geometryPredicates, Map<String, String> prefixes) {
+    Set<String> iris = new HashSet<>();
+    if (geometryPredicates == null) {
+      return iris;
+    }
+    for (String prefixedName : geometryPredicates) {
+      String iri = expand(prefixes, prefixedName);
+      if (iri != null) {
+        iris.add(iri);
+      }
+    }
+    return iris;
+  }
+
+  /**
+   * Whether a literal value is a geometry (FR-HTML-07, feature 032): its predicate is one of the
+   * tenant's geometry predicates, or its datatype is the GeoSPARQL {@code wktLiteral}, whatever the
+   * predicate.
+   */
+  private static boolean isGeometry(Statement statement, Set<String> geometryIris) {
+    if (geometryIris.contains(statement.getPredicate().getURI())) {
+      return true;
+    }
+    RDFNode value = statement.getObject();
+    return value.isLiteral() && WKT_LITERAL_DATATYPE.equals(value.asLiteral().getDatatypeURI());
+  }
+
+  /**
+   * The URL of the tenant's map viewer for a geometry value (FR-HTML-07, feature 032): the {@code
+   * {uri}} placeholder replaced by the subject URI as-is, so the template may use it in a path as
+   * well as in a query parameter, and the {@code {wkt}} placeholder replaced by the URL-encoded
+   * lexical form of the geometry literal, because WKT holds spaces and parentheses.
+   */
+  private static String mapUrl(String viewerUrlTemplate, String subjectUri, String wkt) {
+    return viewerUrlTemplate
+        .replace("{uri}", subjectUri)
+        .replace("{wkt}", URLEncoder.encode(wkt, StandardCharsets.UTF_8));
   }
 
   /**

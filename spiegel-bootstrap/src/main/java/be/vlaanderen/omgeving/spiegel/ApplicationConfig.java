@@ -100,7 +100,8 @@ public class ApplicationConfig {
         labelSourcesOf(tenant),
         layoutsOf(tenant),
         hierarchyOf(tenant),
-        renderRulesOf(tenant));
+        renderRulesOf(tenant),
+        mapSettingsOf(tenant));
   }
 
   /**
@@ -289,6 +290,21 @@ public class ApplicationConfig {
                     new TenantConfiguration.RenderRule(
                         rule.datatype(), rule.predicate(), rule.renderer()))
             .toList());
+  }
+
+  /**
+   * Maps the tenant's map settings (FR-HTML-07, feature 032, phase 1) to the web adapter's type:
+   * the URL template of the map viewer and the predicates whose literal values count as geometries;
+   * {@link TenantConfiguration.MapSettings#EMPTY} when the tenant configures none, in which case
+   * the HTML pages render exactly as before.
+   */
+  private static TenantConfiguration.MapSettings mapSettingsOf(TenantProperties tenant) {
+    TenantProperties.MapSettingsProperties mapSettings = tenant.mapSettings();
+    if (mapSettings == null) {
+      return TenantConfiguration.MapSettings.EMPTY;
+    }
+    return new TenantConfiguration.MapSettings(
+        mapSettings.viewerUrlTemplate(), mapSettings.geometryPredicates());
   }
 
   private static Map<String, EndpointProperties> endpointsOf(TenantProperties tenant) {
