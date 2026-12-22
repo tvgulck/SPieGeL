@@ -107,7 +107,9 @@ class FrontPageIntegrationTest {
               List.of("nl", "en"),
               List.of(),
               List.of(),
-              List.of());
+              List.of(),
+              null,
+              null);
       return new WebAdapterConfiguration(List.of(example), List.of());
     }
 

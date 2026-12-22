@@ -101,7 +101,9 @@ class FrontPageBlocksIntegrationTest {
                       "Catalogues", "SELECT ?s ?label WHERE { ?s a ?t }", 100),
                   new TenantConfiguration.Block("Empty block", "SELECT ?s WHERE { ?s a ?t2 }", 100),
                   new TenantConfiguration.Block("Broken block", "SELECT FAIL", 100)),
-              List.of());
+              List.of(),
+              null,
+              null);
       return new WebAdapterConfiguration(List.of(example), List.of());
     }
 

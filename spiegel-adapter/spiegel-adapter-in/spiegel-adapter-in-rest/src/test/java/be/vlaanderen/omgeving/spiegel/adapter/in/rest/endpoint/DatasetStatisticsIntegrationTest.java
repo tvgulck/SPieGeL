@@ -108,7 +108,9 @@ class DatasetStatisticsIntegrationTest {
           List.of("nl"),
           List.of(),
           List.of(),
-          List.of());
+          List.of(),
+          null,
+          null);
     }
 
     @Bean

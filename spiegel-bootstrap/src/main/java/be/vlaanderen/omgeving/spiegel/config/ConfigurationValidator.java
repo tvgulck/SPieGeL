@@ -228,6 +228,15 @@ public class ConfigurationValidator {
                 + "' is not a prefixed name: it must contain ':' (FR-HTML-05)");
       }
     }
+    if (tenant.portalSource() != null
+        && !tenant.portalSource().equals("configuration")
+        && !tenant.portalSource().equals("catalogue")
+        && !tenant.portalSource().equals("both")) {
+      violations.add(
+          prefix
+              + "portal-source must be configuration, catalogue or both (FR-HTML-08): "
+              + tenant.portalSource());
+    }
 
     Map<String, EndpointProperties> endpoints =
         tenant.endpoints() == null || tenant.endpoints().isEmpty()

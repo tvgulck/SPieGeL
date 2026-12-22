@@ -108,7 +108,9 @@ class SitemapAndRobotsIntegrationTest {
                   new TenantConfiguration.Block(
                       "Catalogues",
                       "SELECT ?s WHERE { ?s a <http://www.w3.org/ns/dcat#Catalog> }",
-                      1000)));
+                      1000)),
+              null,
+              null);
       // Non-production deployment: robots.txt disallows everything.
       return new WebAdapterConfiguration(List.of(example), List.of(), false);
     }
