@@ -151,6 +151,7 @@ nav:
       - 0056 Event streams and dumps are declared as data services in the dataset description: adr/0056-event-streams-and-dumps-are-declared-as-data-services-in-the-dataset-description.md
       - 0057 Thesaurus hierarchies are bounded queries, cached per boot: adr/0057-thesaurus-hierarchies-are-bounded-queries-cached-per-boot.md
       - 0058 Rendering rules match on datatype or predicate, with shipped defaults: adr/0058-rendering-rules-match-on-datatype-or-predicate-with-shipped-defaults.md
+      - 0059 Geometry values get a configured map viewer link: adr/0059-geometry-values-get-a-configured-map-viewer-link.md
       - 0061 Example queries are verified against the store when the build opt-in is set: adr/0061-example-queries-are-verified-against-the-store-when-the-build-opt-in-is-set.md
       - Template: adr/template.md
   - Specifications:
@@ -216,5 +217,7 @@ nav:
           - Specification: specs/030-thesaurus-hierarchy/spec.md
       - 031 Data-dependent rendering rules for literal values:
           - Specification: specs/031-data-driven-rendering/spec.md
+      - 032 Maps for geometry values:
+          - Specification: specs/032-maps/spec.md
       - 034 Build-time verification of the example queries:
           - Specification: specs/034-example-query-verification/spec.md
