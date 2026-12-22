@@ -214,8 +214,13 @@ public class EndpointRouteRegistrar implements SmartInitializingSingleton {
    * domain of this deployment, from the tenant configuration.
    */
   private void registerPortal(TenantConfiguration tenant, EndpointConfiguration endpoint) {
+    // Feature 026 (FR-HTML-08): the portal discovers domains from the umbrella tenant's catalogue
+    // on its default data source when portal-source is catalogue or both.
+    DataSourceBinding binding =
+        tenant.defaultDataSource() != null ? dataSources.get(tenant.defaultDataSource()) : null;
     PortalEndpointHandler handler =
-        new PortalEndpointHandler(tenant, endpoint, configuration.tenants(), templateEngine);
+        new PortalEndpointHandler(
+            tenant, endpoint, configuration.tenants(), binding, templateEngine);
     Method method =
         ReflectionUtils.findMethod(PortalEndpointHandler.class, "serve", HttpServletRequest.class);
     RequestMappingInfo info =

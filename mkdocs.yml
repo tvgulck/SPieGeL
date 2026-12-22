@@ -144,6 +144,7 @@ nav:
       - 0049 A collection endpoint serves SKOS collections with their members: adr/0049-a-collection-endpoint-serves-skos-collections-with-their-members.md
       - 0050 Inverse relations are paged lists like large properties: adr/0050-inverse-relations-are-paged-lists-like-large-properties.md
       - 0052 The data version flows into description, sitemap and ETag: adr/0052-the-data-version-is-configured-and-flows-into-description-sitemap-and-etag.md
+      - 0053 The portal discovers domains from the catalogue, with a configurable source: adr/0053-the-portal-discovers-domains-from-the-catalogue-with-a-configurable-source.md
       - Template: adr/template.md
   - Specifications:
       - 001 Dereference a resource as RDF:
@@ -194,3 +195,5 @@ nav:
           - Specification: specs/023-inverse-relations/spec.md
       - 025 The data version:
           - Specification: specs/025-data-version/spec.md
+      - 026 Portal discovery from the catalogue:
+          - Specification: specs/026-portal-discovery/spec.md

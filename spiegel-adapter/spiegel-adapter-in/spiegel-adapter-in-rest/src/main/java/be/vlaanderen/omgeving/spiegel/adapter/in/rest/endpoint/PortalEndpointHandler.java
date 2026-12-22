@@ -1,14 +1,20 @@
 package be.vlaanderen.omgeving.spiegel.adapter.in.rest.endpoint;
 
+import be.vlaanderen.omgeving.spiegel.adapter.in.rest.configuration.DataSourceBinding;
 import be.vlaanderen.omgeving.spiegel.adapter.in.rest.configuration.EndpointConfiguration;
 import be.vlaanderen.omgeving.spiegel.adapter.in.rest.configuration.TenantConfiguration;
 import be.vlaanderen.omgeving.spiegel.adapter.in.rest.model.exception.NotAcceptableException;
+import be.vlaanderen.omgeving.spiegel.application.port.out.QueryResult;
+import be.vlaanderen.omgeving.spiegel.model.UserContext;
 import jakarta.servlet.http.HttpServletRequest;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
+import org.apache.commons.rdf.api.Literal;
+import org.apache.commons.rdf.api.RDFTerm;
 import org.apache.jena.rdf.model.Model;
 import org.apache.jena.rdf.model.ModelFactory;
 import org.apache.jena.rdf.model.Resource;
@@ -23,28 +29,51 @@ import org.thymeleaf.spring6.SpringTemplateEngine;
 
 /**
  * One {@code portal} endpoint (FR-HTML-08): the portal page on the umbrella domain's host name,
- * listing every published domain — from the tenant configuration — with its name, a short
- * description and a link to its own front page. As HTML it renders the {@code portal} template; in
- * an RDF format it serves the same list as a {@code dcat:Catalog} whose datasets are the domains.
- * The page language is negotiated like any HTML page (feature 012).
+ * listing every published domain with its name, a short description and a link to its own front
+ * page. The list is discovered, not maintained by hand: its source is the tenant's {@code
+ * portalSource} — the tenant configuration (feature 019), the umbrella tenant's own catalogue
+ * (feature 026, queried once per boot at the public access level, bounded and cached), or both,
+ * merged by URI. As HTML it renders the {@code portal} template; in an RDF format it serves the
+ * same list as a {@code dcat:Catalog} whose datasets are the domains. A failing catalogue query
+ * falls back to the configured tenants with a note on the page. The page language is negotiated
+ * like any HTML page (feature 012).
  */
 public class PortalEndpointHandler {
+
+  /** The maximum number of domains discovered from the catalogue in one boot. */
+  private static final int MAX_DISCOVERED_DOMAINS = 100;
 
   private final TenantConfiguration tenant;
   private final EndpointConfiguration endpoint;
   private final List<TenantConfiguration> allTenants;
+  private final DataSourceBinding binding;
   private final ContentNegotiator negotiator = new ContentNegotiator();
   private final LanguageNegotiator languageNegotiator = new LanguageNegotiator();
   private final SpringTemplateEngine templateEngine;
+
+  /** The domains discovered from the catalogue of this boot; computed once, then cached. */
+  private volatile List<Map<String, String>> discoveredDomains;
+
+  private volatile boolean discoveryFailed;
 
   public PortalEndpointHandler(
       TenantConfiguration tenant,
       EndpointConfiguration endpoint,
       List<TenantConfiguration> allTenants,
       SpringTemplateEngine templateEngine) {
+    this(tenant, endpoint, allTenants, null, templateEngine);
+  }
+
+  public PortalEndpointHandler(
+      TenantConfiguration tenant,
+      EndpointConfiguration endpoint,
+      List<TenantConfiguration> allTenants,
+      DataSourceBinding binding,
+      SpringTemplateEngine templateEngine) {
     this.tenant = tenant;
     this.endpoint = endpoint;
     this.allTenants = allTenants;
+    this.binding = binding;
     this.templateEngine = templateEngine;
   }
 
@@ -100,7 +129,7 @@ public class PortalEndpointHandler {
     return response.body(model);
   }
 
-  /** The portal template model: the portal URI, its language and the list of domains. */
+  /** The portal template model: the portal URI, its language, the domains and a failure note. */
   private Map<String, Object> portalModel(String portalUri, LanguageNegotiator.Selection language) {
     Map<String, Object> view = new LinkedHashMap<>();
     view.put("portalUri", portalUri);
@@ -116,30 +145,115 @@ public class PortalEndpointHandler {
             ? tenant.dataset().description()
             : "");
     view.put("domains", domainsOf());
+    view.put("discoveryFailed", discoveryFailed());
     return view;
   }
 
   /**
-   * The domains of the portal: every configured tenant with name, description and front-page URL.
+   * The domains of the portal, merged by URI: the configured tenants and/or the domains discovered
+   * from the umbrella's catalogue, depending on the tenant's {@code portalSource}.
    */
   private List<Map<String, String>> domainsOf() {
-    List<Map<String, String>> domains = new ArrayList<>();
-    for (TenantConfiguration other : allTenants) {
-      Map<String, String> domain = new LinkedHashMap<>();
-      domain.put(
-          "name",
-          other.dataset() != null && other.dataset().title() != null
-              ? other.dataset().title()
-              : other.id());
-      domain.put(
-          "description",
-          other.dataset() != null && other.dataset().description() != null
-              ? other.dataset().description()
-              : "");
-      domain.put("url", other.base() + "/");
-      domains.add(domain);
+    Map<String, Map<String, String>> byUri = new LinkedHashMap<>();
+    String source = tenant.portalSource();
+    if (TenantConfiguration.PORTAL_SOURCE_CONFIGURATION.equals(source)
+        || TenantConfiguration.PORTAL_SOURCE_BOTH.equals(source)) {
+      for (TenantConfiguration other : allTenants) {
+        String url = other.base() + "/";
+        Map<String, String> domain = new LinkedHashMap<>();
+        domain.put(
+            "name",
+            other.dataset() != null && other.dataset().title() != null
+                ? other.dataset().title()
+                : other.id());
+        domain.put(
+            "description",
+            other.dataset() != null && other.dataset().description() != null
+                ? other.dataset().description()
+                : "");
+        domain.put("url", url);
+        byUri.put(url, domain);
+      }
     }
-    return domains;
+    if (TenantConfiguration.PORTAL_SOURCE_CATALOGUE.equals(source)
+        || TenantConfiguration.PORTAL_SOURCE_BOTH.equals(source)) {
+      for (Map<String, String> domain : discoveredDomains()) {
+        byUri.putIfAbsent(domain.get("url"), domain);
+      }
+    }
+    return new ArrayList<>(byUri.values());
+  }
+
+  /**
+   * The domains discovered from the umbrella tenant's catalogue: the {@code portalQuery} run once
+   * per boot at the public access level, bounded and cached (NFR-OPS-03). Each row's subject is a
+   * domain, labelled by its optional {@code ?title} and {@code ?description}. A failing query
+   * yields an empty list and sets the failure note.
+   */
+  private List<Map<String, String>> discoveredDomains() {
+    List<Map<String, String>> discovered = discoveredDomains;
+    if (discovered == null) {
+      discovered = discoverDomains();
+      discoveredDomains = discovered;
+    }
+    return discovered;
+  }
+
+  private boolean discoveryFailed() {
+    discoveredDomains();
+    return discoveryFailed;
+  }
+
+  private List<Map<String, String>> discoverDomains() {
+    if (binding == null) {
+      discoveryFailed = true;
+      return List.of();
+    }
+    try {
+      QueryPolicy.check(tenant, tenant.portalQuery());
+      QueryResult result =
+          binding
+              .queryPort()
+              .execute(
+                  UserContext.of("anonymous", Set.of()),
+                  tenant.portalQuery(),
+                  binding.timeout(),
+                  Math.min(MAX_DISCOVERED_DOMAINS, binding.maxResults()));
+      if (result.form() != QueryResult.Form.SELECT) {
+        discoveryFailed = true;
+        return List.of();
+      }
+      Map<String, Map<String, String>> byUri = new LinkedHashMap<>();
+      for (Map<String, RDFTerm> row : result.rows()) {
+        RDFTerm subject = row.get("s");
+        if (!(subject instanceof org.apache.commons.rdf.api.IRI iri)) {
+          continue;
+        }
+        Map<String, String> domain =
+            byUri.computeIfAbsent(
+                iri.getIRIString(),
+                url -> {
+                  Map<String, String> d = new LinkedHashMap<>();
+                  d.put("url", url);
+                  d.put("name", url);
+                  d.put("description", "");
+                  return d;
+                });
+        RDFTerm title = row.get("title");
+        if (title instanceof Literal literal && !literal.getLexicalForm().isBlank()) {
+          domain.put("name", literal.getLexicalForm());
+        }
+        RDFTerm description = row.get("description");
+        if (description instanceof Literal literal && !literal.getLexicalForm().isBlank()) {
+          domain.put("description", literal.getLexicalForm());
+        }
+      }
+      discoveryFailed = false;
+      return new ArrayList<>(byUri.values());
+    } catch (Exception e) {
+      discoveryFailed = true;
+      return List.of();
+    }
   }
 
   /**
@@ -151,19 +265,15 @@ public class PortalEndpointHandler {
     model.setNsPrefix("dct", DCTerms.getURI());
     Resource catalog = model.createResource(portalUri);
     model.add(catalog, RDF.type, DCAT.Catalog);
-    for (TenantConfiguration other : allTenants) {
-      Resource domain = model.createResource(other.base() + "/");
-      model.add(catalog, DCAT.dataset, domain);
-      model.add(domain, RDF.type, DCAT.Dataset);
-      String title =
-          other.dataset() != null && other.dataset().title() != null
-              ? other.dataset().title()
-              : other.id();
-      model.add(domain, DCTerms.title, model.createLiteral(title));
-      if (other.dataset() != null && other.dataset().description() != null) {
-        model.add(domain, DCTerms.description, model.createLiteral(other.dataset().description()));
+    for (Map<String, String> domain : domainsOf()) {
+      Resource resource = model.createResource(domain.get("url"));
+      model.add(catalog, DCAT.dataset, resource);
+      model.add(resource, RDF.type, DCAT.Dataset);
+      model.add(resource, DCTerms.title, model.createLiteral(domain.get("name")));
+      if (domain.get("description") != null && !domain.get("description").isBlank()) {
+        model.add(resource, DCTerms.description, model.createLiteral(domain.get("description")));
       }
-      model.add(domain, DCAT.landingPage, model.createResource(other.base() + "/"));
+      model.add(resource, DCAT.landingPage, model.createResource(domain.get("url")));
     }
     return model;
   }
