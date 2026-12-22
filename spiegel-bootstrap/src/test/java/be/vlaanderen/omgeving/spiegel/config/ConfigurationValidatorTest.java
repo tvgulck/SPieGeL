@@ -537,4 +537,45 @@ class ConfigurationValidatorTest {
   void inversePropertiesDefaultToEmpty() {
     assertThat(tenant(Map.of()).inverseProperties()).isEmpty();
   }
+
+  @Test
+  void imagePropertyWithoutColonIsRefused() {
+    TenantProperties tenant =
+        new TenantProperties(
+            URI.create("https://data.example.org"),
+            null,
+            "store",
+            Map.of(),
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            List.of("depiction"),
+            null,
+            null);
+    assertThat(ConfigurationValidator.validate(properties(tenant)))
+        .anyMatch(
+            v ->
+                v.contains("tenant 'example'")
+                    && v.contains("image-properties entry 'depiction'")
+                    && v.contains("prefixed name")
+                    && v.contains("FR-HTML-14"));
+  }
+
+  @Test
+  void imagePropertiesAndHostsDefaultToEmpty() {
+    assertThat(tenant(Map.of()).imageProperties()).isEmpty();
+    assertThat(tenant(Map.of()).imageHosts()).isEmpty();
+    assertThat(tenant(Map.of()).imageUrlTemplate()).isNull();
+  }
 }
