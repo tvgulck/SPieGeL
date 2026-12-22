@@ -87,6 +87,15 @@ import java.util.Map;
  *     <p>Insertion position (feature 027): {@code labelSources} is <strong>appended after {@code
  *     imageHosts}</strong> as one single component, so the positional meaning of every existing
  *     component is unchanged.
+ * @param layouts the tenant's page-layout rules (FR-HTML-03, feature 028): the first rule whose
+ *     {@code type} matches an {@code rdf:type} of the described resource or whose {@code pattern}
+ *     matches the resource URI selects the Thymeleaf template of the HTML page; when no rule
+ *     matches, the default {@code description} template renders the page; empty when the tenant
+ *     configures none
+ *     <p>Insertion position (feature 028): {@code layouts} is <strong>appended after {@code
+ *     labelSources}</strong> (which feature 027 appended after {@code imageHosts}) as ONE
+ *     component (the {@link LayoutsProperties} group record), so every existing positional
+ *     argument keeps its meaning.
  */
 public record TenantProperties(
     URI base,
@@ -114,7 +123,8 @@ public record TenantProperties(
     List<String> imageProperties,
     String imageUrlTemplate,
     List<String> imageHosts,
-    LabelSourcesProperties labelSources) {
+    LabelSourcesProperties labelSources,
+    LayoutsProperties layouts) {
 
   /**
    * The page size of a large property's list when the tenant configures none (ADR 0015, decision
@@ -150,6 +160,9 @@ public record TenantProperties(
     if (imageHosts == null) {
       imageHosts = List.of();
     }
+    if (layouts == null) {
+      layouts = new LayoutsProperties(List.of());
+    }
   }
 
   /**
@@ -177,4 +190,24 @@ public record TenantProperties(
    * @param files the classpath resources of the extracts, consulted in order
    */
   public record LabelSourcesProperties(List<String> files) {}
+
+  /**
+   * The page-layout rules of a tenant (FR-HTML-03, feature 028), evaluated in order on the HTML
+   * document page: the first matching rule selects its {@code template}; when no rule matches,
+   * the default {@code description} template renders the page.
+   */
+  public record LayoutsProperties(List<LayoutRuleProperties> rules) {
+    public LayoutsProperties {
+      rules = rules == null ? List.of() : List.copyOf(rules);
+    }
+  }
+
+  /**
+   * One page-layout rule (FR-HTML-03, feature 028): a {@code template} (a Thymeleaf template
+   * name) and exactly one selector — either a {@code type} (a full IRI or a prefixed name,
+   * matched against the {@code rdf:type}s of the described resource) or a {@code pattern} (a
+   * Java regex matched against the entire resource URI). Validated when the bootstrap maps the
+   * properties to the web adapter's configuration.
+   */
+  public record LayoutRuleProperties(String template, String type, String pattern) {}
 }

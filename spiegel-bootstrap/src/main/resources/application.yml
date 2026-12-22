@@ -142,6 +142,18 @@ spiegel:
       # ships one small example extract at vocabularies/dcterms.ttl.
       # label-sources:
       #   files: ["vocabularies/dcterms.ttl"]
+      # Page layouts per kind of resource or URI pattern (feature 028, FR-HTML-03): the first
+      # matching rule selects the Thymeleaf template of the HTML document page; without a match
+      # the default 'description' template renders the page. A rule has a 'template' and exactly
+      # one selector: 'type' (a full IRI or a prefixed name, matched against the rdf:type of the
+      # resource) or 'pattern' (a Java regex matched against the entire resource URI). SPieGeL
+      # ships 'description' and the compact variant 'description-compact'.
+      # layouts:
+      #   rules:
+      #     - template: description-compact
+      #       type: skos:Concept
+      #     - template: description-compact
+      #       pattern: "https://data\\.omgeving\\.vlaanderen\\.be/id/organisatie/.*"
       endpoints:
         # The default redirect /id/{concept}/{id} -> /doc/{concept}/{id} (ADR 0031, decision 13),
         # spelled out so the static endpoint below can be added next to it.

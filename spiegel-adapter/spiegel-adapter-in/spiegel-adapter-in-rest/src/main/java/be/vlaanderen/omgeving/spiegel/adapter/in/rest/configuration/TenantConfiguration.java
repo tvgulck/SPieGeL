@@ -89,6 +89,15 @@ import java.util.List;
  *     <p>Insertion position (feature 027): {@code labelSources} is <strong>appended after {@code
  *     imageHosts}</strong> as one single component, so the positional meaning of every existing
  *     component and of the convenience constructors is unchanged.
+ * @param layouts the tenant's page-layout rules (FR-HTML-03, feature 028): the first rule whose
+ *     {@code type} matches an {@code rdf:type} of the described resource or whose {@code pattern}
+ *     matches the resource URI selects the Thymeleaf template of the HTML page; when no rule
+ *     matches, the default {@code description} template renders the page; {@link Layouts#EMPTY}
+ *     when the tenant configures none
+ *     <p>Insertion position (feature 028): {@code layouts} is <strong>appended after {@code
+ *     labelSources}</strong> (which feature 027 appended after {@code imageHosts}) as ONE
+ *     component (the {@link Layouts} group record), so every existing positional argument keeps
+ *     its meaning.
  */
 public record TenantConfiguration(
     String id,
@@ -113,7 +122,8 @@ public record TenantConfiguration(
     List<String> imageProperties,
     String imageUrlTemplate,
     List<String> imageHosts,
-    LabelSources labelSources) {
+    LabelSources labelSources,
+    Layouts layouts) {
 
   /**
    * The dataset metadata of a tenant: the fixed facts of its dataset description at {@code
@@ -174,6 +184,52 @@ public record TenantConfiguration(
 
     public LabelSources {
       files = files == null ? List.of() : List.copyOf(files);
+    }
+  }
+
+  /**
+   * The page-layout rules of a tenant (FR-HTML-03, feature 028), evaluated in order on the HTML
+   * document page: the first matching rule selects its {@code template}; when no rule matches, the
+   * default {@code description} template renders the page.
+   */
+  public record Layouts(List<LayoutRule> rules) {
+
+    /** The layout rules of a tenant that configures none: every page uses the default template. */
+    public static final Layouts EMPTY = new Layouts(List.of());
+
+    public Layouts {
+      rules = rules == null ? List.of() : List.copyOf(rules);
+    }
+  }
+
+  /**
+   * One page-layout rule (FR-HTML-03, feature 028): a {@code template} (a Thymeleaf template name,
+   * e.g. {@code description-compact}) and exactly one selector — either a {@code type} (a full IRI
+   * or a prefixed name expanded with the tenant's prefix map, matched against the {@code rdf:type}s
+   * of the described resource) or a {@code pattern} (a Java regex that must match the entire
+   * resource URI). A rule whose type's prefix is not configured matches nothing — a
+   * misconfiguration the page must not fail on, as with the image properties of FR-HTML-14.
+   */
+  public record LayoutRule(String template, String type, String pattern) {
+
+    public LayoutRule {
+      if (template == null || template.isBlank()) {
+        throw new IllegalArgumentException("A layout rule needs a template");
+      }
+      type = type == null || type.isBlank() ? null : type;
+      pattern = pattern == null || pattern.isBlank() ? null : pattern;
+      if ((type == null) == (pattern == null)) {
+        throw new IllegalArgumentException(
+            "A layout rule needs exactly one of type or pattern: " + template);
+      }
+      if (pattern != null) {
+        try {
+          java.util.regex.Pattern.compile(pattern);
+        } catch (java.util.regex.PatternSyntaxException invalid) {
+          throw new IllegalArgumentException(
+              "A layout rule's pattern is not a valid regex: " + pattern, invalid);
+        }
+      }
     }
   }
 
@@ -292,6 +348,7 @@ public record TenantConfiguration(
     imageProperties = imageProperties == null ? List.of() : List.copyOf(imageProperties);
     imageHosts = imageHosts == null ? List.of() : List.copyOf(imageHosts);
     labelSources = labelSources == null ? LabelSources.EMPTY : labelSources;
+    layouts = layouts == null ? Layouts.EMPTY : layouts;
   }
 
   /** Constructor without a JSON-LD context, large properties or page size. */
@@ -335,7 +392,7 @@ public record TenantConfiguration(
         List.of(),
         null,
         List.of(),
-        null);
+        null, null);
   }
 
   /** Constructor without a prefix map. */
@@ -371,7 +428,7 @@ public record TenantConfiguration(
         List.of(),
         null,
         List.of(),
-        null);
+        null, null);
   }
 
   /** Constructor without dataset metadata. */
@@ -408,7 +465,7 @@ public record TenantConfiguration(
         List.of(),
         null,
         List.of(),
-        null);
+        null, null);
   }
 
   /** Constructor with large properties and the default page size. */
@@ -443,7 +500,7 @@ public record TenantConfiguration(
         List.of(),
         null,
         List.of(),
-        null);
+        null, null);
   }
 
   /**
@@ -484,7 +541,7 @@ public record TenantConfiguration(
         List.of(),
         null,
         List.of(),
-        null);
+        null, null);
   }
 
   /**
@@ -531,7 +588,7 @@ public record TenantConfiguration(
         imageProperties,
         imageUrlTemplate,
         imageHosts,
-        null);
+        null, null);
   }
 
   /**
@@ -577,6 +634,6 @@ public record TenantConfiguration(
         List.of(),
         null,
         List.of(),
-        labelSources);
+        labelSources, null);
   }
 }

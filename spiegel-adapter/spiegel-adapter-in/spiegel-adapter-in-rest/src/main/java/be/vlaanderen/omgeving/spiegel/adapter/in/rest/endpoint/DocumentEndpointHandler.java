@@ -84,6 +84,13 @@ import org.thymeleaf.spring6.SpringTemplateEngine;
  * tenant's {@code image-hosts} are allowed in the page's Content-Security-Policy {@code img-src}
  * directive.
  *
+ * <p>Feature 028 (FR-HTML-03) gives a kind of resource or a URI pattern its own page layout: the
+ * tenant's layout rules ({@code layouts}) are evaluated in order against the description graph — a
+ * rule's {@code type} against the {@code rdf:type}s of the root resource, a rule's {@code pattern}
+ * against the resource URI — and the first matching rule's {@code template} renders the HTML page;
+ * when no rule matches, the default {@code description} template renders it ({@link PageLayouts}).
+ * List pages keep the default template.
+ *
  * <p>A description links to its lists (ADR 0015, decision 5): when it holds values of a large
  * property, the document gets a {@code hydra:view} link to the list URI {@code
  * <doc>?_property=...}. The web adapter cannot expand the tenant's prefixes (they live in the
@@ -712,7 +719,14 @@ public class DocumentEndpointHandler {
     // resource is an article, a list page a website.
     HtmlEmbed.enrichFindability(
         view, model, request, rootUri, tenant, listQuery == null ? "article" : "website");
-    String html = templateEngine.process("description", new Context(Locale.ENGLISH, view));
+    // Feature 028 (FR-HTML-03): the tenant's layout rules give a kind of resource or a URI
+    // pattern its own page layout — the first matching rule selects the template; a list page
+    // keeps the default template.
+    String template =
+        HydraListPage.isListPage(model)
+            ? PageLayouts.DEFAULT_TEMPLATE
+            : PageLayouts.selectTemplate(tenant.layouts(), model, rootUri, tenant.prefixes());
+    String html = templateEngine.process(template, new Context(Locale.ENGLISH, view));
     ResponseEntity.BodyBuilder response =
         ResponseEntity.ok()
             .contentType(ContentNegotiator.HTML_MEDIA_TYPE)

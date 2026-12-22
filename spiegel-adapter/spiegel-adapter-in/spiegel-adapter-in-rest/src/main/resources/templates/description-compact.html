@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<!-- Page layout 'description-compact' (FR-HTML-03, feature 028): a compact variant of
+     description.html, selected by a tenant's layout rule. The marker of this layout is the
+     class "description-compact" on the table; the machine-readable head (FR-HTML-04/17) is
+     identical to the default layout. -->
+<html th:attr="lang=${pageLang}" xmlns:th="http://www.thymeleaf.org">
+<head>
+  <meta charset="utf-8">
+  <title th:text="${title}">Resource</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="canonical" th:attr="href=${canonicalUri}">
+  <link th:each="alt : ${alternates}" rel="alternate" th:attr="type=${alt.type}, href=${alt.href}">
+  <script th:if="${jsonld != null}" type="application/ld+json" th:utext="${jsonld}">{}</script>
+  <th:block th:if="${ogTags != null}">
+    <meta th:each="og : ${ogTags}" th:attr="property=${og.key}, content=${og.value}">
+  </th:block>
+  <script th:if="${schemaOrgJson != null}" id="schema-org" type="application/ld+json" th:utext="${schemaOrgJson}">{}</script>
+</head>
+<body th:attr="about=${subjectUri}">
+  <vl-page>
+    <header>
+      <h1 th:text="${title}">Resource</h1>
+      <p th:if="${!types.isEmpty()}">
+        Type: <span th:each="type, iter : ${types}" th:text="${type} + (${!iter.last} ? ', ' : '')">type</span>
+      </p>
+    </header>
+    <main>
+      <table class="description-compact" th:if="${!isList}">
+        <tbody>
+          <tr th:each="row : ${rows}">
+            <th th:text="${row.predicate}">predicate</th>
+            <td>
+              <span th:each="value, iter : ${row.values}"><a th:if="${value.link != null}" th:href="${value.link}" th:text="${value.text}">value</a><span th:if="${value.link == null}" th:text="${value.text}">value</span><span th:if="${!iter.last}">, </span></span>
+            </td>
+          </tr>
+        </tbody>
+      </table>
+      <section th:if="${isList}">
+        <h2>Collection</h2>
+        <ul>
+          <li th:each="member : ${members}">
+            <a th:href="${member.uri}" th:text="${member.label}">member</a>
+          </li>
+        </ul>
+      </section>
+    </main>
+    <footer th:if="${licence != null}">
+      Licence: <a th:href="${licence}" th:text="${licence}">licence</a>
+    </footer>
+  </vl-page>
+</body>
+</html>

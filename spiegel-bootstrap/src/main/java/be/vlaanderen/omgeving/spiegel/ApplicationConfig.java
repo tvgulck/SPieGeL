@@ -96,7 +96,8 @@ public class ApplicationConfig {
         imagePropertiesOf(tenant),
         tenant.imageUrlTemplate(),
         tenant.imageHosts(),
-        labelSourcesOf(tenant));
+        labelSourcesOf(tenant),
+        layoutsOf(tenant));
   }
 
   /**
@@ -215,6 +216,25 @@ public class ApplicationConfig {
       return null;
     }
     return new TenantConfiguration.LabelSources(tenant.labelSources().files());
+  }
+
+  /**
+   * Maps the tenant's page-layout rules (FR-HTML-03, feature 028) to the web adapter's type;
+   * empty when the tenant configures none. A rule that is invalid (no template, both or neither
+   * of type and pattern, an invalid regex) fails the boot here, at the mapping.
+   */
+  private static TenantConfiguration.Layouts layoutsOf(TenantProperties tenant) {
+    TenantProperties.LayoutsProperties layouts = tenant.layouts();
+    if (layouts == null || layouts.rules() == null) {
+      return TenantConfiguration.Layouts.EMPTY;
+    }
+    return new TenantConfiguration.Layouts(
+        layouts.rules().stream()
+            .map(
+                rule ->
+                    new TenantConfiguration.LayoutRule(
+                        rule.template(), rule.type(), rule.pattern()))
+            .toList());
   }
 
   private static Map<String, EndpointProperties> endpointsOf(TenantProperties tenant) {

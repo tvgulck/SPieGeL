@@ -121,7 +121,7 @@ class SchemaOrgAndOpenGraphIntegrationTest {
               List.of(),
               null,
               List.of(),
-              null);
+              null, null);
       return new WebAdapterConfiguration(List.of(example), List.of());
     }
 
