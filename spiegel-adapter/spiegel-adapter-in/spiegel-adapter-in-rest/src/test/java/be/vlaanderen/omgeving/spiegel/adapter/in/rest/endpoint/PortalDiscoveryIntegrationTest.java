@@ -129,7 +129,8 @@ class PortalDiscoveryIntegrationTest {
           List.of(),
           null,
           List.of(),
-          null, null);
+          null,
+          null);
     }
 
     private static TenantConfiguration domainTenant() {
@@ -157,7 +158,8 @@ class PortalDiscoveryIntegrationTest {
           List.of(),
           null,
           List.of(),
-          null, null);
+          null,
+          null);
     }
 
     @Bean

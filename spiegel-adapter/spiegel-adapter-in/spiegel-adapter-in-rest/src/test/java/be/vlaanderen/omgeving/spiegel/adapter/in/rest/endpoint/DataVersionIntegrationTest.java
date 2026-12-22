@@ -160,7 +160,8 @@ class DataVersionIntegrationTest {
         List.of(),
         null,
         List.of(),
-        null, null);
+        null,
+        null);
   }
 
   private static RequestPostProcessor serverName(String host) {

@@ -93,9 +93,9 @@ import java.util.Map;
  *     matches, the default {@code description} template renders the page; empty when the tenant
  *     configures none
  *     <p>Insertion position (feature 028): {@code layouts} is <strong>appended after {@code
- *     labelSources}</strong> (which feature 027 appended after {@code imageHosts}) as ONE
- *     component (the {@link LayoutsProperties} group record), so every existing positional
- *     argument keeps its meaning.
+ *     labelSources}</strong> (which feature 027 appended after {@code imageHosts}) as ONE component
+ *     (the {@link LayoutsProperties} group record), so every existing positional argument keeps its
+ *     meaning.
  */
 public record TenantProperties(
     URI base,
@@ -193,8 +193,8 @@ public record TenantProperties(
 
   /**
    * The page-layout rules of a tenant (FR-HTML-03, feature 028), evaluated in order on the HTML
-   * document page: the first matching rule selects its {@code template}; when no rule matches,
-   * the default {@code description} template renders the page.
+   * document page: the first matching rule selects its {@code template}; when no rule matches, the
+   * default {@code description} template renders the page.
    */
   public record LayoutsProperties(List<LayoutRuleProperties> rules) {
     public LayoutsProperties {
@@ -203,11 +203,11 @@ public record TenantProperties(
   }
 
   /**
-   * One page-layout rule (FR-HTML-03, feature 028): a {@code template} (a Thymeleaf template
-   * name) and exactly one selector — either a {@code type} (a full IRI or a prefixed name,
-   * matched against the {@code rdf:type}s of the described resource) or a {@code pattern} (a
-   * Java regex matched against the entire resource URI). Validated when the bootstrap maps the
-   * properties to the web adapter's configuration.
+   * One page-layout rule (FR-HTML-03, feature 028): a {@code template} (a Thymeleaf template name)
+   * and exactly one selector — either a {@code type} (a full IRI or a prefixed name, matched
+   * against the {@code rdf:type}s of the described resource) or a {@code pattern} (a Java regex
+   * matched against the entire resource URI). Validated when the bootstrap maps the properties to
+   * the web adapter's configuration.
    */
   public record LayoutRuleProperties(String template, String type, String pattern) {}
 }

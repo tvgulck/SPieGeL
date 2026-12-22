@@ -95,9 +95,8 @@ import java.util.List;
  *     matches, the default {@code description} template renders the page; {@link Layouts#EMPTY}
  *     when the tenant configures none
  *     <p>Insertion position (feature 028): {@code layouts} is <strong>appended after {@code
- *     labelSources}</strong> (which feature 027 appended after {@code imageHosts}) as ONE
- *     component (the {@link Layouts} group record), so every existing positional argument keeps
- *     its meaning.
+ *     labelSources}</strong> (which feature 027 appended after {@code imageHosts}) as ONE component
+ *     (the {@link Layouts} group record), so every existing positional argument keeps its meaning.
  */
 public record TenantConfiguration(
     String id,
@@ -392,7 +391,8 @@ public record TenantConfiguration(
         List.of(),
         null,
         List.of(),
-        null, null);
+        null,
+        null);
   }
 
   /** Constructor without a prefix map. */
@@ -428,7 +428,8 @@ public record TenantConfiguration(
         List.of(),
         null,
         List.of(),
-        null, null);
+        null,
+        null);
   }
 
   /** Constructor without dataset metadata. */
@@ -465,7 +466,8 @@ public record TenantConfiguration(
         List.of(),
         null,
         List.of(),
-        null, null);
+        null,
+        null);
   }
 
   /** Constructor with large properties and the default page size. */
@@ -500,7 +502,8 @@ public record TenantConfiguration(
         List.of(),
         null,
         List.of(),
-        null, null);
+        null,
+        null);
   }
 
   /**
@@ -541,7 +544,8 @@ public record TenantConfiguration(
         List.of(),
         null,
         List.of(),
-        null, null);
+        null,
+        null);
   }
 
   /**
@@ -588,7 +592,8 @@ public record TenantConfiguration(
         imageProperties,
         imageUrlTemplate,
         imageHosts,
-        null, null);
+        null,
+        null);
   }
 
   /**
@@ -634,6 +639,7 @@ public record TenantConfiguration(
         List.of(),
         null,
         List.of(),
-        labelSources, null);
+        labelSources,
+        null);
   }
 }

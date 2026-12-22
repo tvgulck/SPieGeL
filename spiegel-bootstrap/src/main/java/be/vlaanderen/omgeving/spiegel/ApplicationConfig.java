@@ -219,9 +219,9 @@ public class ApplicationConfig {
   }
 
   /**
-   * Maps the tenant's page-layout rules (FR-HTML-03, feature 028) to the web adapter's type;
-   * empty when the tenant configures none. A rule that is invalid (no template, both or neither
-   * of type and pattern, an invalid regex) fails the boot here, at the mapping.
+   * Maps the tenant's page-layout rules (FR-HTML-03, feature 028) to the web adapter's type; empty
+   * when the tenant configures none. A rule that is invalid (no template, both or neither of type
+   * and pattern, an invalid regex) fails the boot here, at the mapping.
    */
   private static TenantConfiguration.Layouts layoutsOf(TenantProperties tenant) {
     TenantProperties.LayoutsProperties layouts = tenant.layouts();
