@@ -92,6 +92,9 @@ spiegel:
       languages: ["nl", "en"]
       # Example SPARQL queries (feature 014, FR-SPARQL-04): .rq files under version control, listed
       # on the front page and the /sparql editor page, each opened in the editor through its URL.
+      # Build-time verification (feature 034): mvn test -Dspiegel.examples.verify=true runs every
+      # example of every tenant against its default data source and fails the build when an example
+      # no longer works; without that system property the verification test is skipped.
       examples:
         - name: "Ressourcentypes tellen"
           file: "classpath:/examples/count-resources.rq"

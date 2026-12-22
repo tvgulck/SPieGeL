@@ -17,6 +17,7 @@ import be.vlaanderen.omgeving.spiegel.cache.InMemoryDescriptionCache;
 import be.vlaanderen.omgeving.spiegel.config.ConfigurationValidator;
 import be.vlaanderen.omgeving.spiegel.config.DataSourceProperties;
 import be.vlaanderen.omgeving.spiegel.config.EndpointProperties;
+import be.vlaanderen.omgeving.spiegel.config.ExampleQueries;
 import be.vlaanderen.omgeving.spiegel.config.SpiegelProperties;
 import be.vlaanderen.omgeving.spiegel.config.TenantProperties;
 import be.vlaanderen.omgeving.spiegel.health.DataSourceHealthIndicator;
@@ -168,26 +169,11 @@ public class ApplicationConfig {
   private static List<TenantConfiguration.ExampleQuery> examplesOf(TenantProperties tenant) {
     return tenant.examples().stream()
         .map(
-            example -> {
-              String file =
-                  example.file().startsWith("classpath:")
-                      ? example.file().substring("classpath:".length())
-                      : example.file();
-              while (file.startsWith("/")) {
-                file = file.substring(1);
-              }
-              try (var in =
-                  new org.springframework.core.io.ClassPathResource(file).getInputStream()) {
-                return new TenantConfiguration.ExampleQuery(
+            example ->
+                new TenantConfiguration.ExampleQuery(
                     example.name(),
                     example.description(),
-                    new String(in.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8));
-              } catch (java.io.IOException e) {
-                throw new IllegalStateException(
-                    "Example query file of tenant not found on the classpath: " + example.file(),
-                    e);
-              }
-            })
+                    ExampleQueries.loadQuery(example.file())))
         .toList();
   }
 
