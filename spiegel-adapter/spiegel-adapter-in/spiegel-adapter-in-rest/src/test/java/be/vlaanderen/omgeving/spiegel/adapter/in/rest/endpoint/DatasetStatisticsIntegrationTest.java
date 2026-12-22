@@ -102,7 +102,7 @@ class DatasetStatisticsIntegrationTest {
           TenantConfiguration.DEFAULT_PAGE_SIZE,
           Map.of(),
           new TenantConfiguration.DatasetMetadata(
-              "Example domain", null, null, null, null, null, null),
+              "Example domain", null, null, null, null, null, null, null),
           dataSource,
           Map.of(),
           List.of("nl"),

@@ -137,12 +137,21 @@ public record TenantConfiguration(
    * null, null} between {@code licence} and {@code sparqlEndpoint} when they configure no data
    * version.
    *
+   * <p>Insertion position (feature 029): {@code accessPoints} is <strong>appended after {@code
+   * sparqlEndpoint}</strong>, not inserted among the earlier components, so every existing
+   * positional argument keeps its meaning. Call sites of the canonical constructor pass {@code
+   * null} (or {@code List.of()}) as the last argument when they configure no access points.
+   *
    * @param version the version of the tenant's data, e.g. {@code "2026.01"} (FR-META-01): published
    *     as {@code pav:version} on the dataset resource and part of the description's weak entity
    *     tag, so a new data version changes the tag
    * @param releaseDate the ISO release date of the tenant's data (FR-META-01, FR-HTML-16):
    *     published as {@code pav:createdOn} on the dataset resource and used as the {@code lastmod}
    *     of every sitemap entry, which falls back to the compute date when absent
+   * @param accessPoints the tenant's event streams and dumps (FR-ES-01, FR-META-01, feature 029,
+   *     ADR 0023): each published in the dataset description as a {@code dcat:DataService} linked
+   *     from the dataset via {@code dcat:accessService}, next to the SPARQL endpoint service; empty
+   *     when the tenant configures none
    */
   public record DatasetMetadata(
       String title,
@@ -151,7 +160,26 @@ public record TenantConfiguration(
       URI licence,
       String version,
       LocalDate releaseDate,
-      URI sparqlEndpoint) {}
+      URI sparqlEndpoint,
+      List<AccessPoint> accessPoints) {
+
+    public DatasetMetadata {
+      accessPoints = accessPoints == null ? List.of() : List.copyOf(accessPoints);
+    }
+
+    /**
+     * One access point of the tenant's dataset (FR-ES-01, FR-META-01, feature 029, ADR 0023): an
+     * event stream or a dump, published in the dataset description as a {@code dcat:DataService}
+     * with the name as {@code dct:title}, the endpoint URL as {@code dcat:endpointURL} and, when
+     * given, the media type as {@code dcat:mediaType}.
+     *
+     * @param name the human-readable name of the access point, e.g. {@code "Event stream"}
+     * @param endpointUrl the URL of the access point, as an IRI
+     * @param mediaType the media type of the access point, e.g. {@code "application/ld+json"};
+     *     {@code null} when the tenant configures none
+     */
+    public record AccessPoint(String name, URI endpointUrl, String mediaType) {}
+  }
 
   /**
    * One example SPARQL query of a tenant (FR-SPARQL-04): an {@code .rq} file under version control,

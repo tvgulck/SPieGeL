@@ -99,6 +99,7 @@ class SparqlEndpointIntegrationTest {
                   URI.create("https://example.org/licence"),
                   null,
                   null,
+                  null,
                   null),
               "store",
               Map.of(),

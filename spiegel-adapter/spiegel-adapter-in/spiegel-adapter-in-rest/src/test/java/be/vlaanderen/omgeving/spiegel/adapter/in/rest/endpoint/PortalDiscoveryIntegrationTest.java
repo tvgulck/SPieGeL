@@ -117,7 +117,7 @@ class PortalDiscoveryIntegrationTest {
           TenantConfiguration.DEFAULT_PAGE_SIZE,
           Map.of(),
           new TenantConfiguration.DatasetMetadata(
-              "Portal " + id, "Portal description", null, null, null, null, null),
+              "Portal " + id, "Portal description", null, null, null, null, null, null),
           dataSource,
           Map.of(),
           List.of("nl"),
@@ -146,7 +146,7 @@ class PortalDiscoveryIntegrationTest {
           TenantConfiguration.DEFAULT_PAGE_SIZE,
           Map.of(),
           new TenantConfiguration.DatasetMetadata(
-              "IMJV domain", "Air data", null, null, null, null, null),
+              "IMJV domain", "Air data", null, null, null, null, null, null),
           "store",
           Map.of(),
           List.of("nl"),

@@ -96,6 +96,17 @@ import java.util.Map;
  *     labelSources}</strong> (which feature 027 appended after {@code imageHosts}) as ONE component
  *     (the {@link LayoutsProperties} group record), so every existing positional argument keeps its
  *     meaning.
+ * @param eventStreams the tenant's event streams (FR-ES-01, FR-META-01, feature 029, ADR 0023):
+ *     each published in the dataset description at {@code /.well-known/void} as a {@code
+ *     dcat:DataService} linked from the dataset via {@code dcat:accessService}; empty when the
+ *     tenant configures none
+ * @param dumps the tenant's dumps (FR-META-01, feature 029, ADR 0023): each published in the
+ *     dataset description like an event stream, as a {@code dcat:DataService} via {@code
+ *     dcat:accessService}; empty when the tenant configures none
+ *     <p>Insertion position (feature 029): {@code eventStreams} and {@code dumps} are
+ *     <strong>appended after {@code layouts}</strong> (which feature 028 appended after {@code
+ *     labelSources}, which feature 027 appended after {@code imageHosts}), not inserted among the
+ *     earlier components, so every existing positional argument keeps its meaning.
  */
 public record TenantProperties(
     URI base,
@@ -124,7 +135,9 @@ public record TenantProperties(
     String imageUrlTemplate,
     List<String> imageHosts,
     LabelSourcesProperties labelSources,
-    LayoutsProperties layouts) {
+    LayoutsProperties layouts,
+    List<AccessPointProperties> eventStreams,
+    List<AccessPointProperties> dumps) {
 
   /**
    * The page size of a large property's list when the tenant configures none (ADR 0015, decision
@@ -163,7 +176,21 @@ public record TenantProperties(
     if (layouts == null) {
       layouts = new LayoutsProperties(List.of());
     }
+    if (eventStreams == null) {
+      eventStreams = List.of();
+    }
+    if (dumps == null) {
+      dumps = List.of();
+    }
   }
+
+  /**
+   * One access point of a tenant's dataset (FR-ES-01, FR-META-01, feature 029, ADR 0023): an event
+   * stream or a dump, published in the dataset description as a {@code dcat:DataService} with the
+   * {@code name} as {@code dct:title}, the {@code endpointUrl} as {@code dcat:endpointURL} and,
+   * when given, the {@code mediaType} as {@code dcat:mediaType}.
+   */
+  public record AccessPointProperties(String name, URI endpointUrl, String mediaType) {}
 
   /**
    * One front-page content block of a tenant (FR-HTML-09): a {@code query} whose rows are listed on

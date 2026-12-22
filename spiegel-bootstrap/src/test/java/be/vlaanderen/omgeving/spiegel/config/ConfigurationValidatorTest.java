@@ -79,7 +79,7 @@ class ConfigurationValidatorTest {
         null,
         null,
         null,
-        null);
+        null, null, null);
   }
 
   private static SpiegelProperties properties(TenantProperties tenant) {
@@ -183,7 +183,7 @@ class ConfigurationValidatorTest {
             null,
             null,
             null,
-            null);
+            null, null, null);
     assertThat(ConfigurationValidator.validate(properties(tenant)))
         .anyMatch(v -> v.contains("default-data-source 'missing'") && v.contains("AC-5.7"));
   }
@@ -227,7 +227,7 @@ class ConfigurationValidatorTest {
             null,
             null,
             null,
-            null);
+            null, null, null);
     TenantProperties withoutMatch = tenant(Map.of());
     SpiegelProperties props =
         new SpiegelProperties(
@@ -583,7 +583,7 @@ class ConfigurationValidatorTest {
             null,
             null,
             null,
-            null);
+            null, null, null);
     assertThat(ConfigurationValidator.validate(properties(tenant)))
         .anyMatch(
             v ->

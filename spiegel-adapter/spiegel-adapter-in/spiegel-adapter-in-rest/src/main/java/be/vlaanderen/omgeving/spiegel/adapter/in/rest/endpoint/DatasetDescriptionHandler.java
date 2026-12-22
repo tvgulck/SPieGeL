@@ -35,9 +35,11 @@ import org.thymeleaf.spring6.SpringTemplateEngine;
  * the tenant configuration — title, description, publisher, licence (FR-META-02), the data version
  * and its release date as {@code pav:version} and {@code pav:createdOn} (feature 025), the URI
  * space and, when the tenant's default data source is a SPARQL endpoint, that endpoint as a {@code
- * dcat:DataService} — in every negotiated format, HTML included (feature 005, ADR 0027). Derived
- * statistics (VoID partitions, triple counts) are a later feature; this description is built from
- * configuration alone, so it is served on every request without touching a data source.
+ * dcat:DataService}, next to the tenant's configured event streams and dumps, each also a {@code
+ * dcat:DataService} linked via {@code dcat:accessService} (FR-ES-01, feature 029, ADR 0023) — in
+ * every negotiated format, HTML included (feature 005, ADR 0027). Derived statistics (VoID
+ * partitions, triple counts) are a later feature; this description is built from configuration
+ * alone, so it is served on every request without touching a data source.
  *
  * <p>The response is negotiated like a document's: format suffix, {@code _format}, then {@code
  * Accept}, with HTML as the default; every {@code 200} carries {@code Link} alternates for all
@@ -223,6 +225,28 @@ public class DatasetDescriptionHandler {
         model.add(service, DCTerms.title, model.createLiteral("SPARQL endpoint"));
         model.add(
             service, DCAT.endpointURL, model.createResource(dataset.sparqlEndpoint().toString()));
+      }
+      // FR-ES-01 / FR-META-01 (feature 029, ADR 0023): the configured event streams and dumps,
+      // each a dcat:DataService linked from the dataset via dcat:accessService, alongside the
+      // SPARQL endpoint service. ADR 0023 decision 1 lists a domain's streams as dcat:DataService
+      // and says nothing about dumps as dcat:Distribution, so dumps are published the same way.
+      // The service resource is the endpoint URL itself: SPieGeL serves no local URI for an
+      // external stream or dump, and inventing one would break the link a client follows.
+      for (TenantConfiguration.DatasetMetadata.AccessPoint accessPoint : dataset.accessPoints()) {
+        if (accessPoint.endpointUrl() == null) {
+          continue;
+        }
+        Resource service = model.createResource(accessPoint.endpointUrl().toString());
+        model.add(subject, DCAT.accessService, service);
+        model.add(service, RDF.type, DCAT.DataService);
+        if (accessPoint.name() != null) {
+          model.add(service, DCTerms.title, model.createLiteral(accessPoint.name()));
+        }
+        model.add(
+            service, DCAT.endpointURL, model.createResource(accessPoint.endpointUrl().toString()));
+        if (accessPoint.mediaType() != null) {
+          model.add(service, DCAT.mediaType, model.createLiteral(accessPoint.mediaType()));
+        }
       }
     }
     model.add(subject, VOID.uriSpace, model.createLiteral(tenant.base() + "/"));

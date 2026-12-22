@@ -105,7 +105,9 @@ public class ApplicationConfig {
    * configures none of it. The SPARQL endpoint of the tenant's default data source, when that is a
    * SPARQL data source, is published as the dataset's access point. The configured data version and
    * release date (feature 025) flow into the description as {@code pav:version} and {@code
-   * pav:createdOn}, into the sitemap's {@code lastmod} and into the description's entity tag.
+   * pav:createdOn}, into the sitemap's {@code lastmod} and into the description's entity tag. The
+   * configured event streams and dumps (FR-ES-01, feature 029, ADR 0023) flow into the description
+   * as {@code dcat:DataService}s linked via {@code dcat:accessService}.
    */
   private static TenantConfiguration.DatasetMetadata datasetMetadataOf(
       TenantProperties tenant, Map<String, DataSourceProperties> dataSources) {
@@ -116,13 +118,15 @@ public class ApplicationConfig {
         sparqlEndpoint = dataSource.url();
       }
     }
+    List<TenantConfiguration.DatasetMetadata.AccessPoint> accessPoints = accessPointsOf(tenant);
     if (tenant.title() == null
         && tenant.description() == null
         && tenant.publisher() == null
         && tenant.licence() == null
         && tenant.version() == null
         && tenant.releaseDate() == null
-        && sparqlEndpoint == null) {
+        && sparqlEndpoint == null
+        && accessPoints.isEmpty()) {
       return null;
     }
     return new TenantConfiguration.DatasetMetadata(
@@ -132,7 +136,29 @@ public class ApplicationConfig {
         tenant.licence(),
         tenant.version(),
         tenant.releaseDate(),
-        sparqlEndpoint);
+        sparqlEndpoint,
+        accessPoints);
+  }
+
+  /**
+   * Maps the tenant's event streams and dumps (FR-ES-01, FR-META-01, feature 029, ADR 0023) to the
+   * web adapter's access points: the streams first, then the dumps.
+   */
+  private static List<TenantConfiguration.DatasetMetadata.AccessPoint> accessPointsOf(
+      TenantProperties tenant) {
+    List<TenantConfiguration.DatasetMetadata.AccessPoint> accessPoints =
+        new java.util.ArrayList<>();
+    for (TenantProperties.AccessPointProperties stream : tenant.eventStreams()) {
+      accessPoints.add(
+          new TenantConfiguration.DatasetMetadata.AccessPoint(
+              stream.name(), stream.endpointUrl(), stream.mediaType()));
+    }
+    for (TenantProperties.AccessPointProperties dump : tenant.dumps()) {
+      accessPoints.add(
+          new TenantConfiguration.DatasetMetadata.AccessPoint(
+              dump.name(), dump.endpointUrl(), dump.mediaType()));
+    }
+    return accessPoints;
   }
 
   /**

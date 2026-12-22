@@ -101,6 +101,7 @@ class FrontPageIntegrationTest {
                   URI.create(LICENCE),
                   null,
                   null,
+                  null,
                   null),
               "store",
               Map.of(),
