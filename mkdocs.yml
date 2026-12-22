@@ -148,6 +148,7 @@ nav:
       - 0053 The portal discovers domains from the catalogue, with a configurable source: adr/0053-the-portal-discovers-domains-from-the-catalogue-with-a-configurable-source.md
       - 0054 External vocabulary labels come from configured extracts, with prefixed-name fallback: adr/0054-external-vocabulary-labels-come-from-configured-extracts-with-prefixed-name-fallback.md
       - 0055 Page layouts are selected by type or URI pattern from configuration: adr/0055-page-layouts-are-selected-by-type-or-uri-pattern-from-configuration.md
+      - 0056 Event streams and dumps are declared as data services in the dataset description: adr/0056-event-streams-and-dumps-are-declared-as-data-services-in-the-dataset-description.md
       - Template: adr/template.md
   - Specifications:
       - 001 Dereference a resource as RDF:
@@ -206,3 +207,5 @@ nav:
           - Specification: specs/027-vocabulary-labels/spec.md
       - 028 A own page layout per kind of resource or URI pattern:
           - Specification: specs/028-page-layouts/spec.md
+      - 029 Event streams and dumps in the dataset description:
+          - Specification: specs/029-event-stream-discovery/spec.md
