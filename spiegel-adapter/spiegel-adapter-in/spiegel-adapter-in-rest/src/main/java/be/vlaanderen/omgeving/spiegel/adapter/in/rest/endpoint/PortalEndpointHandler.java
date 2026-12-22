@@ -33,10 +33,12 @@ import org.thymeleaf.spring6.SpringTemplateEngine;
  * page. The list is discovered, not maintained by hand: its source is the tenant's {@code
  * portalSource} — the tenant configuration (feature 019), the umbrella tenant's own catalogue
  * (feature 026, queried once per boot at the public access level, bounded and cached), or both,
- * merged by URI. As HTML it renders the {@code portal} template; in an RDF format it serves the
- * same list as a {@code dcat:Catalog} whose datasets are the domains. A failing catalogue query
- * falls back to the configured tenants with a note on the page. The page language is negotiated
- * like any HTML page (feature 012).
+ * merged by URI. Domains published by other services — not tenants of this deployment — are added
+ * as configured entries (the tenant's {@code portalEntries}, FR-HTML-08 feature 033) and listed in
+ * every source mode, merged by URI like the other domains. As HTML it renders the {@code portal}
+ * template; in an RDF format it serves the same list as a {@code dcat:Catalog} whose datasets are
+ * the domains. A failing catalogue query falls back to the configured tenants with a note on the
+ * page. The page language is negotiated like any HTML page (feature 012).
  */
 public class PortalEndpointHandler {
 
@@ -151,7 +153,10 @@ public class PortalEndpointHandler {
 
   /**
    * The domains of the portal, merged by URI: the configured tenants and/or the domains discovered
-   * from the umbrella's catalogue, depending on the tenant's {@code portalSource}.
+   * from the umbrella's catalogue, depending on the tenant's {@code portalSource}, plus the
+   * externally published domains the tenant configures as portal entries (FR-HTML-08, feature 033)
+   * in every source mode. An entry whose URI is already listed — a configured tenant or a
+   * discovered catalogue domain — does not double that domain: the existing entry wins.
    */
   private List<Map<String, String>> domainsOf() {
     Map<String, Map<String, String>> byUri = new LinkedHashMap<>();
@@ -180,6 +185,13 @@ public class PortalEndpointHandler {
       for (Map<String, String> domain : discoveredDomains()) {
         byUri.putIfAbsent(domain.get("url"), domain);
       }
+    }
+    for (TenantConfiguration.PortalEntry entry : tenant.portalEntries().entries()) {
+      Map<String, String> domain = new LinkedHashMap<>();
+      domain.put("name", entry.name());
+      domain.put("description", entry.description() != null ? entry.description() : "");
+      domain.put("url", entry.url().toString());
+      byUri.putIfAbsent(domain.get("url"), domain);
     }
     return new ArrayList<>(byUri.values());
   }

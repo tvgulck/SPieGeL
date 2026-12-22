@@ -101,7 +101,8 @@ public class ApplicationConfig {
         layoutsOf(tenant),
         hierarchyOf(tenant),
         renderRulesOf(tenant),
-        mapSettingsOf(tenant));
+        mapSettingsOf(tenant),
+        portalEntriesOf(tenant));
   }
 
   /**
@@ -305,6 +306,25 @@ public class ApplicationConfig {
     }
     return new TenantConfiguration.MapSettings(
         mapSettings.viewerUrlTemplate(), mapSettings.geometryPredicates());
+  }
+
+  /**
+   * Maps the tenant's externally published domains (FR-HTML-08, feature 033) to the web adapter's
+   * type; empty when the tenant configures none. An entry without a name or a url fails the boot
+   * here, at the mapping.
+   */
+  private static TenantConfiguration.PortalEntries portalEntriesOf(TenantProperties tenant) {
+    TenantProperties.PortalEntriesProperties portalEntries = tenant.portalEntries();
+    if (portalEntries == null || portalEntries.entries() == null) {
+      return TenantConfiguration.PortalEntries.EMPTY;
+    }
+    return new TenantConfiguration.PortalEntries(
+        portalEntries.entries().stream()
+            .map(
+                entry ->
+                    new TenantConfiguration.PortalEntry(
+                        entry.name(), entry.description(), entry.url()))
+            .toList());
   }
 
   private static Map<String, EndpointProperties> endpointsOf(TenantProperties tenant) {

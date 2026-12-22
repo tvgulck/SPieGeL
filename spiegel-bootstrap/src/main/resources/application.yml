@@ -170,6 +170,17 @@ spiegel:
       #       renderer: default
       #     - predicate: "https://example.org/ns/reviewDate"
       #       renderer: date
+      # Externally published domains as configured portal entries (feature 033, FR-HTML-08):
+      # domains published by other services — not tenants of this deployment — listed on the
+      # portal page and in its dcat:Catalog next to the configured tenants and the discovered
+      # catalogue domains, in every source mode, merged by URI (an entry whose url is already
+      # listed does not double that domain). Configure them only on the umbrella tenant that has
+      # the portal endpoint.
+      # portal-entries:
+      #   entries:
+      #     - name: "Record page domain"
+      #       description: "Records published by another service"
+      #       url: "https://records.example.org/"
       endpoints:
         # The default redirect /id/{concept}/{id} -> /doc/{concept}/{id} (ADR 0031, decision 13),
         # spelled out so the static endpoint below can be added next to it.

@@ -136,6 +136,18 @@ import java.util.Map;
  *     renderRules}</strong> (which feature 031 appended after {@code hierarchy}, which feature 030
  *     appended after {@code dumps}) as ONE component (the {@link MapSettingsProperties} group
  *     record), so every existing positional argument keeps its meaning.
+ * @param portalEntries the externally published domains added to the tenant's {@code portal}
+ *     endpoint as configured entries (FR-HTML-08, feature 033): domains published by other
+ *     services that are not tenants of this deployment, each with a {@code name}, an optional
+ *     {@code description} and the {@code url} of the external domain's front page; listed on the
+ *     portal page and in its {@code dcat:Catalog} next to the configured tenants and the
+ *     discovered catalogue domains, in every source mode, merged by URI (an entry whose URI is
+ *     already listed does not double it); empty when the tenant configures none. Only read on the
+ *     tenant that has the {@code portal} endpoint
+ *     <p>Insertion position (feature 033): {@code portalEntries} is <strong>appended after {@code
+ *     mapSettings}</strong> (which feature 032 appended after {@code renderRules}) as ONE component
+ *     (the {@link PortalEntriesProperties} group record), so every existing positional argument
+ *     keeps its meaning.
  */
 public record TenantProperties(
     URI base,
@@ -169,7 +181,8 @@ public record TenantProperties(
     List<AccessPointProperties> dumps,
     HierarchyProperties hierarchy,
     RenderRulesProperties renderRules,
-    MapSettingsProperties mapSettings) {
+    MapSettingsProperties mapSettings,
+    PortalEntriesProperties portalEntries) {
 
   /**
    * The page size of a large property's list when the tenant configures none (ADR 0015, decision
@@ -219,6 +232,9 @@ public record TenantProperties(
     }
     if (mapSettings == null) {
       mapSettings = new MapSettingsProperties(null, List.of());
+    }
+    if (portalEntries == null) {
+      portalEntries = new PortalEntriesProperties(List.of());
     }
   }
 
@@ -331,4 +347,24 @@ public record TenantProperties(
       geometryPredicates = geometryPredicates == null ? List.of() : List.copyOf(geometryPredicates);
     }
   }
+
+  /**
+   * The externally published domains of a tenant (FR-HTML-08, feature 033): domains published by
+   * other services — not tenants of this deployment — that are added to the tenant's {@code
+   * portal} endpoint as configured entries.
+   *
+   * @param entries the configured entries, in configuration order
+   */
+  public record PortalEntriesProperties(List<PortalEntryProperties> entries) {
+    public PortalEntriesProperties {
+      entries = entries == null ? List.of() : List.copyOf(entries);
+    }
+  }
+
+  /**
+   * One externally published domain as a configured portal entry (FR-HTML-08, feature 033): the
+   * domain's {@code name}, an optional short {@code description} and the {@code url} of its front
+   * page. Validated when the bootstrap maps the properties to the web adapter's configuration.
+   */
+  public record PortalEntryProperties(String name, String description, URI url) {}
 }

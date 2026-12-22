@@ -124,6 +124,18 @@ import java.util.List;
  *     renderRules}</strong> (which feature 031 appended after {@code hierarchy}, which feature 030
  *     appended after {@code layouts}) as ONE component (the {@link MapSettings} group record), so
  *     every existing positional argument keeps its meaning.
+ * @param portalEntries the externally published domains added to the tenant's {@code portal}
+ *     endpoint as configured entries (FR-HTML-08, feature 033): domains published by other services
+ *     that are not tenants of this deployment, each with a {@code name}, an optional {@code
+ *     description} and the {@code url} of the external domain's front page; listed on the portal
+ *     page and in its {@code dcat:Catalog} next to the configured tenants and the discovered
+ *     catalogue domains, in every source mode, merged by URI (an entry whose URI is already listed
+ *     does not double it); {@link PortalEntries#EMPTY} when the tenant configures none. Only read
+ *     on the tenant that has the {@code portal} endpoint
+ *     <p>Insertion position (feature 033): {@code portalEntries} is <strong>appended after {@code
+ *     mapSettings}</strong> (which feature 032 appended after {@code renderRules}) as ONE component
+ *     (the {@link PortalEntries} group record), so every existing positional argument keeps its
+ *     meaning.
  */
 public record TenantConfiguration(
     String id,
@@ -152,7 +164,8 @@ public record TenantConfiguration(
     Layouts layouts,
     Hierarchy hierarchy,
     RenderRules renderRules,
-    MapSettings mapSettings) {
+    MapSettings mapSettings,
+    PortalEntries portalEntries) {
 
   /**
    * The dataset metadata of a tenant: the fixed facts of its dataset description at {@code
@@ -430,6 +443,49 @@ public record TenantConfiguration(
     }
   }
 
+  /**
+   * The externally published domains of a tenant (FR-HTML-08, feature 033): domains published by
+   * other services — not tenants of this deployment — that are added to the tenant's {@code
+   * portal} endpoint as configured entries. They are listed on the portal page and in its {@code
+   * dcat:Catalog} next to the configured tenants and the discovered catalogue domains, in every
+   * source mode, merged by URI like the other domains.
+   *
+   * @param entries the configured entries, in configuration order
+   */
+  public record PortalEntries(List<PortalEntry> entries) {
+
+    /** No external portal entries configured. */
+    public static final PortalEntries EMPTY = new PortalEntries(List.of());
+
+    public PortalEntries {
+      entries = entries == null ? List.of() : List.copyOf(entries);
+    }
+  }
+
+  /**
+   * One externally published domain as a configured portal entry (FR-HTML-08, feature 033): the
+   * domain's {@code name}, an optional short {@code description} and the {@code url} of its front
+   * page. An entry whose {@code url} is already listed (a configured tenant or a discovered
+   * catalogue domain) does not double that domain: the existing entry wins.
+   *
+   * @param name the human-readable name of the external domain
+   * @param description the short description of the external domain; {@code null} when the tenant
+   *     configures none
+   * @param url the URL of the external domain's front page
+   */
+  public record PortalEntry(String name, String description, URI url) {
+
+    public PortalEntry {
+      if (name == null || name.isBlank()) {
+        throw new IllegalArgumentException("A portal entry needs a name");
+      }
+      if (url == null) {
+        throw new IllegalArgumentException("A portal entry needs a url: " + name);
+      }
+      description = description == null || description.isBlank() ? null : description;
+    }
+  }
+
   /** The default front-page blocks (FR-HTML-09): DCAT catalogues, SKOS concept schemes, classes. */
   public static final List<Block> DEFAULT_BLOCKS =
       List.of(
@@ -549,6 +605,7 @@ public record TenantConfiguration(
     hierarchy = hierarchy == null ? Hierarchy.DEFAULT : hierarchy;
     renderRules = renderRules == null ? RenderRules.EMPTY : renderRules;
     mapSettings = mapSettings == null ? MapSettings.EMPTY : mapSettings;
+    portalEntries = portalEntries == null ? PortalEntries.EMPTY : portalEntries;
   }
 
   /** Constructor without a JSON-LD context, large properties or page size. */
@@ -596,7 +653,7 @@ public record TenantConfiguration(
         null,
         null,
         null,
-        null);
+        null, null);
   }
 
   /** Constructor without a prefix map. */
@@ -636,7 +693,7 @@ public record TenantConfiguration(
         null,
         null,
         null,
-        null);
+        null, null);
   }
 
   /** Constructor without dataset metadata. */
@@ -677,7 +734,7 @@ public record TenantConfiguration(
         null,
         null,
         null,
-        null);
+        null, null);
   }
 
   /** Constructor with large properties and the default page size. */
@@ -716,7 +773,7 @@ public record TenantConfiguration(
         null,
         null,
         null,
-        null);
+        null, null);
   }
 
   /**
@@ -761,7 +818,7 @@ public record TenantConfiguration(
         null,
         null,
         null,
-        null);
+        null, null);
   }
 
   /**
@@ -812,7 +869,7 @@ public record TenantConfiguration(
         null,
         null,
         null,
-        null);
+        null, null);
   }
 
   /**
@@ -862,6 +919,6 @@ public record TenantConfiguration(
         null,
         null,
         null,
-        null);
+        null, null);
   }
 }
