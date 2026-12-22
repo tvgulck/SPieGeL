@@ -44,6 +44,21 @@ import java.util.List;
  * @param sitemapQueries the tenant's sitemap entry-point queries (FR-HTML-16): each a configured
  *     query whose subjects are listed in {@code /sitemap.xml} by their document URI; {@link
  *     #DEFAULT_SITEMAP_QUERIES} when the tenant configures none
+ * @param portalSource the source of the domain list of the tenant's {@code portal} endpoint
+ *     (FR-HTML-08, feature 026): {@link #PORTAL_SOURCE_CONFIGURATION} (the tenant configuration),
+ *     {@link #PORTAL_SOURCE_CATALOGUE} (the domains discovered from the umbrella tenant's own
+ *     catalogue) or {@link #PORTAL_SOURCE_BOTH} (both, merged); {@link
+ *     #PORTAL_SOURCE_CONFIGURATION} when the tenant configures none. Only read on the tenant that
+ *     has the {@code portal} endpoint
+ * @param portalQuery the query that discovers the domains from the umbrella tenant's default data
+ *     source when {@code portalSource} is {@code catalogue} or {@code both} (FR-HTML-08, feature
+ *     026): run once per boot at the public access level, bounded and cached like the front-page
+ *     blocks; the first variable is the domain's subject, {@code ?title} and {@code ?description}
+ *     its optional title and description; {@link #DEFAULT_PORTAL_QUERY} when the tenant configures
+ *     none
+ *     <p>Insertion position (feature 026): {@code portalSource} and {@code portalQuery} are
+ *     appended after {@code sitemapQueries}, so the positional meaning of every existing component
+ *     and of the convenience constructors is unchanged.
  */
 public record TenantConfiguration(
     String id,
@@ -62,7 +77,9 @@ public record TenantConfiguration(
     List<String> languages,
     List<ExampleQuery> examples,
     List<Block> blocks,
-    List<Block> sitemapQueries) {
+    List<Block> sitemapQueries,
+    String portalSource,
+    String portalQuery) {
 
   /**
    * The dataset metadata of a tenant: the fixed facts of its dataset description at {@code
@@ -140,6 +157,32 @@ public record TenantConfiguration(
   /** The page size of a tenant that configures no {@code pageSize} (ADR 0015, decision 7). */
   public static final int DEFAULT_PAGE_SIZE = 100;
 
+  /** The portal lists the domains from the tenant configuration (FR-HTML-08, feature 026). */
+  public static final String PORTAL_SOURCE_CONFIGURATION = "configuration";
+
+  /**
+   * The portal lists the domains discovered from the umbrella tenant's own catalogue (FR-HTML-08,
+   * feature 026).
+   */
+  public static final String PORTAL_SOURCE_CATALOGUE = "catalogue";
+
+  /**
+   * The portal lists the configured tenants and the discovered catalogue domains, merged by URI
+   * (FR-HTML-08, feature 026).
+   */
+  public static final String PORTAL_SOURCE_BOTH = "both";
+
+  /**
+   * The default portal discovery query (FR-HTML-08, feature 026): the {@code dcat:Dataset}s of the
+   * umbrella tenant's catalogue, each with its optional {@code dct:title} and {@code
+   * dct:description}.
+   */
+  public static final String DEFAULT_PORTAL_QUERY =
+      "SELECT ?s ?title ?description WHERE { ?s a <http://www.w3.org/ns/dcat#Dataset> ."
+          + " OPTIONAL { ?s <http://purl.org/dc/terms/title> ?title }"
+          + " OPTIONAL { ?s <http://purl.org/dc/terms/description> ?description } }"
+          + " ORDER BY ?s";
+
   public TenantConfiguration {
     largeProperties = largeProperties == null ? List.of() : List.copyOf(largeProperties);
     inverseProperties = inverseProperties == null ? List.of() : List.copyOf(inverseProperties);
@@ -149,6 +192,21 @@ public record TenantConfiguration(
     if (pageSize <= 0) {
       throw new IllegalArgumentException("pageSize must be positive: " + pageSize);
     }
+    portalSource = portalSource == null ? PORTAL_SOURCE_CONFIGURATION : portalSource;
+    if (!portalSource.equals(PORTAL_SOURCE_CONFIGURATION)
+        && !portalSource.equals(PORTAL_SOURCE_CATALOGUE)
+        && !portalSource.equals(PORTAL_SOURCE_BOTH)) {
+      throw new IllegalArgumentException(
+          "portalSource must be "
+              + PORTAL_SOURCE_CONFIGURATION
+              + ", "
+              + PORTAL_SOURCE_CATALOGUE
+              + " or "
+              + PORTAL_SOURCE_BOTH
+              + ": "
+              + portalSource);
+    }
+    portalQuery = portalQuery == null || portalQuery.isBlank() ? DEFAULT_PORTAL_QUERY : portalQuery;
   }
 
   /** Constructor without a JSON-LD context, large properties or page size. */
@@ -186,6 +244,8 @@ public record TenantConfiguration(
         null,
         null,
         null,
+        null,
+        null,
         null);
   }
 
@@ -210,6 +270,8 @@ public record TenantConfiguration(
         List.of(),
         pageSize,
         java.util.Map.of(),
+        null,
+        null,
         null,
         null,
         null,
@@ -247,6 +309,8 @@ public record TenantConfiguration(
         null,
         null,
         null,
+        null,
+        null,
         null);
   }
 
@@ -270,6 +334,8 @@ public record TenantConfiguration(
         List.of(),
         DEFAULT_PAGE_SIZE,
         java.util.Map.of(),
+        null,
+        null,
         null,
         null,
         null,
@@ -305,6 +371,8 @@ public record TenantConfiguration(
         inverseProperties,
         pageSize,
         prefixes,
+        null,
+        null,
         null,
         null,
         null,

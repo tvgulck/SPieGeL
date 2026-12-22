@@ -90,7 +90,9 @@ public class ApplicationConfig {
         tenant.languages() != null ? tenant.languages() : java.util.List.of(),
         examplesOf(tenant),
         blocksOf(tenant),
-        sitemapQueriesOf(tenant));
+        sitemapQueriesOf(tenant),
+        tenant.portalSource(),
+        tenant.portalQuery());
   }
 
   /**

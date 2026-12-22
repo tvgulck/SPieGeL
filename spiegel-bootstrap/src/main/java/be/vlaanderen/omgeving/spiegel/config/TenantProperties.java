@@ -43,6 +43,18 @@ import java.util.Map;
  * @param examples the tenant's example SPARQL queries (FR-SPARQL-04): each an {@code .rq} file
  *     under version control, listed on the front page and the {@code /sparql} editor page and
  *     opened in the editor through its URL; empty when the tenant configures none
+ * @param portalSource the source of the domain list of the tenant's {@code portal} endpoint
+ *     (FR-HTML-08, feature 026): {@code configuration} (the tenant configuration, the default),
+ *     {@code catalogue} (the domains discovered from the umbrella tenant's own catalogue) or {@code
+ *     both} (merged, catalogue entries keyed by URI so duplicates collapse); may be omitted. Only
+ *     read on the umbrella tenant that has the {@code portal} endpoint
+ * @param portalQuery the query that discovers the domains from the umbrella tenant's default data
+ *     source when {@code portalSource} is {@code catalogue} or {@code both} (FR-HTML-08, feature
+ *     026): the first variable is the domain's subject, {@code ?title} and {@code ?description} its
+ *     optional title and description; the shipped default when omitted
+ *     <p>Insertion position (feature 026): {@code portalSource} and {@code portalQuery} are
+ *     appended after {@code sitemapQueries}, so the positional meaning of every existing component
+ *     is unchanged.
  */
 public record TenantProperties(
     URI base,
@@ -62,7 +74,9 @@ public record TenantProperties(
     List<String> languages,
     List<ExampleProperties> examples,
     List<BlockProperties> blocks,
-    List<BlockProperties> sitemapQueries) {
+    List<BlockProperties> sitemapQueries,
+    String portalSource,
+    String portalQuery) {
 
   /**
    * The page size of a large property's list when the tenant configures none (ADR 0015, decision
