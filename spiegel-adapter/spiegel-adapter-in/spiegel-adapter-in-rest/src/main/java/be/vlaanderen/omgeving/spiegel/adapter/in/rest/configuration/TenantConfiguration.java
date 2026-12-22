@@ -79,8 +79,8 @@ import java.util.List;
  *     inserted among the earlier components. This record grew by appending (examples, blocks,
  *     sitemapQueries, portalSource/portalQuery), and inserting a component in the middle is what
  *     caused the semantic merge conflict of features 021/022/023: every existing positional
- *     argument keeps its meaning only when new components go last. The three belong together as
- *     the image-rendering group of FR-HTML-14.
+ *     argument keeps its meaning only when new components go last. The three belong together as the
+ *     image-rendering group of FR-HTML-14.
  */
 public record TenantConfiguration(
     String id,
@@ -302,7 +302,10 @@ public record TenantConfiguration(
         null,
         null,
         null,
-        null, List.of(), null, List.of());
+        null,
+        List.of(),
+        null,
+        List.of());
   }
 
   /** Constructor without a prefix map. */
@@ -334,7 +337,10 @@ public record TenantConfiguration(
         null,
         null,
         null,
-        null, List.of(), null, List.of());
+        null,
+        List.of(),
+        null,
+        List.of());
   }
 
   /** Constructor without dataset metadata. */
@@ -367,7 +373,10 @@ public record TenantConfiguration(
         null,
         null,
         null,
-        null, List.of(), null, List.of());
+        null,
+        List.of(),
+        null,
+        List.of());
   }
 
   /** Constructor with large properties and the default page size. */
@@ -398,7 +407,10 @@ public record TenantConfiguration(
         null,
         null,
         null,
-        null, List.of(), null, List.of());
+        null,
+        List.of(),
+        null,
+        List.of());
   }
 
   /**
@@ -435,7 +447,10 @@ public record TenantConfiguration(
         null,
         null,
         null,
-        null, List.of(), null, List.of());
+        null,
+        List.of(),
+        null,
+        List.of());
   }
 
   /**

@@ -72,8 +72,8 @@ import java.util.Map;
  * @param imageUrlTemplate the rendition URL template for images (FR-HTML-14), with the {@code
  *     {uri}} placeholder replaced by the URL-encoded image URI, e.g. a thumbnail service; may be
  *     omitted, in which case the image URI itself is the {@code src} of the {@code <img>}
- * @param imageHosts the host names that serve the tenant's images (FR-HTML-14): they are allowed
- *     in the {@code img-src} directive of the Content-Security-Policy of the HTML pages, next to
+ * @param imageHosts the host names that serve the tenant's images (FR-HTML-14): they are allowed in
+ *     the {@code img-src} directive of the Content-Security-Policy of the HTML pages, next to
  *     {@code 'self'}; empty when the tenant configures none
  *     <p>Insertion position (feature 024): like {@link
  *     be.vlaanderen.omgeving.spiegel.adapter.in.rest.configuration.TenantConfiguration}, the three
