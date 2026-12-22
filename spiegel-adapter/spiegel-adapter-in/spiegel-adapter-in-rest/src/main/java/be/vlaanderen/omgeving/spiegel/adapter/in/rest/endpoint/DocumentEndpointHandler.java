@@ -1,5 +1,6 @@
 package be.vlaanderen.omgeving.spiegel.adapter.in.rest.endpoint;
 
+import be.vlaanderen.omgeving.spiegel.adapter.in.rest.configuration.DataSourceBinding;
 import be.vlaanderen.omgeving.spiegel.adapter.in.rest.configuration.EndpointConfiguration;
 import be.vlaanderen.omgeving.spiegel.adapter.in.rest.configuration.TenantConfiguration;
 import be.vlaanderen.omgeving.spiegel.adapter.in.rest.mapper.FramedJsonLdWriter;
@@ -38,6 +39,8 @@ import org.apache.jena.rdf.model.Statement;
 import org.apache.jena.riot.Lang;
 import org.apache.jena.riot.RDFDataMgr;
 import org.apache.jena.sparql.vocabulary.FOAF;
+import org.apache.jena.vocabulary.RDF;
+import org.apache.jena.vocabulary.SKOS;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
@@ -90,6 +93,14 @@ import org.thymeleaf.spring6.SpringTemplateEngine;
  * against the resource URI — and the first matching rule's {@code template} renders the HTML page;
  * when no rule matches, the default {@code description} template renders it ({@link PageLayouts}).
  * List pages keep the default template.
+ *
+ * <p>Feature 030 (FR-HTML-05) adds the thesaurus hierarchy to the HTML document page of a {@code
+ * skos:ConceptScheme} when the tenant enables it ({@code hierarchy}): the top concepts and their
+ * narrower descendants up to the configured depth, bounded by the configured node count, each a
+ * link labelled by its label. The hierarchy is fetched with one bounded SPARQL query on the
+ * tenant's default data source at the public access level, policy-checked like any query, and
+ * cached per boot per resource ({@link ThesaurusHierarchy}); without a data source, when disabled,
+ * or when the query fails, the page is unchanged. RDF answers are not affected.
  *
  * <p>A description links to its lists (ADR 0015, decision 5): when it holds values of a large
  * property, the document gets a {@code hydra:view} link to the list URI {@code
@@ -165,6 +176,7 @@ public class DocumentEndpointHandler {
   private final SpringTemplateEngine templateEngine;
   private final MetricsRecorder metrics;
   private final VocabularyLabels vocabularyLabels;
+  private final ThesaurusHierarchy thesaurusHierarchy;
 
   public DocumentEndpointHandler(
       TenantConfiguration tenant,
@@ -173,7 +185,8 @@ public class DocumentEndpointHandler {
       DescriptionCache descriptionCache,
       EntityTags entityTags,
       SpringTemplateEngine templateEngine,
-      MetricsRecorder metrics) {
+      MetricsRecorder metrics,
+      DataSourceBinding binding) {
     this.tenant = tenant;
     this.endpoint = endpoint;
     this.useCase = useCase;
@@ -183,6 +196,9 @@ public class DocumentEndpointHandler {
     this.metrics = metrics;
     // FR-HTML-11 (feature 027): the tenant's vocabulary extracts, parsed once and cached.
     this.vocabularyLabels = VocabularyLabels.load(tenant.labelSources());
+    // Feature 030 (FR-HTML-05): the thesaurus hierarchy of concept scheme pages, on the tenant's
+    // default data source; without a binding the section is never shown.
+    this.thesaurusHierarchy = new ThesaurusHierarchy(tenant, binding, vocabularyLabels);
   }
 
   /**
@@ -713,6 +729,8 @@ public class DocumentEndpointHandler {
             vocabularyLabels);
     // Feature 023 (FR-HTML-05): the inverse-relations block of a document page.
     view.put("inverseRelations", inverseRelations);
+    // Feature 030 (FR-HTML-05): the thesaurus hierarchy block of a concept scheme page.
+    view.put("hierarchy", hierarchyOf(model, rootUri, listQuery));
     // FR-HTML-04 (feature 017): the page carries its data — subject IRI, alternate links, JSON-LD.
     HtmlEmbed.enrich(view, model, request, rootUri, tenant);
     // FR-HTML-17 (feature 021): Open Graph tags and a separate schema.org block; a page about one
@@ -761,6 +779,24 @@ public class DocumentEndpointHandler {
       return response.body(null);
     }
     return response.body(html);
+  }
+
+  /**
+   * The thesaurus hierarchy block of an HTML document page (FR-HTML-05, feature 030): the top
+   * concepts of the described resource and their narrower descendants as a nested list of links,
+   * when the tenant enables the hierarchy, the request is not a list and the described resource is
+   * a {@code skos:ConceptScheme}; otherwise an empty list, and the page is unchanged. The tree is
+   * fetched and cached by {@link ThesaurusHierarchy}; RDF answers never carry it.
+   */
+  private List<Map<String, Object>> hierarchyOf(Model model, String rootUri, String listQuery) {
+    if (listQuery != null || !tenant.hierarchy().enabled()) {
+      return List.of();
+    }
+    Resource root = model.createResource(rootUri);
+    if (!model.contains(root, RDF.type, SKOS.ConceptScheme)) {
+      return List.of();
+    }
+    return thesaurusHierarchy.treeOf(rootUri);
   }
 
   /** The absolute {@code .html} URL of the requested document or list. */

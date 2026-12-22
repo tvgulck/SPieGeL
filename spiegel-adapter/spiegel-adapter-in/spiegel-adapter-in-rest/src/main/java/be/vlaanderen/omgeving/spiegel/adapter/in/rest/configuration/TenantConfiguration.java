@@ -97,6 +97,15 @@ import java.util.List;
  *     <p>Insertion position (feature 028): {@code layouts} is <strong>appended after {@code
  *     labelSources}</strong> (which feature 027 appended after {@code imageHosts}) as ONE component
  *     (the {@link Layouts} group record), so every existing positional argument keeps its meaning.
+ * @param hierarchy the tenant's thesaurus hierarchy settings (FR-HTML-05, feature 030): when
+ *     enabled, the HTML document page of a {@code skos:ConceptScheme} shows the scheme's top
+ *     concepts and their narrower descendants as a nested list of links, fetched with one bounded
+ *     SPARQL query on the tenant's default data source at the public access level and cached per
+ *     boot per resource; {@link Hierarchy#DEFAULT} (disabled) when the tenant configures none
+ *     <p>Insertion position (feature 030): {@code hierarchy} is <strong>appended after {@code
+ *     layouts}</strong> (which feature 028 appended after {@code labelSources}) as ONE component
+ *     (the {@link Hierarchy} group record), so every existing positional argument keeps its
+ *     meaning.
  */
 public record TenantConfiguration(
     String id,
@@ -122,7 +131,8 @@ public record TenantConfiguration(
     String imageUrlTemplate,
     List<String> imageHosts,
     LabelSources labelSources,
-    Layouts layouts) {
+    Layouts layouts,
+    Hierarchy hierarchy) {
 
   /**
    * The dataset metadata of a tenant: the fixed facts of its dataset description at {@code
@@ -260,6 +270,46 @@ public record TenantConfiguration(
     }
   }
 
+  /**
+   * The thesaurus hierarchy settings of a tenant (FR-HTML-05, feature 030): when {@code enabled},
+   * the HTML document page of a {@code skos:ConceptScheme} shows a hierarchy section — the top
+   * concepts ({@code skos:topConceptOf} or narrower roots) and their narrower descendants up to
+   * {@code maxDepth}, bounded by {@code maxNodes} — each entry a link labelled by its label. The
+   * hierarchy is fetched with one bounded SPARQL query on the tenant's default data source at the
+   * public access level, policy-checked like any query, and cached per boot per resource; without a
+   * data source, when disabled, or when the query fails, the page is unchanged. RDF answers are
+   * never affected.
+   *
+   * @param enabled whether the hierarchy section is shown on concept scheme pages
+   * @param maxDepth the maximum depth of the narrower descendants below the top concepts, between 1
+   *     and 10; {@link #DEFAULT_MAX_DEPTH} when the tenant configures none
+   * @param maxNodes the maximum number of nodes the hierarchy query may return, between 1 and
+   *     10000; {@link #DEFAULT_MAX_NODES} when the tenant configures none
+   */
+  public record Hierarchy(boolean enabled, int maxDepth, int maxNodes) {
+
+    /** The default maximum depth of the hierarchy (feature 030). */
+    public static final int DEFAULT_MAX_DEPTH = 3;
+
+    /** The default maximum number of hierarchy nodes (feature 030). */
+    public static final int DEFAULT_MAX_NODES = 100;
+
+    /** The hierarchy settings of a tenant that configures none: the section is disabled. */
+    public static final Hierarchy DEFAULT =
+        new Hierarchy(false, DEFAULT_MAX_DEPTH, DEFAULT_MAX_NODES);
+
+    public Hierarchy {
+      if (maxDepth < 1 || maxDepth > 10) {
+        throw new IllegalArgumentException(
+            "hierarchy maxDepth must be between 1 and 10: " + maxDepth);
+      }
+      if (maxNodes < 1 || maxNodes > 10000) {
+        throw new IllegalArgumentException(
+            "hierarchy maxNodes must be between 1 and 10000: " + maxNodes);
+      }
+    }
+  }
+
   /** The default front-page blocks (FR-HTML-09): DCAT catalogues, SKOS concept schemes, classes. */
   public static final List<Block> DEFAULT_BLOCKS =
       List.of(
@@ -376,6 +426,7 @@ public record TenantConfiguration(
     imageHosts = imageHosts == null ? List.of() : List.copyOf(imageHosts);
     labelSources = labelSources == null ? LabelSources.EMPTY : labelSources;
     layouts = layouts == null ? Layouts.EMPTY : layouts;
+    hierarchy = hierarchy == null ? Hierarchy.DEFAULT : hierarchy;
   }
 
   /** Constructor without a JSON-LD context, large properties or page size. */
@@ -420,6 +471,7 @@ public record TenantConfiguration(
         null,
         List.of(),
         null,
+        null,
         null);
   }
 
@@ -456,6 +508,7 @@ public record TenantConfiguration(
         List.of(),
         null,
         List.of(),
+        null,
         null,
         null);
   }
@@ -495,6 +548,7 @@ public record TenantConfiguration(
         null,
         List.of(),
         null,
+        null,
         null);
   }
 
@@ -530,6 +584,7 @@ public record TenantConfiguration(
         List.of(),
         null,
         List.of(),
+        null,
         null,
         null);
   }
@@ -572,6 +627,7 @@ public record TenantConfiguration(
         List.of(),
         null,
         List.of(),
+        null,
         null,
         null);
   }
@@ -621,6 +677,7 @@ public record TenantConfiguration(
         imageUrlTemplate,
         imageHosts,
         null,
+        null,
         null);
   }
 
@@ -668,6 +725,7 @@ public record TenantConfiguration(
         null,
         List.of(),
         labelSources,
+        null,
         null);
   }
 }

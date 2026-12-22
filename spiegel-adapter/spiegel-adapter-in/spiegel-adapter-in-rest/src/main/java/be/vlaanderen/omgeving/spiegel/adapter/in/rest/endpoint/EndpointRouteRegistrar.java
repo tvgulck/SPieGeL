@@ -286,6 +286,10 @@ public class EndpointRouteRegistrar implements SmartInitializingSingleton {
   }
 
   private void registerDocument(TenantConfiguration tenant, EndpointConfiguration endpoint) {
+    // Feature 030 (FR-HTML-05): the thesaurus hierarchy of concept scheme pages runs on the
+    // tenant's default data source, like the front-page blocks; without one no section is shown.
+    DataSourceBinding binding =
+        tenant.defaultDataSource() != null ? dataSources.get(tenant.defaultDataSource()) : null;
     DocumentEndpointHandler handler =
         new DocumentEndpointHandler(
             tenant,
@@ -294,7 +298,8 @@ public class EndpointRouteRegistrar implements SmartInitializingSingleton {
             descriptionCache,
             new EntityTags(deploymentInfo, tenant),
             templateEngine,
-            metricsRecorder);
+            metricsRecorder,
+            binding);
     Method method =
         ReflectionUtils.findMethod(
             DocumentEndpointHandler.class, "describe", Map.class, HttpServletRequest.class);

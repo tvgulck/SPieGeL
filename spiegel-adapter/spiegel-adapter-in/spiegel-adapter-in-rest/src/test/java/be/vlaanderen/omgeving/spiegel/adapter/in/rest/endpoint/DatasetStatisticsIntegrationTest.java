@@ -115,6 +115,7 @@ class DatasetStatisticsIntegrationTest {
           null,
           List.of(),
           null,
+          null,
           null);
     }
 

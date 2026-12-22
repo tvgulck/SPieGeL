@@ -147,6 +147,9 @@ public final class HtmlView {
     // Feature 023 (FR-HTML-05): the inverse-relations block; the document handler overrides this
     // with the block of the page when the tenant declares inverse-able predicates.
     view.put("inverseRelations", List.of());
+    // Feature 030 (FR-HTML-05): the thesaurus hierarchy block; the document handler overrides this
+    // with the tree of the page when the tenant enables it and the resource is a concept scheme.
+    view.put("hierarchy", List.of());
     view.put("isList", HydraListPage.isListPage(model));
     if (HydraListPage.isListPage(model)) {
       view.put("members", memberLabels(model, root, priority, vocabularyLabels, prefixes));

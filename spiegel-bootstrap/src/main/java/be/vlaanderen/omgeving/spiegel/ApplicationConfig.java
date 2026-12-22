@@ -98,7 +98,8 @@ public class ApplicationConfig {
         tenant.imageUrlTemplate(),
         tenant.imageHosts(),
         labelSourcesOf(tenant),
-        layoutsOf(tenant));
+        layoutsOf(tenant),
+        hierarchyOf(tenant));
   }
 
   /**
@@ -247,6 +248,26 @@ public class ApplicationConfig {
                     new TenantConfiguration.LayoutRule(
                         rule.template(), rule.type(), rule.pattern()))
             .toList());
+  }
+
+  /**
+   * Maps the tenant's thesaurus hierarchy settings (FR-HTML-05, feature 030) to the web adapter's
+   * type; disabled with the shared defaults when the tenant configures none. An invalid depth or
+   * node bound fails the boot here, at the mapping, like an invalid layout rule.
+   */
+  private static TenantConfiguration.Hierarchy hierarchyOf(TenantProperties tenant) {
+    TenantProperties.HierarchyProperties hierarchy = tenant.hierarchy();
+    if (hierarchy == null) {
+      return TenantConfiguration.Hierarchy.DEFAULT;
+    }
+    return new TenantConfiguration.Hierarchy(
+        hierarchy.enabled() != null && hierarchy.enabled(),
+        hierarchy.maxDepth() != null
+            ? hierarchy.maxDepth()
+            : TenantConfiguration.Hierarchy.DEFAULT_MAX_DEPTH,
+        hierarchy.maxNodes() != null
+            ? hierarchy.maxNodes()
+            : TenantConfiguration.Hierarchy.DEFAULT_MAX_NODES);
   }
 
   private static Map<String, EndpointProperties> endpointsOf(TenantProperties tenant) {

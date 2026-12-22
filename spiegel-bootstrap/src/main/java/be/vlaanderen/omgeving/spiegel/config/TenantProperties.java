@@ -107,6 +107,16 @@ import java.util.Map;
  *     <strong>appended after {@code layouts}</strong> (which feature 028 appended after {@code
  *     labelSources}, which feature 027 appended after {@code imageHosts}), not inserted among the
  *     earlier components, so every existing positional argument keeps its meaning.
+ * @param hierarchy the tenant's thesaurus hierarchy settings (FR-HTML-05, feature 030): when {@code
+ *     enabled}, the HTML document page of a {@code skos:ConceptScheme} shows the scheme's top
+ *     concepts and their narrower descendants up to {@code maxDepth} (default 3), bounded by {@code
+ *     maxNodes} (default 100), as a nested list of links; the hierarchy is fetched with one bounded
+ *     SPARQL query on the tenant's default data source at the public access level and cached per
+ *     boot per resource; may be omitted, in which case the section is disabled
+ *     <p>Insertion position (feature 030): {@code hierarchy} is <strong>appended after {@code
+ *     dumps}</strong> (which feature 029 appended after {@code layouts}) as ONE component (the
+ *     {@link HierarchyProperties} group record), so every existing positional argument keeps its
+ *     meaning.
  */
 public record TenantProperties(
     URI base,
@@ -137,7 +147,8 @@ public record TenantProperties(
     LabelSourcesProperties labelSources,
     LayoutsProperties layouts,
     List<AccessPointProperties> eventStreams,
-    List<AccessPointProperties> dumps) {
+    List<AccessPointProperties> dumps,
+    HierarchyProperties hierarchy) {
 
   /**
    * The page size of a large property's list when the tenant configures none (ADR 0015, decision
@@ -228,6 +239,21 @@ public record TenantProperties(
       rules = rules == null ? List.of() : List.copyOf(rules);
     }
   }
+
+  /**
+   * The thesaurus hierarchy settings of a tenant (FR-HTML-05, feature 030): when {@code enabled},
+   * the HTML document page of a {@code skos:ConceptScheme} shows a hierarchy section with the
+   * scheme's top concepts and their narrower descendants as a nested list of links, fetched with
+   * one bounded SPARQL query on the tenant's default data source at the public access level and
+   * cached per boot per resource. All three settings may be omitted; the bootstrap applies the
+   * defaults (disabled, depth 3, 100 nodes).
+   *
+   * @param enabled whether the hierarchy section is shown; {@code false} when omitted
+   * @param maxDepth the maximum depth of the narrower descendants below the top concepts; 3 when
+   *     omitted
+   * @param maxNodes the maximum number of nodes the hierarchy query may return; 100 when omitted
+   */
+  public record HierarchyProperties(Boolean enabled, Integer maxDepth, Integer maxNodes) {}
 
   /**
    * One page-layout rule (FR-HTML-03, feature 028): a {@code template} (a Thymeleaf template name)

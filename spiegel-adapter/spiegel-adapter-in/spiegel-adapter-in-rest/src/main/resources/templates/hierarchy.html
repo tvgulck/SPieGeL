@@ -1,0 +1,16 @@
+<!DOCTYPE html>
+<!-- Recursive fragment of the thesaurus hierarchy section (FR-HTML-05, feature 030, ADR 0057): a
+     nested list of concept links, included from description.html — not a page of its own. Each
+     node is a map with uri, label and children (a list of nodes of the same shape). -->
+<html xmlns:th="http://www.thymeleaf.org">
+<body>
+  <ul th:fragment="tree(nodes)">
+    <li th:each="node : ${nodes}">
+      <a th:href="${node.uri}" th:text="${node.label}">concept</a>
+      <th:block th:if="${!node.children.isEmpty()}">
+        <ul th:replace="~{hierarchy :: tree(nodes=${node.children})}"></ul>
+      </th:block>
+    </li>
+  </ul>
+</body>
+</html>

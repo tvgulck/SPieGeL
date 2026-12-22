@@ -161,6 +161,7 @@ class DataVersionIntegrationTest {
         null,
         List.of(),
         null,
+        null,
         null);
   }
 

@@ -121,7 +121,8 @@ class PageLayoutsIntegrationTest {
                       new TenantConfiguration.LayoutRule(
                           "description-compact",
                           null,
-                          "https://data\\.example\\.org/id/organisatie/.*"))));
+                          "https://data\\.example\\.org/id/organisatie/.*"))),
+              null);
       return new WebAdapterConfiguration(List.of(example), List.of());
     }
 
