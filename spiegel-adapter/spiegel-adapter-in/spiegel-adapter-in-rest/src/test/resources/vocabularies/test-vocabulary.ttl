@@ -1,0 +1,15 @@
+# Reviewed extract of external vocabulary terms for the integration tests (FR-HTML-11, ADR 0021):
+# per term its labels in nl and en, so the tenant's language priority chooses between them.
+@prefix dct: <http://purl.org/dc/terms/> .
+@prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix skos: <http://www.w3.org/2004/02/skos/core#> .
+
+dct:creator a rdf:Property ;
+  rdfs:label "creator"@en, "maker"@nl .
+
+dct:title a rdf:Property ;
+  rdfs:label "title"@en, "titel"@nl .
+
+skos:prefLabel a rdf:Property ;
+  rdfs:label "preferred label"@en, "voorkeurslabel"@nl .

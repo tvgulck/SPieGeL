@@ -75,6 +75,7 @@ public class SparqlEndpointHandler {
   private final LanguageNegotiator languageNegotiator = new LanguageNegotiator();
   private final RdfGraphToJenaMapper graphMapper = new RdfGraphToJenaMapper();
   private final SpringTemplateEngine templateEngine;
+  private final VocabularyLabels vocabularyLabels;
 
   public SparqlEndpointHandler(
       TenantConfiguration tenant,
@@ -85,6 +86,8 @@ public class SparqlEndpointHandler {
     this.endpoint = endpoint;
     this.binding = binding;
     this.templateEngine = templateEngine;
+    // FR-HTML-11 (feature 027): the tenant's vocabulary extracts, parsed once and cached.
+    this.vocabularyLabels = VocabularyLabels.load(tenant.labelSources());
   }
 
   /**
@@ -269,7 +272,8 @@ public class SparqlEndpointHandler {
               "nl",
               tenant.imageProperties(),
               tenant.imageUrlTemplate(),
-              tenant.prefixes());
+              tenant.prefixes(),
+              vocabularyLabels);
       // FR-HTML-04 (feature 017): the result page carries its data as JSON-LD and alternates.
       HtmlEmbed.enrich(view, model, request, serviceUri, tenant);
       String html = templateEngine.process("description", new Context(Locale.ENGLISH, view));

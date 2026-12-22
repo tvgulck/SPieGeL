@@ -113,7 +113,8 @@ class SitemapAndRobotsIntegrationTest {
               null,
               List.of(),
               null,
-              List.of());
+              List.of(),
+              null);
       // Non-production deployment: robots.txt disallows everything.
       return new WebAdapterConfiguration(List.of(example), List.of(), false);
     }

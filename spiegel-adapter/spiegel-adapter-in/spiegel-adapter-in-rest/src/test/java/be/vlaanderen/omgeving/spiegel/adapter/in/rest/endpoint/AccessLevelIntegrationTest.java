@@ -112,7 +112,8 @@ class AccessLevelIntegrationTest {
               null,
               List.of(),
               null,
-              List.of());
+              List.of(),
+              null);
       return new WebAdapterConfiguration(List.of(example), List.of());
     }
 

@@ -157,6 +157,7 @@ public class DocumentEndpointHandler {
   private final FramedJsonLdWriter framedJsonLd = new FramedJsonLdWriter();
   private final SpringTemplateEngine templateEngine;
   private final MetricsRecorder metrics;
+  private final VocabularyLabels vocabularyLabels;
 
   public DocumentEndpointHandler(
       TenantConfiguration tenant,
@@ -173,6 +174,8 @@ public class DocumentEndpointHandler {
     this.entityTags = entityTags;
     this.templateEngine = templateEngine;
     this.metrics = metrics;
+    // FR-HTML-11 (feature 027): the tenant's vocabulary extracts, parsed once and cached.
+    this.vocabularyLabels = VocabularyLabels.load(tenant.labelSources());
   }
 
   /**
@@ -699,7 +702,8 @@ public class DocumentEndpointHandler {
             language.language(),
             tenant.imageProperties(),
             tenant.imageUrlTemplate(),
-            tenant.prefixes());
+            tenant.prefixes(),
+            vocabularyLabels);
     // Feature 023 (FR-HTML-05): the inverse-relations block of a document page.
     view.put("inverseRelations", inverseRelations);
     // FR-HTML-04 (feature 017): the page carries its data — subject IRI, alternate links, JSON-LD.

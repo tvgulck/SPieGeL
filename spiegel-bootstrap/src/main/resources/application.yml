@@ -135,6 +135,13 @@ spiegel:
       # Members per page of a large property's list (ADR 0015, decision 7): 100 by default,
       # at most 1000.
       page-size: 100
+      # Label sources of external vocabularies (feature 027, FR-HTML-11, ADR 0021): reviewed
+      # extracts as classpath resources, consulted for a label on the HTML pages after the
+      # description graph itself and before the fallback of a prefixed name (when the prefix map
+      # knows the namespace) or the full IRI. Vocabularies are never fetched from the web. SPieGeL
+      # ships one small example extract at vocabularies/dcterms.ttl.
+      # label-sources:
+      #   files: ["vocabularies/dcterms.ttl"]
       endpoints:
         # The default redirect /id/{concept}/{id} -> /doc/{concept}/{id} (ADR 0031, decision 13),
         # spelled out so the static endpoint below can be added next to it.

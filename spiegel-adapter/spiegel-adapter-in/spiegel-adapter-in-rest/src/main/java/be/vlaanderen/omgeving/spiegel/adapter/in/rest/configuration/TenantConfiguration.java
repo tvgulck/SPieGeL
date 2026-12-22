@@ -81,6 +81,14 @@ import java.util.List;
  *     caused the semantic merge conflict of features 021/022/023: every existing positional
  *     argument keeps its meaning only when new components go last. The three belong together as the
  *     image-rendering group of FR-HTML-14.
+ * @param labelSources the tenant's label sources for terms of external vocabularies (FR-HTML-11,
+ *     feature 027, ADR 0021): reviewed extracts of external vocabularies as classpath resources,
+ *     e.g. {@code vocabularies/dcterms.ttl}, consulted for a label after the description graph
+ *     itself and before the fallback of a prefixed name or the full IRI; {@link LabelSources#EMPTY}
+ *     when the tenant configures none. Vocabularies are never fetched from the web.
+ *     <p>Insertion position (feature 027): {@code labelSources} is <strong>appended after {@code
+ *     imageHosts}</strong> as one single component, so the positional meaning of every existing
+ *     component and of the convenience constructors is unchanged.
  */
 public record TenantConfiguration(
     String id,
@@ -104,7 +112,8 @@ public record TenantConfiguration(
     String portalQuery,
     List<String> imageProperties,
     String imageUrlTemplate,
-    List<String> imageHosts) {
+    List<String> imageHosts,
+    LabelSources labelSources) {
 
   /**
    * The dataset metadata of a tenant: the fixed facts of its dataset description at {@code
@@ -148,6 +157,25 @@ public record TenantConfiguration(
    * most {@code limit} entries, run at the public access level and cached for the boot.
    */
   public record Block(String name, String query, int limit) {}
+
+  /**
+   * The label sources of a tenant (FR-HTML-11, feature 027, ADR 0021): reviewed extracts of
+   * external vocabularies as classpath resources, e.g. {@code vocabularies/dcterms.ttl}. An extract
+   * holds per term its labels ({@code rdfs:label}, {@code skos:prefLabel}, {@code dct:title}); the
+   * extracts are parsed once at handler construction and cached, and nothing is ever fetched from
+   * the web while a request is handled (NFR-SEC-06).
+   *
+   * @param files the classpath resources of the extracts, consulted in order
+   */
+  public record LabelSources(List<String> files) {
+
+    /** No label sources configured. */
+    public static final LabelSources EMPTY = new LabelSources(List.of());
+
+    public LabelSources {
+      files = files == null ? List.of() : List.copyOf(files);
+    }
+  }
 
   /** The default front-page blocks (FR-HTML-09): DCAT catalogues, SKOS concept schemes, classes. */
   public static final List<Block> DEFAULT_BLOCKS =
@@ -263,6 +291,7 @@ public record TenantConfiguration(
     portalQuery = portalQuery == null || portalQuery.isBlank() ? DEFAULT_PORTAL_QUERY : portalQuery;
     imageProperties = imageProperties == null ? List.of() : List.copyOf(imageProperties);
     imageHosts = imageHosts == null ? List.of() : List.copyOf(imageHosts);
+    labelSources = labelSources == null ? LabelSources.EMPTY : labelSources;
   }
 
   /** Constructor without a JSON-LD context, large properties or page size. */
@@ -305,7 +334,8 @@ public record TenantConfiguration(
         null,
         List.of(),
         null,
-        List.of());
+        List.of(),
+        null);
   }
 
   /** Constructor without a prefix map. */
@@ -340,7 +370,8 @@ public record TenantConfiguration(
         null,
         List.of(),
         null,
-        List.of());
+        List.of(),
+        null);
   }
 
   /** Constructor without dataset metadata. */
@@ -376,7 +407,8 @@ public record TenantConfiguration(
         null,
         List.of(),
         null,
-        List.of());
+        List.of(),
+        null);
   }
 
   /** Constructor with large properties and the default page size. */
@@ -410,7 +442,8 @@ public record TenantConfiguration(
         null,
         List.of(),
         null,
-        List.of());
+        List.of(),
+        null);
   }
 
   /**
@@ -450,7 +483,8 @@ public record TenantConfiguration(
         null,
         List.of(),
         null,
-        List.of());
+        List.of(),
+        null);
   }
 
   /**
@@ -496,6 +530,53 @@ public record TenantConfiguration(
         null,
         imageProperties,
         imageUrlTemplate,
-        imageHosts);
+        imageHosts,
+        null);
+  }
+
+  /**
+   * Constructor with the label sources of FR-HTML-11 (feature 027) next to the large and inverse
+   * properties, the page size, the prefix map and the language priority: the reviewed extracts of
+   * external vocabularies as classpath resources (ADR 0021), consulted for a label after the
+   * description graph and before the fallback of a prefixed name or the full IRI. The portal and
+   * image settings keep their defaults.
+   */
+  public TenantConfiguration(
+      String id,
+      URI base,
+      String matchHost,
+      String matchPathPrefix,
+      List<EndpointConfiguration> endpoints,
+      String jsonLdContext,
+      List<String> largeProperties,
+      List<String> inverseProperties,
+      int pageSize,
+      java.util.Map<String, String> prefixes,
+      List<String> languages,
+      LabelSources labelSources) {
+    this(
+        id,
+        base,
+        matchHost,
+        matchPathPrefix,
+        endpoints,
+        jsonLdContext,
+        largeProperties,
+        inverseProperties,
+        pageSize,
+        prefixes,
+        null,
+        null,
+        null,
+        languages,
+        null,
+        null,
+        null,
+        null,
+        null,
+        List.of(),
+        null,
+        List.of(),
+        labelSources);
   }
 }

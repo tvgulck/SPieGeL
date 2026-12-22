@@ -60,6 +60,7 @@ public class DatasetDescriptionHandler {
   private final FramedJsonLdWriter framedJsonLd = new FramedJsonLdWriter();
   private final SpringTemplateEngine templateEngine;
   private final DatasetStatistics statistics;
+  private final VocabularyLabels vocabularyLabels;
 
   public DatasetDescriptionHandler(
       TenantConfiguration tenant, SpringTemplateEngine templateEngine) {
@@ -73,6 +74,8 @@ public class DatasetDescriptionHandler {
     this.tenant = tenant;
     this.templateEngine = templateEngine;
     this.statistics = statistics;
+    // FR-HTML-11 (feature 027): the tenant's vocabulary extracts, parsed once and cached.
+    this.vocabularyLabels = VocabularyLabels.load(tenant.labelSources());
   }
 
   /** Handles a request for {@code /.well-known/void} of this tenant. */
@@ -114,7 +117,8 @@ public class DatasetDescriptionHandler {
               "nl",
               tenant.imageProperties(),
               tenant.imageUrlTemplate(),
-              tenant.prefixes());
+              tenant.prefixes(),
+              vocabularyLabels);
       // FR-HTML-04 (feature 017): subject IRI, alternate links and the description as JSON-LD.
       HtmlEmbed.enrich(view, model, request, datasetUri, tenant);
       // FR-HTML-17 (feature 021): Open Graph tags and the schema.org Dataset block translated

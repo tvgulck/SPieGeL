@@ -28,6 +28,12 @@ import org.apache.jena.vocabulary.SKOS;
  * picture — the row carries an {@code image} (the rendition URL) and an {@code alt} next to the
  * {@code link} to the image's own URI, and the template renders an {@code <img>} written on the
  * server, so the image shows without JavaScript.
+ *
+ * <p>Feature 027 (FR-HTML-11, ADR 0021): the label of an IRI is resolved in order — the label
+ * present in the description graph (today's behaviour), then the tenant's configured {@link
+ * VocabularyLabels} (reviewed extracts of external vocabularies), then a prefixed name when the
+ * tenant's prefix map knows the namespace, else the full IRI. Property and object labels both
+ * benefit; vocabularies are never fetched from the web.
  */
 public final class HtmlView {
 
@@ -87,6 +93,37 @@ public final class HtmlView {
       List<String> imageProperties,
       String imageUrlTemplate,
       Map<String, String> prefixes) {
+    return of(
+        model,
+        rootUri,
+        documentUri,
+        licence,
+        languages,
+        pageLang,
+        imageProperties,
+        imageUrlTemplate,
+        prefixes,
+        VocabularyLabels.empty());
+  }
+
+  /**
+   * The template model of the description or list page of {@code rootUri}, with the tenant's label
+   * sources (FR-HTML-11, feature 027) next to the image settings: {@code vocabularyLabels} holds
+   * the reviewed extracts of external vocabularies, consulted for a label after the description
+   * graph and before the fallback of a prefixed name (when {@code prefixes} knows the namespace) or
+   * the full IRI.
+   */
+  public static Map<String, Object> of(
+      Model model,
+      String rootUri,
+      String documentUri,
+      String licence,
+      List<String> languages,
+      String pageLang,
+      List<String> imageProperties,
+      String imageUrlTemplate,
+      Map<String, String> prefixes,
+      VocabularyLabels vocabularyLabels) {
     Map<String, Object> view = new LinkedHashMap<>();
     view.put("resourceUri", rootUri);
     view.put("documentUri", documentUri);
@@ -94,19 +131,25 @@ public final class HtmlView {
     view.put("pageLang", pageLang);
     List<String> priority = languages == null ? List.of() : languages;
     Resource root = model.createResource(rootUri);
-    view.put("title", labelOf(model, root, priority));
-    view.put("types", typeLabels(model, root, priority));
+    view.put("title", labelOf(model, root, priority, vocabularyLabels, prefixes));
+    view.put("types", typeLabels(model, root, priority, vocabularyLabels, prefixes));
     view.put(
         "rows",
         propertyRows(
-            model, root, priority, imageIris(imageProperties, prefixes), imageUrlTemplate));
+            model,
+            root,
+            priority,
+            imageIris(imageProperties, prefixes),
+            imageUrlTemplate,
+            vocabularyLabels,
+            prefixes));
     view.put("listLinks", listLinks(model, documentUri));
     // Feature 023 (FR-HTML-05): the inverse-relations block; the document handler overrides this
     // with the block of the page when the tenant declares inverse-able predicates.
     view.put("inverseRelations", List.of());
     view.put("isList", HydraListPage.isListPage(model));
     if (HydraListPage.isListPage(model)) {
-      view.put("members", memberLabels(model, root, priority));
+      view.put("members", memberLabels(model, root, priority, vocabularyLabels, prefixes));
     }
     return view;
   }
@@ -124,8 +167,35 @@ public final class HtmlView {
    * endpoint's page (feature 022).
    */
   static String labelOf(Model model, Resource resource, List<String> priority) {
+    return labelOf(model, resource, priority, VocabularyLabels.empty(), Map.of());
+  }
+
+  /**
+   * The resource's label by the tenant's language priority, with the label sources of FR-HTML-11
+   * (feature 027): the label present in the description graph wins, then the label of the
+   * configured vocabulary extracts, then a prefixed name when the tenant's prefix map knows the
+   * namespace, else the full IRI. A blank node without a label has no IRI to fall back to.
+   */
+  static String labelOf(
+      Model model,
+      Resource resource,
+      List<String> priority,
+      VocabularyLabels vocabularyLabels,
+      Map<String, String> prefixes) {
     String label = bestLiteral(model, resource, priority, LABEL_PROPERTIES);
-    return label != null ? label : resource.getURI();
+    if (label != null) {
+      return label;
+    }
+    String uri = resource.getURI();
+    if (uri == null) {
+      return null;
+    }
+    String vocabularyLabel = vocabularyLabels.label(uri, priority);
+    if (vocabularyLabel != null) {
+      return vocabularyLabel;
+    }
+    String prefixedName = prefixedName(uri, prefixes);
+    return prefixedName != null ? prefixedName : uri;
   }
 
   /**
@@ -157,7 +227,7 @@ public final class HtmlView {
   /**
    * The rank of a language tag: its index in the priority list, untagged after those, others last.
    */
-  private static int rankOf(String language, List<String> priority) {
+  static int rankOf(String language, List<String> priority) {
     if (language == null || language.isEmpty()) {
       return priority.size();
     }
@@ -171,11 +241,18 @@ public final class HtmlView {
     return priority.size() + 1;
   }
 
-  private static List<String> typeLabels(Model model, Resource resource, List<String> priority) {
+  private static List<String> typeLabels(
+      Model model,
+      Resource resource,
+      List<String> priority,
+      VocabularyLabels vocabularyLabels,
+      Map<String, String> prefixes) {
     List<String> types = new ArrayList<>();
     for (Statement statement : model.listStatements(resource, RDF.type, (RDFNode) null).toList()) {
       if (statement.getObject().isResource()) {
-        types.add(labelOf(model, statement.getObject().asResource(), priority));
+        types.add(
+            labelOf(
+                model, statement.getObject().asResource(), priority, vocabularyLabels, prefixes));
       }
     }
     return types;
@@ -187,15 +264,22 @@ public final class HtmlView {
       Resource root,
       List<String> priority,
       Set<String> imageIris,
-      String imageUrlTemplate) {
+      String imageUrlTemplate,
+      VocabularyLabels vocabularyLabels,
+      Map<String, String> prefixes) {
     List<Map<String, Object>> rows = new ArrayList<>();
     for (Statement statement : model.listStatements(root, null, (RDFNode) null).toList()) {
       if (statement.getPredicate().equals(RDF.type)) {
         continue;
       }
       Map<String, Object> row = new LinkedHashMap<>();
-      row.put("predicate", labelOf(model, statement.getPredicate(), priority));
-      row.put("values", valueViews(model, statement, priority, imageIris, imageUrlTemplate));
+      row.put(
+          "predicate",
+          labelOf(model, statement.getPredicate(), priority, vocabularyLabels, prefixes));
+      row.put(
+          "values",
+          valueViews(
+              model, statement, priority, imageIris, imageUrlTemplate, vocabularyLabels, prefixes));
       rows.add(row);
     }
     return rows;
@@ -206,7 +290,9 @@ public final class HtmlView {
       Statement statement,
       List<String> priority,
       Set<String> imageIris,
-      String imageUrlTemplate) {
+      String imageUrlTemplate,
+      VocabularyLabels vocabularyLabels,
+      Map<String, String> prefixes) {
     List<Map<String, Object>> views = new ArrayList<>();
     Map<String, Object> view = new LinkedHashMap<>();
     // Every key is always present (null when unused): SpEL map access fails on absent keys.
@@ -220,7 +306,7 @@ public final class HtmlView {
       view.put("text", value.asLiteral().getString());
     } else if (value.isResource() && value.asResource().isURIResource()) {
       String uri = value.asResource().getURI();
-      view.put("text", labelOf(model, value.asResource(), priority));
+      view.put("text", labelOf(model, value.asResource(), priority, vocabularyLabels, prefixes));
       view.put("link", uri);
       if (imageIris.contains(statement.getPredicate().getURI())) {
         // FR-HTML-14 (feature 024): a value of an image property is a picture. The page shows an
@@ -230,7 +316,15 @@ public final class HtmlView {
       }
     } else if (value.isAnon()) {
       view.put(
-          "nested", propertyRows(model, value.asResource(), priority, imageIris, imageUrlTemplate));
+          "nested",
+          propertyRows(
+              model,
+              value.asResource(),
+              priority,
+              imageIris,
+              imageUrlTemplate,
+              vocabularyLabels,
+              prefixes));
     }
     views.add(view);
     return views;
@@ -264,6 +358,31 @@ public final class HtmlView {
     String prefix = colon > 0 ? prefixedName.substring(0, colon) : null;
     String namespace = prefix != null && prefixes != null ? prefixes.get(prefix) : null;
     return namespace == null ? null : namespace + prefixedName.substring(colon + 1);
+  }
+
+  /**
+   * The prefixed name of an IRI (FR-HTML-10/11, feature 027): the prefix whose namespace is the
+   * longest prefix of the IRI in the tenant's prefix map, e.g. {@code dct:title} for {@code
+   * http://purl.org/dc/terms/title}; {@code null} when no configured namespace matches, in which
+   * case the full IRI is shown.
+   */
+  private static String prefixedName(String iri, Map<String, String> prefixes) {
+    if (prefixes == null) {
+      return null;
+    }
+    String best = null;
+    int bestLength = 0;
+    for (Map.Entry<String, String> entry : prefixes.entrySet()) {
+      String namespace = entry.getValue();
+      if (namespace != null
+          && namespace.length() > bestLength
+          && iri.length() > namespace.length()
+          && iri.startsWith(namespace)) {
+        best = entry.getKey() + ":" + iri.substring(namespace.length());
+        bestLength = namespace.length();
+      }
+    }
+    return best;
   }
 
   /**
@@ -308,7 +427,11 @@ public final class HtmlView {
 
   /** The members of a list page with their labels. */
   private static List<Map<String, String>> memberLabels(
-      Model model, Resource collection, List<String> priority) {
+      Model model,
+      Resource collection,
+      List<String> priority,
+      VocabularyLabels vocabularyLabels,
+      Map<String, String> prefixes) {
     List<Map<String, String>> members = new ArrayList<>();
     Property member = model.createProperty(HydraListPage.NS, "member");
     for (Statement statement : model.listStatements(collection, member, (RDFNode) null).toList()) {
@@ -316,7 +439,7 @@ public final class HtmlView {
         Resource m = statement.getObject().asResource();
         Map<String, String> entry = new LinkedHashMap<>();
         entry.put("uri", m.getURI());
-        entry.put("label", labelOf(model, m, priority));
+        entry.put("label", labelOf(model, m, priority, vocabularyLabels, prefixes));
         members.add(entry);
       }
     }

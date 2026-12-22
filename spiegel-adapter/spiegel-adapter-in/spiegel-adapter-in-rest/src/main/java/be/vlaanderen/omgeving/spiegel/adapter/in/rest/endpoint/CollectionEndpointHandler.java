@@ -106,6 +106,7 @@ public class CollectionEndpointHandler {
   private final FramedJsonLdWriter framedJsonLd = new FramedJsonLdWriter();
   private final SpringTemplateEngine templateEngine;
   private final MetricsRecorder metrics;
+  private final VocabularyLabels vocabularyLabels;
 
   public CollectionEndpointHandler(
       TenantConfiguration tenant,
@@ -122,6 +123,8 @@ public class CollectionEndpointHandler {
     this.entityTags = entityTags;
     this.templateEngine = templateEngine;
     this.metrics = metrics;
+    // FR-HTML-11 (feature 027): the tenant's vocabulary extracts, parsed once and cached.
+    this.vocabularyLabels = VocabularyLabels.load(tenant.labelSources());
   }
 
   /**
@@ -377,7 +380,9 @@ public class CollectionEndpointHandler {
     Resource collection = model.createResource(resourceUri);
     view.put("pageLang", pageLang);
     view.put("resourceUri", resourceUri);
-    view.put("title", HtmlView.labelOf(model, collection, priority));
+    view.put(
+        "title",
+        HtmlView.labelOf(model, collection, priority, vocabularyLabels, tenant.prefixes()));
     view.put("licence", licenceOfTenant());
     List<Map<String, String>> memberViews = new ArrayList<>();
     for (Resource member : members) {
@@ -386,7 +391,8 @@ public class CollectionEndpointHandler {
       }
       Map<String, String> entry = new LinkedHashMap<>();
       entry.put("uri", member.getURI());
-      entry.put("label", HtmlView.labelOf(model, member, priority));
+      entry.put(
+          "label", HtmlView.labelOf(model, member, priority, vocabularyLabels, tenant.prefixes()));
       memberViews.add(entry);
     }
     memberViews.sort(Comparator.comparing(entry -> entry.get("uri")));

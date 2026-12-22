@@ -79,6 +79,14 @@ import java.util.Map;
  *     be.vlaanderen.omgeving.spiegel.adapter.in.rest.configuration.TenantConfiguration}, the three
  *     image settings are <strong>appended after {@code portalQuery}</strong> so that every existing
  *     positional argument keeps its meaning.
+ * @param labelSources the tenant's label sources for terms of external vocabularies (FR-HTML-11,
+ *     feature 027, ADR 0021): reviewed extracts of external vocabularies as classpath resources,
+ *     e.g. {@code vocabularies/dcterms.ttl}, consulted for a label on the HTML pages after the
+ *     description graph itself and before the fallback of a prefixed name or the full IRI; may be
+ *     omitted. Vocabularies are never fetched from the web.
+ *     <p>Insertion position (feature 027): {@code labelSources} is <strong>appended after {@code
+ *     imageHosts}</strong> as one single component, so the positional meaning of every existing
+ *     component is unchanged.
  */
 public record TenantProperties(
     URI base,
@@ -105,7 +113,8 @@ public record TenantProperties(
     String portalQuery,
     List<String> imageProperties,
     String imageUrlTemplate,
-    List<String> imageHosts) {
+    List<String> imageHosts,
+    LabelSourcesProperties labelSources) {
 
   /**
    * The page size of a large property's list when the tenant configures none (ADR 0015, decision
@@ -159,4 +168,13 @@ public record TenantProperties(
 
   /** The rule that matches an incoming request to this tenant. */
   public record Match(String host, String pathPrefix) {}
+
+  /**
+   * The label sources of a tenant (FR-HTML-11, feature 027, ADR 0021): reviewed extracts of
+   * external vocabularies as classpath resources, e.g. {@code vocabularies/dcterms.ttl}, each
+   * holding per term its labels ({@code rdfs:label}, {@code skos:prefLabel}, {@code dct:title}).
+   *
+   * @param files the classpath resources of the extracts, consulted in order
+   */
+  public record LabelSourcesProperties(List<String> files) {}
 }

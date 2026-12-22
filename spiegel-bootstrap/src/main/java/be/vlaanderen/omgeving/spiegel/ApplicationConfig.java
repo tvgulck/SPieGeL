@@ -95,7 +95,8 @@ public class ApplicationConfig {
         tenant.portalQuery(),
         imagePropertiesOf(tenant),
         tenant.imageUrlTemplate(),
-        tenant.imageHosts());
+        tenant.imageHosts(),
+        labelSourcesOf(tenant));
   }
 
   /**
@@ -203,6 +204,17 @@ public class ApplicationConfig {
     return tenant.imageProperties().isEmpty()
         ? TenantConfiguration.DEFAULT_IMAGE_PROPERTIES
         : tenant.imageProperties();
+  }
+
+  /**
+   * Maps the tenant's label sources (FR-HTML-11, feature 027, ADR 0021): the reviewed extracts of
+   * external vocabularies as classpath resources, or {@code null} when the tenant configures none.
+   */
+  private static TenantConfiguration.LabelSources labelSourcesOf(TenantProperties tenant) {
+    if (tenant.labelSources() == null || tenant.labelSources().files() == null) {
+      return null;
+    }
+    return new TenantConfiguration.LabelSources(tenant.labelSources().files());
   }
 
   private static Map<String, EndpointProperties> endpointsOf(TenantProperties tenant) {
