@@ -1,6 +1,7 @@
 package be.vlaanderen.omgeving.spiegel.config;
 
 import java.net.URI;
+import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
 
@@ -35,6 +36,14 @@ import java.util.Map;
  *     description (FR-META-01); may be omitted
  * @param licence the IRI of the tenant's licence (FR-META-02), sent as a {@code Link} header with
  *     {@code rel="license"} on every response and shown on every HTML page; may be omitted
+ * @param version the version of the tenant's data, e.g. {@code "2026.01"} (FR-META-01, feature
+ *     025): published as {@code pav:version} of the dataset description, part of its entity tag,
+ *     and the anchor of the sitemap's {@code lastmod} together with {@code releaseDate}; may be
+ *     omitted. Sits with the other configured dataset facts, directly after {@code licence}
+ * @param releaseDate the ISO release date of the tenant's data (FR-META-01, FR-HTML-16, feature
+ *     025): published as {@code pav:createdOn} of the dataset description and used as the {@code
+ *     lastmod} of every sitemap entry, which falls back to the compute date when absent; may be
+ *     omitted
  * @param languages the tenant's language priority list for HTML pages (FR-HTML-12), e.g. {@code
  *     [nl, en]}; the first is the default. Empty when not configured
  * @param accessLevels the tenant's role-to-access-level mapping (FR-AC-02): role name to level name
@@ -58,6 +67,8 @@ public record TenantProperties(
     String description,
     URI publisher,
     URI licence,
+    String version,
+    LocalDate releaseDate,
     Map<String, String> accessLevels,
     List<String> languages,
     List<ExampleProperties> examples,

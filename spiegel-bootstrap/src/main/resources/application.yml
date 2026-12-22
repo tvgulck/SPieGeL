@@ -80,6 +80,13 @@ spiegel:
       description: "Open data van Omgeving Vlaanderen"
       publisher: https://www.vlaanderen.be/organisaties/administratieve-overheden-van-de-vlaamse-overheid/overheidsagentschap/omgeving
       licence: https://www.vlaanderen.be/podium/werken-bij-de-vlaamse-overheid/open-data-licentie-vlaanderen
+      # Data version (feature 025, FR-META-01/FR-HTML-16): published as pav:version and
+      # pav:createdOn on the dataset resource in the dataset description (and the front page's
+      # RDF), used as the lastmod of every sitemap entry (falling back to the compute date when
+      # absent), and hashed into the description's weak ETag so a new version changes the tag.
+      # release-date is an ISO date (yyyy-MM-dd).
+      # version: "2026.01"
+      # release-date: 2026-01-15
       # Language priority for HTML pages (feature 012, FR-HTML-12): ?lang=, then Accept-Language,
       # then the first entry as default. Labels are chosen by this list.
       languages: ["nl", "en"]

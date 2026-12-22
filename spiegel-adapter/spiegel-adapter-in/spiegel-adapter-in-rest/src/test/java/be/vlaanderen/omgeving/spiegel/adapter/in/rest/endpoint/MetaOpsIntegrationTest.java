@@ -101,6 +101,8 @@ class MetaOpsIntegrationTest {
                   "An example dataset",
                   URI.create("https://example.org/publisher"),
                   URI.create(LICENCE),
+                  null,
+                  null,
                   URI.create("https://sparql.example.org/sparql")),
               "store",
               Map.of(),

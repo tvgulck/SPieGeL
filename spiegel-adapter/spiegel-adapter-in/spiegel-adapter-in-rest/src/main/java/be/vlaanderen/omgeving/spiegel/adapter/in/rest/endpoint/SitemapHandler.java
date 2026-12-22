@@ -25,8 +25,9 @@ import org.springframework.http.ResponseEntity;
  * its entry points — the front page plus every subject of the tenant's sitemap queries (by default
  * catalogues, datasets, concept schemes, collections and classes), mapped from their resource URI
  * to their document URI. The queries run once per boot at the public access level, bounded, and the
- * result is cached (NFR-OPS-03); every entry carries the release date as {@code lastmod}. Without a
- * data source the sitemap lists the front page only.
+ * result is cached (NFR-OPS-03); every entry carries the release date as {@code lastmod} — the
+ * tenant's configured release date (FR-META-01, feature 025), falling back to the compute date when
+ * the tenant configures none. Without a data source the sitemap lists the front page only.
  */
 public class SitemapHandler {
 
@@ -57,7 +58,7 @@ public class SitemapHandler {
     StringBuilder xml = new StringBuilder();
     xml.append("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n");
     xml.append("<urlset xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\">\n");
-    String lastmod = LocalDate.now().toString();
+    String lastmod = lastmod();
     for (String url : urls) {
       xml.append("<url><loc>")
           .append(escapeXml(url))
@@ -75,6 +76,19 @@ public class SitemapHandler {
       return response.body(null);
     }
     return response.body(xml.toString());
+  }
+
+  /**
+   * The {@code lastmod} of every entry (FR-HTML-16): the tenant's configured release date
+   * (FR-META-01, feature 025), so the sitemap is cached per data version, falling back to the
+   * compute date when the tenant configures none.
+   */
+  private String lastmod() {
+    TenantConfiguration.DatasetMetadata dataset = tenant.dataset();
+    if (dataset != null && dataset.releaseDate() != null) {
+      return dataset.releaseDate().toString();
+    }
+    return LocalDate.now().toString();
   }
 
   /** The entry points: the front page, then every sitemap-query subject as a document URI. */

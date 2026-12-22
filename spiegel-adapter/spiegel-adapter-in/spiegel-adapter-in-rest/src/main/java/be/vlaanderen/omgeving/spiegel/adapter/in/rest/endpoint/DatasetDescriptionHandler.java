@@ -13,6 +13,7 @@ import java.util.HexFormat;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import org.apache.jena.datatypes.xsd.XSDDatatype;
 import org.apache.jena.rdf.model.Model;
 import org.apache.jena.rdf.model.ModelFactory;
 import org.apache.jena.rdf.model.Resource;
@@ -31,20 +32,25 @@ import org.thymeleaf.spring6.SpringTemplateEngine;
 /**
  * Serves the tenant's dataset description at {@code /.well-known/void} (FR-META-01), as the VoID
  * specification proposes: a {@code void:Dataset} and {@code dcat:Dataset} with the fixed facts from
- * the tenant configuration — title, description, publisher, licence (FR-META-02), the URI space
- * and, when the tenant's default data source is a SPARQL endpoint, that endpoint as a {@code
+ * the tenant configuration — title, description, publisher, licence (FR-META-02), the data version
+ * and its release date as {@code pav:version} and {@code pav:createdOn} (feature 025), the URI
+ * space and, when the tenant's default data source is a SPARQL endpoint, that endpoint as a {@code
  * dcat:DataService} — in every negotiated format, HTML included (feature 005, ADR 0027). Derived
  * statistics (VoID partitions, triple counts) are a later feature; this description is built from
  * configuration alone, so it is served on every request without touching a data source.
  *
  * <p>The response is negotiated like a document's: format suffix, {@code _format}, then {@code
  * Accept}, with HTML as the default; every {@code 200} carries {@code Link} alternates for all
- * formats and a weak {@code ETag} over the serialised description, so revalidation works.
+ * formats and a weak {@code ETag} over the serialised description and the configured data version,
+ * so revalidation works and a new data version changes the tag.
  */
 public class DatasetDescriptionHandler {
 
   /** The fixed path the dataset description is served at (FR-META-01). */
   public static final String PATH = "/.well-known/void";
+
+  /** The PAV namespace, in which the data version and its release date are published. */
+  private static final String PAV_NS = "http://purl.org/pav/";
 
   private static final String CACHE_CONTROL = "public, max-age=0, must-revalidate";
 
@@ -148,7 +154,9 @@ public class DatasetDescriptionHandler {
 
   /**
    * Builds the dataset description from the tenant's configuration: a {@code void:Dataset} and
-   * {@code dcat:Dataset} at the well-known URI with the configured fixed facts.
+   * {@code dcat:Dataset} at the well-known URI with the configured fixed facts, among them the data
+   * version and its release date as {@code pav:version} and {@code pav:createdOn} (FR-META-01,
+   * feature 025, ADR 0052).
    */
   static Model datasetModel(TenantConfiguration tenant, String datasetUri) {
     Model model = ModelFactory.createDefaultModel();
@@ -160,6 +168,11 @@ public class DatasetDescriptionHandler {
     model.add(subject, RDF.type, VOID.Dataset);
     model.add(subject, RDF.type, DCAT.Dataset);
     if (dataset != null) {
+      if (dataset.version() != null || dataset.releaseDate() != null) {
+        // Only declared when used, so an unversioned tenant's description is byte for byte the
+        // same as before feature 025.
+        model.setNsPrefix("pav", PAV_NS);
+      }
       if (dataset.title() != null) {
         model.add(subject, DCTerms.title, model.createLiteral(dataset.title()));
       }
@@ -171,6 +184,20 @@ public class DatasetDescriptionHandler {
       }
       if (dataset.licence() != null) {
         model.add(subject, DCTerms.license, model.createResource(dataset.licence().toString()));
+      }
+      if (dataset.version() != null) {
+        // FR-META-01 (feature 025): the version of the data, as a plain literal.
+        model.add(
+            subject,
+            model.createProperty(PAV_NS + "version"),
+            model.createLiteral(dataset.version()));
+      }
+      if (dataset.releaseDate() != null) {
+        // FR-META-01 (feature 025): the release date of the version, as an xsd:date literal.
+        model.add(
+            subject,
+            model.createProperty(PAV_NS + "createdOn"),
+            model.createTypedLiteral(dataset.releaseDate().toString(), XSDDatatype.XSDdate));
       }
       if (dataset.sparqlEndpoint() != null) {
         Resource service = model.createResource(tenant.base() + "/sparql");
@@ -222,7 +249,14 @@ public class DatasetDescriptionHandler {
     }
   }
 
-  /** A weak entity tag over the serialised description and the tenant, like ADR 0020's tags. */
+  /**
+   * A weak entity tag over the serialised description, the tenant and its configured data version,
+   * like ADR 0020's tags. The version and the release date are hashed in explicitly, next to the
+   * serialised description that already carries them as {@code pav:version} and {@code
+   * pav:createdOn} (FR-META-01, feature 025): a new data version changes the tag even when every
+   * other fact of the description stays the same, so caches revalidate exactly when the data
+   * version moves.
+   */
   private String weakTag(Model model) {
     ByteArrayOutputStream buffer = new ByteArrayOutputStream();
     RDFDataMgr.write(buffer, model, Lang.TURTLE);
@@ -230,12 +264,30 @@ public class DatasetDescriptionHandler {
       byte[] digest =
           MessageDigest.getInstance("SHA-1")
               .digest(
-                  (tenant.id() + buffer.toString(StandardCharsets.UTF_8))
+                  (tenant.id()
+                          + "\n"
+                          + configuredVersion()
+                          + "\n"
+                          + configuredReleaseDate()
+                          + "\n"
+                          + buffer.toString(StandardCharsets.UTF_8))
                       .getBytes(StandardCharsets.UTF_8));
       return "W/\"" + HexFormat.of().formatHex(digest) + "\"";
     } catch (NoSuchAlgorithmException exception) {
       throw new IllegalStateException(exception);
     }
+  }
+
+  /** The tenant's configured data version, or the empty string when it configures none. */
+  private String configuredVersion() {
+    TenantConfiguration.DatasetMetadata dataset = tenant.dataset();
+    return dataset != null && dataset.version() != null ? dataset.version() : "";
+  }
+
+  /** The tenant's configured release date as an ISO string, or the empty string when absent. */
+  private String configuredReleaseDate() {
+    TenantConfiguration.DatasetMetadata dataset = tenant.dataset();
+    return dataset != null && dataset.releaseDate() != null ? dataset.releaseDate().toString() : "";
   }
 
   /**

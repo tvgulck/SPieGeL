@@ -1,6 +1,7 @@
 package be.vlaanderen.omgeving.spiegel.adapter.in.rest.configuration;
 
 import java.net.URI;
+import java.time.LocalDate;
 import java.util.List;
 
 /**
@@ -33,8 +34,10 @@ import java.util.List;
  *     {@code [nl, en]}; the first is the default language. Empty when the tenant configures none,
  *     in which case the page language is {@code nl}
  * @param dataset the tenant's dataset metadata for the dataset description served at {@code
- *     /.well-known/void} (FR-META-01) and the licence header and footer (FR-META-02); {@code null}
- *     when the tenant configures none of it
+ *     /.well-known/void} (FR-META-01), the licence header and footer (FR-META-02) and the data
+ *     version that flows into the description, the sitemap's {@code lastmod} and the description's
+ *     entity tag (FR-META-01, FR-HTML-16, feature 025); {@code null} when the tenant configures
+ *     none of it
  * @param examples the tenant's example SPARQL queries (FR-SPARQL-04), listed on the front page and
  *     the {@code /sparql} editor page and opened in the editor through their URL; empty when the
  *     tenant configures none
@@ -68,9 +71,30 @@ public record TenantConfiguration(
    * The dataset metadata of a tenant: the fixed facts of its dataset description at {@code
    * /.well-known/void} (FR-META-01) and of its licence references (FR-META-02). Every field may be
    * {@code null}; the dataset description omits what is absent.
+   *
+   * <p>The insertion position of the data version (feature 025) is deliberate: {@code version} and
+   * {@code releaseDate} sit with the other <em>configured</em> facts (title, description,
+   * publisher, licence), directly after {@code licence}, and before {@code sparqlEndpoint}, which
+   * is the one <em>derived</em> fact (the access point of the tenant's default data source, mapped
+   * by the bootstrap) and therefore stays last. Call sites of the canonical constructor pass {@code
+   * null, null} between {@code licence} and {@code sparqlEndpoint} when they configure no data
+   * version.
+   *
+   * @param version the version of the tenant's data, e.g. {@code "2026.01"} (FR-META-01): published
+   *     as {@code pav:version} on the dataset resource and part of the description's weak entity
+   *     tag, so a new data version changes the tag
+   * @param releaseDate the ISO release date of the tenant's data (FR-META-01, FR-HTML-16):
+   *     published as {@code pav:createdOn} on the dataset resource and used as the {@code lastmod}
+   *     of every sitemap entry, which falls back to the compute date when absent
    */
   public record DatasetMetadata(
-      String title, String description, URI publisher, URI licence, URI sparqlEndpoint) {}
+      String title,
+      String description,
+      URI publisher,
+      URI licence,
+      String version,
+      LocalDate releaseDate,
+      URI sparqlEndpoint) {}
 
   /**
    * One example SPARQL query of a tenant (FR-SPARQL-04): an {@code .rq} file under version control,

@@ -97,7 +97,8 @@ class SitemapAndRobotsIntegrationTest {
               List.of(),
               TenantConfiguration.DEFAULT_PAGE_SIZE,
               Map.of(),
-              new TenantConfiguration.DatasetMetadata("Example domain", null, null, null, null),
+              new TenantConfiguration.DatasetMetadata(
+                  "Example domain", null, null, null, null, null, null),
               "store",
               Map.of(),
               List.of("nl"),

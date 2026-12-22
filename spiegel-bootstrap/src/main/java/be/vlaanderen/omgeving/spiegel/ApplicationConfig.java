@@ -96,7 +96,9 @@ public class ApplicationConfig {
   /**
    * Maps the tenant's dataset metadata (FR-META-01, FR-META-02), or {@code null} when the tenant
    * configures none of it. The SPARQL endpoint of the tenant's default data source, when that is a
-   * SPARQL data source, is published as the dataset's access point.
+   * SPARQL data source, is published as the dataset's access point. The configured data version and
+   * release date (feature 025) flow into the description as {@code pav:version} and {@code
+   * pav:createdOn}, into the sitemap's {@code lastmod} and into the description's entity tag.
    */
   private static TenantConfiguration.DatasetMetadata datasetMetadataOf(
       TenantProperties tenant, Map<String, DataSourceProperties> dataSources) {
@@ -111,11 +113,19 @@ public class ApplicationConfig {
         && tenant.description() == null
         && tenant.publisher() == null
         && tenant.licence() == null
+        && tenant.version() == null
+        && tenant.releaseDate() == null
         && sparqlEndpoint == null) {
       return null;
     }
     return new TenantConfiguration.DatasetMetadata(
-        tenant.title(), tenant.description(), tenant.publisher(), tenant.licence(), sparqlEndpoint);
+        tenant.title(),
+        tenant.description(),
+        tenant.publisher(),
+        tenant.licence(),
+        tenant.version(),
+        tenant.releaseDate(),
+        sparqlEndpoint);
   }
 
   /**
