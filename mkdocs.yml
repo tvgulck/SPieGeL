@@ -146,6 +146,7 @@ nav:
       - 0051 Images are rendered server-side with configured renditions and CSP hosts: adr/0051-images-are-rendered-server-side-with-configured-renditions-and-csp-hosts.md
       - 0052 The data version flows into description, sitemap and ETag: adr/0052-the-data-version-is-configured-and-flows-into-description-sitemap-and-etag.md
       - 0053 The portal discovers domains from the catalogue, with a configurable source: adr/0053-the-portal-discovers-domains-from-the-catalogue-with-a-configurable-source.md
+      - 0054 External vocabulary labels come from configured extracts, with prefixed-name fallback: adr/0054-external-vocabulary-labels-come-from-configured-extracts-with-prefixed-name-fallback.md
       - Template: adr/template.md
   - Specifications:
       - 001 Dereference a resource as RDF:
@@ -200,3 +201,5 @@ nav:
           - Specification: specs/025-data-version/spec.md
       - 026 Portal discovery from the catalogue:
           - Specification: specs/026-portal-discovery/spec.md
+      - 027 Labels of external vocabularies:
+          - Specification: specs/027-vocabulary-labels/spec.md
