@@ -147,6 +147,7 @@ nav:
       - 0052 The data version flows into description, sitemap and ETag: adr/0052-the-data-version-is-configured-and-flows-into-description-sitemap-and-etag.md
       - 0053 The portal discovers domains from the catalogue, with a configurable source: adr/0053-the-portal-discovers-domains-from-the-catalogue-with-a-configurable-source.md
       - 0054 External vocabulary labels come from configured extracts, with prefixed-name fallback: adr/0054-external-vocabulary-labels-come-from-configured-extracts-with-prefixed-name-fallback.md
+      - 0055 Page layouts are selected by type or URI pattern from configuration: adr/0055-page-layouts-are-selected-by-type-or-uri-pattern-from-configuration.md
       - Template: adr/template.md
   - Specifications:
       - 001 Dereference a resource as RDF:
@@ -203,3 +204,5 @@ nav:
           - Specification: specs/026-portal-discovery/spec.md
       - 027 Labels of external vocabularies:
           - Specification: specs/027-vocabulary-labels/spec.md
+      - 028 A own page layout per kind of resource or URI pattern:
+          - Specification: specs/028-page-layouts/spec.md
