@@ -117,6 +117,17 @@ import java.util.Map;
  *     dumps}</strong> (which feature 029 appended after {@code layouts}) as ONE component (the
  *     {@link HierarchyProperties} group record), so every existing positional argument keeps its
  *     meaning.
+ * @param renderRules the tenant's data-dependent rendering rules (FR-HTML-06, feature 031): the
+ *     first rule whose {@code datatype} matches a literal's datatype or whose {@code predicate}
+ *     matches the statement's predicate selects how the literal is rendered on the HTML pages; when
+ *     no rule matches, the literal's lexical form is shown. The shipped defaults (a {@code date}
+ *     rule for {@code xsd:date} and {@code xsd:dateTime}, a {@code boolean} rule for {@code
+ *     xsd:boolean}) stay active unless the tenant redeclares them, e.g. with renderer {@code
+ *     default} to disable one; empty when the tenant configures none
+ *     <p>Insertion position (feature 031): {@code renderRules} is <strong>appended after {@code
+ *     hierarchy}</strong> (which feature 030 appended after {@code dumps}) as ONE component (the
+ *     {@link RenderRulesProperties} group record), so every existing positional argument keeps its
+ *     meaning.
  */
 public record TenantProperties(
     URI base,
@@ -148,7 +159,8 @@ public record TenantProperties(
     LayoutsProperties layouts,
     List<AccessPointProperties> eventStreams,
     List<AccessPointProperties> dumps,
-    HierarchyProperties hierarchy) {
+    HierarchyProperties hierarchy,
+    RenderRulesProperties renderRules) {
 
   /**
    * The page size of a large property's list when the tenant configures none (ADR 0015, decision
@@ -192,6 +204,9 @@ public record TenantProperties(
     }
     if (dumps == null) {
       dumps = List.of();
+    }
+    if (renderRules == null) {
+      renderRules = new RenderRulesProperties(List.of());
     }
   }
 
@@ -254,6 +269,26 @@ public record TenantProperties(
    * @param maxNodes the maximum number of nodes the hierarchy query may return; 100 when omitted
    */
   public record HierarchyProperties(Boolean enabled, Integer maxDepth, Integer maxNodes) {}
+
+  /**
+   * The data-dependent rendering rules of a tenant (FR-HTML-06, feature 031), evaluated in order
+   * when a literal value is rendered on the HTML pages: the first matching rule selects its
+   * renderer; when no rule matches, the literal's lexical form is shown.
+   */
+  public record RenderRulesProperties(List<RenderRuleProperties> rules) {
+    public RenderRulesProperties {
+      rules = rules == null ? List.of() : List.copyOf(rules);
+    }
+  }
+
+  /**
+   * One data-dependent rendering rule (FR-HTML-06, feature 031): a {@code renderer} kind ({@code
+   * date}, {@code boolean} or {@code default}) and exactly one selector — either a {@code datatype}
+   * (a full IRI or a prefixed name, matched against the literal's datatype) or a {@code predicate}
+   * (a full IRI or a prefixed name, matched against the statement's predicate). Validated when the
+   * bootstrap maps the properties to the web adapter's configuration.
+   */
+  public record RenderRuleProperties(String datatype, String predicate, String renderer) {}
 
   /**
    * One page-layout rule (FR-HTML-03, feature 028): a {@code template} (a Thymeleaf template name)

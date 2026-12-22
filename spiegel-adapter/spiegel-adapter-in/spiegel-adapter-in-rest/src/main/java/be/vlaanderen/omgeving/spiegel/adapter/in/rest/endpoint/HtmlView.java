@@ -1,5 +1,6 @@
 package be.vlaanderen.omgeving.spiegel.adapter.in.rest.endpoint;
 
+import be.vlaanderen.omgeving.spiegel.adapter.in.rest.configuration.TenantConfiguration;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
@@ -34,6 +35,11 @@ import org.apache.jena.vocabulary.SKOS;
  * VocabularyLabels} (reviewed extracts of external vocabularies), then a prefixed name when the
  * tenant's prefix map knows the namespace, else the full IRI. Property and object labels both
  * benefit; vocabularies are never fetched from the web.
+ *
+ * <p>Feature 031 (FR-HTML-06): a literal value is rendered by the tenant's data-dependent rendering
+ * rules ({@link DataDrivenRendering}) — the first rule whose datatype or predicate matches selects
+ * the renderer, then the shipped defaults (dates as {@code yyyy-MM-dd}, booleans as {@code
+ * yes}/{@code no}); when no rule matches, the lexical form is shown, as before.
  */
 public final class HtmlView {
 
@@ -124,6 +130,38 @@ public final class HtmlView {
       String imageUrlTemplate,
       Map<String, String> prefixes,
       VocabularyLabels vocabularyLabels) {
+    return of(
+        model,
+        rootUri,
+        documentUri,
+        licence,
+        languages,
+        pageLang,
+        imageProperties,
+        imageUrlTemplate,
+        prefixes,
+        vocabularyLabels,
+        TenantConfiguration.RenderRules.EMPTY);
+  }
+
+  /**
+   * The template model of the description or list page of {@code rootUri}, with the tenant's
+   * data-dependent rendering rules (FR-HTML-06, feature 031) next to the label sources: {@code
+   * renderRules} select how a literal value is rendered — the first matching rule wins, then the
+   * shipped defaults; when no rule matches, the literal's lexical form is shown, as before.
+   */
+  public static Map<String, Object> of(
+      Model model,
+      String rootUri,
+      String documentUri,
+      String licence,
+      List<String> languages,
+      String pageLang,
+      List<String> imageProperties,
+      String imageUrlTemplate,
+      Map<String, String> prefixes,
+      VocabularyLabels vocabularyLabels,
+      TenantConfiguration.RenderRules renderRules) {
     Map<String, Object> view = new LinkedHashMap<>();
     view.put("resourceUri", rootUri);
     view.put("documentUri", documentUri);
@@ -142,7 +180,8 @@ public final class HtmlView {
             imageIris(imageProperties, prefixes),
             imageUrlTemplate,
             vocabularyLabels,
-            prefixes));
+            prefixes,
+            renderRules));
     view.put("listLinks", listLinks(model, documentUri));
     // Feature 023 (FR-HTML-05): the inverse-relations block; the document handler overrides this
     // with the block of the page when the tenant declares inverse-able predicates.
@@ -269,7 +308,8 @@ public final class HtmlView {
       Set<String> imageIris,
       String imageUrlTemplate,
       VocabularyLabels vocabularyLabels,
-      Map<String, String> prefixes) {
+      Map<String, String> prefixes,
+      TenantConfiguration.RenderRules renderRules) {
     List<Map<String, Object>> rows = new ArrayList<>();
     for (Statement statement : model.listStatements(root, null, (RDFNode) null).toList()) {
       if (statement.getPredicate().equals(RDF.type)) {
@@ -282,7 +322,14 @@ public final class HtmlView {
       row.put(
           "values",
           valueViews(
-              model, statement, priority, imageIris, imageUrlTemplate, vocabularyLabels, prefixes));
+              model,
+              statement,
+              priority,
+              imageIris,
+              imageUrlTemplate,
+              vocabularyLabels,
+              prefixes,
+              renderRules));
       rows.add(row);
     }
     return rows;
@@ -295,7 +342,8 @@ public final class HtmlView {
       Set<String> imageIris,
       String imageUrlTemplate,
       VocabularyLabels vocabularyLabels,
-      Map<String, String> prefixes) {
+      Map<String, String> prefixes,
+      TenantConfiguration.RenderRules renderRules) {
     List<Map<String, Object>> views = new ArrayList<>();
     Map<String, Object> view = new LinkedHashMap<>();
     // Every key is always present (null when unused): SpEL map access fails on absent keys.
@@ -306,7 +354,12 @@ public final class HtmlView {
     view.put("alt", null);
     RDFNode value = statement.getObject();
     if (value.isLiteral()) {
-      view.put("text", value.asLiteral().getString());
+      // FR-HTML-06 (feature 031): the tenant's rendering rules, then the shipped defaults, decide
+      // the text of a literal; no matching rule keeps the lexical form, as before.
+      view.put(
+          "text",
+          DataDrivenRendering.render(
+              value.asLiteral(), statement.getPredicate().getURI(), renderRules, prefixes));
     } else if (value.isResource() && value.asResource().isURIResource()) {
       String uri = value.asResource().getURI();
       view.put("text", labelOf(model, value.asResource(), priority, vocabularyLabels, prefixes));
@@ -327,7 +380,8 @@ public final class HtmlView {
               imageIris,
               imageUrlTemplate,
               vocabularyLabels,
-              prefixes));
+              prefixes,
+              renderRules));
     }
     views.add(view);
     return views;

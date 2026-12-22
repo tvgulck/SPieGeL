@@ -122,6 +122,7 @@ class PageLayoutsIntegrationTest {
                           "description-compact",
                           null,
                           "https://data\\.example\\.org/id/organisatie/.*"))),
+              null,
               null);
       return new WebAdapterConfiguration(List.of(example), List.of());
     }

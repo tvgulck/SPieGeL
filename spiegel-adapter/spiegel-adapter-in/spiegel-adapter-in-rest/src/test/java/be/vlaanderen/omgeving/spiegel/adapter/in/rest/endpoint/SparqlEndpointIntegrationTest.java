@@ -114,6 +114,7 @@ class SparqlEndpointIntegrationTest {
               List.of(),
               null,
               null,
+              null,
               null);
       return new WebAdapterConfiguration(List.of(example), List.of());
     }

@@ -726,7 +726,9 @@ public class DocumentEndpointHandler {
             tenant.imageProperties(),
             tenant.imageUrlTemplate(),
             tenant.prefixes(),
-            vocabularyLabels);
+            vocabularyLabels,
+            // FR-HTML-06 (feature 031): the tenant's rendering rules style literal values.
+            tenant.renderRules());
     // Feature 023 (FR-HTML-05): the inverse-relations block of a document page.
     view.put("inverseRelations", inverseRelations);
     // Feature 030 (FR-HTML-05): the thesaurus hierarchy block of a concept scheme page.

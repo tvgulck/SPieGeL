@@ -106,6 +106,16 @@ import java.util.List;
  *     layouts}</strong> (which feature 028 appended after {@code labelSources}) as ONE component
  *     (the {@link Hierarchy} group record), so every existing positional argument keeps its
  *     meaning.
+ * @param renderRules the tenant's data-dependent rendering rules (FR-HTML-06, feature 031): the
+ *     first rule whose {@code datatype} matches the literal's datatype or whose {@code predicate}
+ *     matches the statement's predicate selects how the literal is rendered on the HTML pages; when
+ *     no rule matches, the literal's lexical form is shown. The shipped defaults (a {@code date}
+ *     rule for {@code xsd:date} and {@code xsd:dateTime}, a {@code boolean} rule for {@code
+ *     xsd:boolean}) stay active unless the tenant redeclares them, e.g. with renderer {@code
+ *     default} to disable one; {@link RenderRules#EMPTY} when the tenant configures none
+ *     <p>Insertion position (feature 031): {@code renderRules} is <strong>appended after {@code
+ *     hierarchy}</strong> (which feature 030 appended after {@code layouts}) as ONE component (the
+ *     {@link RenderRules} group record), so every existing positional argument keeps its meaning.
  */
 public record TenantConfiguration(
     String id,
@@ -132,7 +142,8 @@ public record TenantConfiguration(
     List<String> imageHosts,
     LabelSources labelSources,
     Layouts layouts,
-    Hierarchy hierarchy) {
+    Hierarchy hierarchy,
+    RenderRules renderRules) {
 
   /**
    * The dataset metadata of a tenant: the fixed facts of its dataset description at {@code
@@ -310,6 +321,74 @@ public record TenantConfiguration(
     }
   }
 
+  /**
+   * The data-dependent rendering rules of a tenant (FR-HTML-06, feature 031), evaluated in order
+   * when a literal value is rendered on the HTML pages: the first rule whose {@code datatype}
+   * matches the literal's datatype or whose {@code predicate} matches the statement's predicate
+   * selects the renderer; when no rule matches, the literal's lexical form is shown, as before. The
+   * shipped defaults stay active unless the tenant redeclares them.
+   */
+  public record RenderRules(List<RenderRule> rules) {
+
+    /** The rendering rules of a tenant that configures none: only the shipped defaults apply. */
+    public static final RenderRules EMPTY = new RenderRules(List.of());
+
+    public RenderRules {
+      rules = rules == null ? List.of() : List.copyOf(rules);
+    }
+  }
+
+  /**
+   * One data-dependent rendering rule (FR-HTML-06, feature 031): a {@code renderer} kind and
+   * exactly one selector — either a {@code datatype} (a full IRI or a prefixed name expanded with
+   * the tenant's prefix map, matched against the literal's datatype) or a {@code predicate} (a full
+   * IRI or a prefixed name, matched against the statement's predicate). The supported renderer
+   * kinds of phase 1 are {@link #RENDERER_DATE} (an {@code xsd:date} or {@code xsd:dateTime}
+   * literal as an ISO date only, {@code yyyy-MM-dd}), {@link #RENDERER_BOOLEAN} (an {@code
+   * xsd:boolean} literal as {@code yes}/{@code no} instead of {@code true}/{@code false}) and
+   * {@link #RENDERER_DEFAULT} (the lexical form, as before — this is how a tenant disables a
+   * shipped default rule by redeclaring it). A rule whose selector's prefix is not configured
+   * matches nothing — a misconfiguration the page must not fail on, as with the image properties of
+   * FR-HTML-14.
+   */
+  public record RenderRule(String datatype, String predicate, String renderer) {
+
+    /** Renderer kind: the literal's lexical form, as before feature 031. */
+    public static final String RENDERER_DEFAULT = "default";
+
+    /**
+     * Renderer kind: an ISO date only ({@code yyyy-MM-dd}) for {@code xsd:date}/{@code
+     * xsd:dateTime} literals.
+     */
+    public static final String RENDERER_DATE = "date";
+
+    /** Renderer kind: {@code yes}/{@code no} for {@code xsd:boolean} literals. */
+    public static final String RENDERER_BOOLEAN = "boolean";
+
+    public RenderRule {
+      datatype = datatype == null || datatype.isBlank() ? null : datatype;
+      predicate = predicate == null || predicate.isBlank() ? null : predicate;
+      if ((datatype == null) == (predicate == null)) {
+        throw new IllegalArgumentException(
+            "A render rule needs exactly one of datatype or predicate: " + renderer);
+      }
+      if (renderer == null
+          || (!renderer.equals(RENDERER_DEFAULT)
+              && !renderer.equals(RENDERER_DATE)
+              && !renderer.equals(RENDERER_BOOLEAN))) {
+        throw new IllegalArgumentException(
+            "A render rule's renderer must be "
+                + RENDERER_DEFAULT
+                + ", "
+                + RENDERER_DATE
+                + " or "
+                + RENDERER_BOOLEAN
+                + ": "
+                + renderer);
+      }
+    }
+  }
+
   /** The default front-page blocks (FR-HTML-09): DCAT catalogues, SKOS concept schemes, classes. */
   public static final List<Block> DEFAULT_BLOCKS =
       List.of(
@@ -427,6 +506,7 @@ public record TenantConfiguration(
     labelSources = labelSources == null ? LabelSources.EMPTY : labelSources;
     layouts = layouts == null ? Layouts.EMPTY : layouts;
     hierarchy = hierarchy == null ? Hierarchy.DEFAULT : hierarchy;
+    renderRules = renderRules == null ? RenderRules.EMPTY : renderRules;
   }
 
   /** Constructor without a JSON-LD context, large properties or page size. */
@@ -472,6 +552,7 @@ public record TenantConfiguration(
         List.of(),
         null,
         null,
+        null,
         null);
   }
 
@@ -508,6 +589,7 @@ public record TenantConfiguration(
         List.of(),
         null,
         List.of(),
+        null,
         null,
         null,
         null);
@@ -549,6 +631,7 @@ public record TenantConfiguration(
         List.of(),
         null,
         null,
+        null,
         null);
   }
 
@@ -584,6 +667,7 @@ public record TenantConfiguration(
         List.of(),
         null,
         List.of(),
+        null,
         null,
         null,
         null);
@@ -627,6 +711,7 @@ public record TenantConfiguration(
         List.of(),
         null,
         List.of(),
+        null,
         null,
         null,
         null);
@@ -678,6 +763,7 @@ public record TenantConfiguration(
         imageHosts,
         null,
         null,
+        null,
         null);
   }
 
@@ -725,6 +811,7 @@ public record TenantConfiguration(
         null,
         List.of(),
         labelSources,
+        null,
         null,
         null);
   }

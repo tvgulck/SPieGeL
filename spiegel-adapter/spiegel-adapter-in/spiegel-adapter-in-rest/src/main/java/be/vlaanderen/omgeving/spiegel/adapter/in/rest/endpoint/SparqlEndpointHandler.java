@@ -273,7 +273,9 @@ public class SparqlEndpointHandler {
               tenant.imageProperties(),
               tenant.imageUrlTemplate(),
               tenant.prefixes(),
-              vocabularyLabels);
+              vocabularyLabels,
+              // FR-HTML-06 (feature 031): the tenant's rendering rules style literal values.
+              tenant.renderRules());
       // FR-HTML-04 (feature 017): the result page carries its data as JSON-LD and alternates.
       HtmlEmbed.enrich(view, model, request, serviceUri, tenant);
       String html = templateEngine.process("description", new Context(Locale.ENGLISH, view));

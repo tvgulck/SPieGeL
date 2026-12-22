@@ -157,6 +157,19 @@ spiegel:
       #       type: skos:Concept
       #     - template: description-compact
       #       pattern: "https://data\\.omgeving\\.vlaanderen\\.be/id/organisatie/.*"
+      # Data-dependent rendering rules for literal values (feature 031, FR-HTML-06): the first
+      # matching rule selects how a literal is rendered on the HTML pages; without a match the
+      # lexical form is shown. A rule has a 'renderer' ('date': xsd:date/xsd:dateTime as
+      # yyyy-MM-dd, 'boolean': xsd:boolean as yes/no, 'default': the lexical form) and exactly one
+      # selector: 'datatype' or 'predicate' (a full IRI or a prefixed name). The shipped defaults
+      # (date for xsd:date and xsd:dateTime, boolean for xsd:boolean) stay active unless a rule
+      # redeclares the same selector, e.g. with renderer 'default' to disable one.
+      # render-rules:
+      #   rules:
+      #     - datatype: xsd:boolean
+      #       renderer: default
+      #     - predicate: "https://example.org/ns/reviewDate"
+      #       renderer: date
       endpoints:
         # The default redirect /id/{concept}/{id} -> /doc/{concept}/{id} (ADR 0031, decision 13),
         # spelled out so the static endpoint below can be added next to it.

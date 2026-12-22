@@ -153,7 +153,8 @@ class ThesaurusHierarchyIntegrationTest {
           List.of(),
           null,
           null,
-          hierarchyEnabled ? new TenantConfiguration.Hierarchy(true, 3, 100) : null);
+          hierarchyEnabled ? new TenantConfiguration.Hierarchy(true, 3, 100) : null,
+          null);
     }
 
     @Bean

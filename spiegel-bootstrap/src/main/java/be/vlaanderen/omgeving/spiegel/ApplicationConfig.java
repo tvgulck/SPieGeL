@@ -99,7 +99,8 @@ public class ApplicationConfig {
         tenant.imageHosts(),
         labelSourcesOf(tenant),
         layoutsOf(tenant),
-        hierarchyOf(tenant));
+        hierarchyOf(tenant),
+        renderRulesOf(tenant));
   }
 
   /**
@@ -268,6 +269,26 @@ public class ApplicationConfig {
         hierarchy.maxNodes() != null
             ? hierarchy.maxNodes()
             : TenantConfiguration.Hierarchy.DEFAULT_MAX_NODES);
+  }
+
+  /**
+   * Maps the tenant's data-dependent rendering rules (FR-HTML-06, feature 031) to the web adapter's
+   * type; empty when the tenant configures none, in which case only the shipped defaults apply. A
+   * rule that is invalid (no renderer or an unknown one, both or neither of datatype and predicate)
+   * fails the boot here, at the mapping.
+   */
+  private static TenantConfiguration.RenderRules renderRulesOf(TenantProperties tenant) {
+    TenantProperties.RenderRulesProperties renderRules = tenant.renderRules();
+    if (renderRules == null || renderRules.rules() == null) {
+      return TenantConfiguration.RenderRules.EMPTY;
+    }
+    return new TenantConfiguration.RenderRules(
+        renderRules.rules().stream()
+            .map(
+                rule ->
+                    new TenantConfiguration.RenderRule(
+                        rule.datatype(), rule.predicate(), rule.renderer()))
+            .toList());
   }
 
   private static Map<String, EndpointProperties> endpointsOf(TenantProperties tenant) {
