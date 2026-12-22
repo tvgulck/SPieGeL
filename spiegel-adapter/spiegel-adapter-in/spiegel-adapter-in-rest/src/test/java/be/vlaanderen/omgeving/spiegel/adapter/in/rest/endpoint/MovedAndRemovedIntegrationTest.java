@@ -101,7 +101,10 @@ class MovedAndRemovedIntegrationTest {
               List.of(),
               List.of(),
               null,
-              null);
+              null,
+              List.of(),
+              null,
+              List.of());
       return new WebAdapterConfiguration(List.of(example), List.of());
     }
 

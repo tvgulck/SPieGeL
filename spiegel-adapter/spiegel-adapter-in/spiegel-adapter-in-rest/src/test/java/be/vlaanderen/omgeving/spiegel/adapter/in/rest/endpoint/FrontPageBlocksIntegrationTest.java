@@ -103,7 +103,10 @@ class FrontPageBlocksIntegrationTest {
                   new TenantConfiguration.Block("Broken block", "SELECT FAIL", 100)),
               List.of(),
               null,
-              null);
+              null,
+              List.of(),
+              null,
+              List.of());
       return new WebAdapterConfiguration(List.of(example), List.of());
     }
 

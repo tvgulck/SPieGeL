@@ -62,6 +62,25 @@ import java.util.List;
  *     <p>Insertion position (feature 026): {@code portalSource} and {@code portalQuery} are
  *     appended after {@code sitemapQueries}, so the positional meaning of every existing component
  *     and of the convenience constructors is unchanged.
+ * @param imageProperties the tenant's image properties as prefixed names, e.g. {@code
+ *     foaf:depiction} (FR-HTML-14, feature 024): a value of one of these predicates is rendered as
+ *     an {@code <img>} on the HTML pages instead of only a link; {@link #DEFAULT_IMAGE_PROPERTIES}
+ *     when the tenant configures none. The prefixed names are expanded with the tenant's {@code
+ *     prefixes} map; a property whose prefix is not configured matches nothing.
+ * @param imageUrlTemplate the tenant's rendition URL template for images (FR-HTML-14), with the
+ *     {@code {uri}} placeholder replaced by the URL-encoded image URI, e.g. a thumbnail service;
+ *     {@code null} when the tenant configures none, in which case the image URI itself is the
+ *     {@code src}
+ * @param imageHosts the host names that serve the tenant's images (FR-HTML-14): they are added to
+ *     the {@code img-src} directive of the Content-Security-Policy of the HTML pages, next to
+ *     {@code 'self'}; empty when the tenant configures none
+ *     <p>Insertion position (feature 024): the three image settings are <strong>appended after
+ *     {@code portalQuery}</strong> (which feature 026 appended after {@code sitemapQueries}), not
+ *     inserted among the earlier components. This record grew by appending (examples, blocks,
+ *     sitemapQueries, portalSource/portalQuery), and inserting a component in the middle is what
+ *     caused the semantic merge conflict of features 021/022/023: every existing positional
+ *     argument keeps its meaning only when new components go last. The three belong together as
+ *     the image-rendering group of FR-HTML-14.
  */
 public record TenantConfiguration(
     String id,
@@ -82,7 +101,10 @@ public record TenantConfiguration(
     List<Block> blocks,
     List<Block> sitemapQueries,
     String portalSource,
-    String portalQuery) {
+    String portalQuery,
+    List<String> imageProperties,
+    String imageUrlTemplate,
+    List<String> imageHosts) {
 
   /**
    * The dataset metadata of a tenant: the fixed facts of its dataset description at {@code
@@ -207,6 +229,14 @@ public record TenantConfiguration(
           + " OPTIONAL { ?s <http://purl.org/dc/terms/description> ?description } }"
           + " ORDER BY ?s";
 
+  /**
+   * The default image properties (FR-HTML-14, feature 024): {@code foaf:depiction}, {@code
+   * schema:image} and {@code foaf:img}. The bootstrap applies them when a tenant configures no
+   * {@code image-properties}; they only match when the tenant's prefix map declares the prefix.
+   */
+  public static final List<String> DEFAULT_IMAGE_PROPERTIES =
+      List.of("foaf:depiction", "schema:image", "foaf:img");
+
   public TenantConfiguration {
     largeProperties = largeProperties == null ? List.of() : List.copyOf(largeProperties);
     inverseProperties = inverseProperties == null ? List.of() : List.copyOf(inverseProperties);
@@ -231,6 +261,8 @@ public record TenantConfiguration(
               + portalSource);
     }
     portalQuery = portalQuery == null || portalQuery.isBlank() ? DEFAULT_PORTAL_QUERY : portalQuery;
+    imageProperties = imageProperties == null ? List.of() : List.copyOf(imageProperties);
+    imageHosts = imageHosts == null ? List.of() : List.copyOf(imageHosts);
   }
 
   /** Constructor without a JSON-LD context, large properties or page size. */
@@ -270,7 +302,7 @@ public record TenantConfiguration(
         null,
         null,
         null,
-        null);
+        null, List.of(), null, List.of());
   }
 
   /** Constructor without a prefix map. */
@@ -302,7 +334,7 @@ public record TenantConfiguration(
         null,
         null,
         null,
-        null);
+        null, List.of(), null, List.of());
   }
 
   /** Constructor without dataset metadata. */
@@ -335,7 +367,7 @@ public record TenantConfiguration(
         null,
         null,
         null,
-        null);
+        null, List.of(), null, List.of());
   }
 
   /** Constructor with large properties and the default page size. */
@@ -366,7 +398,7 @@ public record TenantConfiguration(
         null,
         null,
         null,
-        null);
+        null, List.of(), null, List.of());
   }
 
   /**
@@ -403,6 +435,52 @@ public record TenantConfiguration(
         null,
         null,
         null,
-        null);
+        null, List.of(), null, List.of());
+  }
+
+  /**
+   * Constructor with the image settings of FR-HTML-14 (feature 024) next to the large and inverse
+   * properties, the page size and the prefix map: the image properties as prefixed names (expanded
+   * with {@code prefixes}), the rendition URL template with its {@code {uri}} placeholder ({@code
+   * null} for the image URI itself as {@code src}) and the image hosts of the Content Security
+   * Policy. The portal settings of feature 026 keep their defaults.
+   */
+  public TenantConfiguration(
+      String id,
+      URI base,
+      String matchHost,
+      String matchPathPrefix,
+      List<EndpointConfiguration> endpoints,
+      String jsonLdContext,
+      List<String> largeProperties,
+      List<String> inverseProperties,
+      int pageSize,
+      java.util.Map<String, String> prefixes,
+      List<String> imageProperties,
+      String imageUrlTemplate,
+      List<String> imageHosts) {
+    this(
+        id,
+        base,
+        matchHost,
+        matchPathPrefix,
+        endpoints,
+        jsonLdContext,
+        largeProperties,
+        inverseProperties,
+        pageSize,
+        prefixes,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        imageProperties,
+        imageUrlTemplate,
+        imageHosts);
   }
 }

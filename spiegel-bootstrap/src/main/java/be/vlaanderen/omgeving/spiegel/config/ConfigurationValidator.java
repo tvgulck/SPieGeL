@@ -237,6 +237,15 @@ public class ConfigurationValidator {
               + "portal-source must be configuration, catalogue or both (FR-HTML-08): "
               + tenant.portalSource());
     }
+    for (String imageProperty : tenant.imageProperties()) {
+      if (imageProperty == null || !imageProperty.contains(":")) {
+        violations.add(
+            prefix
+                + "image-properties entry '"
+                + imageProperty
+                + "' is not a prefixed name: it must contain ':' (FR-HTML-14)");
+      }
+    }
 
     Map<String, EndpointProperties> endpoints =
         tenant.endpoints() == null || tenant.endpoints().isEmpty()

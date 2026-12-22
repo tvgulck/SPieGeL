@@ -1,9 +1,13 @@
 package be.vlaanderen.omgeving.spiegel.adapter.in.rest.endpoint;
 
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import org.apache.jena.rdf.model.Model;
 import org.apache.jena.rdf.model.Property;
 import org.apache.jena.rdf.model.RDFNode;
@@ -19,10 +23,23 @@ import org.apache.jena.vocabulary.SKOS;
  * (its label in the tenant's language priority, then its type), its types, its properties as rows —
  * literals as text, IRIs as links when they live on the same host, blank nodes nested one level —
  * and the links to its paged lists. Everything is escaped by Thymeleaf ({@code th:} text).
+ *
+ * <p>Feature 024 (FR-HTML-14): a value whose predicate is one of the tenant's image properties is a
+ * picture — the row carries an {@code image} (the rendition URL) and an {@code alt} next to the
+ * {@code link} to the image's own URI, and the template renders an {@code <img>} written on the
+ * server, so the image shows without JavaScript.
  */
 public final class HtmlView {
 
   private HtmlView() {}
+
+  /** The label properties, in priority order (FR-HTML-10/12). */
+  private static final List<Property> LABEL_PROPERTIES =
+      List.of(RDFS.label, SKOS.prefLabel, DCTerms.title);
+
+  /** The description properties, in priority order, for the alt text of an image (FR-HTML-14). */
+  private static final List<Property> DESCRIPTION_PROPERTIES =
+      List.of(DCTerms.description, RDFS.comment);
 
   /** The template model of the description or list page of {@code rootUri}. */
   public static Map<String, Object> of(Model model, String rootUri, String documentUri) {
@@ -50,6 +67,26 @@ public final class HtmlView {
       String licence,
       List<String> languages,
       String pageLang) {
+    return of(model, rootUri, documentUri, licence, languages, pageLang, List.of(), null, Map.of());
+  }
+
+  /**
+   * The template model of the description or list page of {@code rootUri}, with the tenant's image
+   * settings (FR-HTML-14, feature 024) next to the licence and the page language: {@code
+   * imageProperties} are the image properties as prefixed names, expanded with the tenant's {@code
+   * prefixes} map, and {@code imageUrlTemplate} the rendition URL template with its {@code {uri}}
+   * placeholder ({@code null} when the image URI itself is the {@code src}).
+   */
+  public static Map<String, Object> of(
+      Model model,
+      String rootUri,
+      String documentUri,
+      String licence,
+      List<String> languages,
+      String pageLang,
+      List<String> imageProperties,
+      String imageUrlTemplate,
+      Map<String, String> prefixes) {
     Map<String, Object> view = new LinkedHashMap<>();
     view.put("resourceUri", rootUri);
     view.put("documentUri", documentUri);
@@ -59,7 +96,10 @@ public final class HtmlView {
     Resource root = model.createResource(rootUri);
     view.put("title", labelOf(model, root, priority));
     view.put("types", typeLabels(model, root, priority));
-    view.put("rows", propertyRows(model, root, priority));
+    view.put(
+        "rows",
+        propertyRows(
+            model, root, priority, imageIris(imageProperties, prefixes), imageUrlTemplate));
     view.put("listLinks", listLinks(model, documentUri));
     // Feature 023 (FR-HTML-05): the inverse-relations block; the document handler overrides this
     // with the block of the page when the tenant declares inverse-able predicates.
@@ -84,9 +124,21 @@ public final class HtmlView {
    * endpoint's page (feature 022).
    */
   static String labelOf(Model model, Resource resource, List<String> priority) {
+    String label = bestLiteral(model, resource, priority, LABEL_PROPERTIES);
+    return label != null ? label : resource.getURI();
+  }
+
+  /**
+   * The best literal among the given properties by the tenant's language priority: the literal
+   * whose language tag comes first in {@code priority} wins, a literal without language tag comes
+   * after all prioritised ones, any other literal after that; {@code null} when none of the
+   * properties has a literal.
+   */
+  private static String bestLiteral(
+      Model model, Resource resource, List<String> priority, List<Property> properties) {
     Statement best = null;
     int bestRank = Integer.MAX_VALUE;
-    for (Property property : List.of(RDFS.label, SKOS.prefLabel, DCTerms.title)) {
+    for (Property property : properties) {
       for (Statement statement :
           model.listStatements(resource, property, (RDFNode) null).toList()) {
         if (!statement.getObject().isLiteral()) {
@@ -99,7 +151,7 @@ public final class HtmlView {
         }
       }
     }
-    return best != null ? best.getString() : resource.getURI();
+    return best != null ? best.getString() : null;
   }
 
   /**
@@ -131,7 +183,11 @@ public final class HtmlView {
 
   /** One row per property of the resource: the predicate's label and its values. */
   private static List<Map<String, Object>> propertyRows(
-      Model model, Resource root, List<String> priority) {
+      Model model,
+      Resource root,
+      List<String> priority,
+      Set<String> imageIris,
+      String imageUrlTemplate) {
     List<Map<String, Object>> rows = new ArrayList<>();
     for (Statement statement : model.listStatements(root, null, (RDFNode) null).toList()) {
       if (statement.getPredicate().equals(RDF.type)) {
@@ -139,30 +195,102 @@ public final class HtmlView {
       }
       Map<String, Object> row = new LinkedHashMap<>();
       row.put("predicate", labelOf(model, statement.getPredicate(), priority));
-      row.put("values", valueViews(model, statement.getObject(), priority));
+      row.put("values", valueViews(model, statement, priority, imageIris, imageUrlTemplate));
       rows.add(row);
     }
     return rows;
   }
 
   private static List<Map<String, Object>> valueViews(
-      Model model, RDFNode value, List<String> priority) {
+      Model model,
+      Statement statement,
+      List<String> priority,
+      Set<String> imageIris,
+      String imageUrlTemplate) {
     List<Map<String, Object>> views = new ArrayList<>();
     Map<String, Object> view = new LinkedHashMap<>();
     // Every key is always present (null when unused): SpEL map access fails on absent keys.
     view.put("text", "");
     view.put("link", null);
     view.put("nested", null);
+    view.put("image", null);
+    view.put("alt", null);
+    RDFNode value = statement.getObject();
     if (value.isLiteral()) {
       view.put("text", value.asLiteral().getString());
     } else if (value.isResource() && value.asResource().isURIResource()) {
+      String uri = value.asResource().getURI();
       view.put("text", labelOf(model, value.asResource(), priority));
-      view.put("link", value.asResource().getURI());
+      view.put("link", uri);
+      if (imageIris.contains(statement.getPredicate().getURI())) {
+        // FR-HTML-14 (feature 024): a value of an image property is a picture. The page shows an
+        // <img> written on the server, linked to the image's own URI like any other value.
+        view.put("image", renditionUrl(imageUrlTemplate, uri));
+        view.put("alt", altOf(model, value.asResource(), priority));
+      }
     } else if (value.isAnon()) {
-      view.put("nested", propertyRows(model, value.asResource(), priority));
+      view.put(
+          "nested", propertyRows(model, value.asResource(), priority, imageIris, imageUrlTemplate));
     }
     views.add(view);
     return views;
+  }
+
+  /**
+   * The full IRIs of the tenant's image properties (FR-HTML-14): each prefixed name expanded with
+   * the tenant's prefix map. A property whose prefix is not configured matches nothing — a
+   * misconfiguration the page must not fail on.
+   */
+  private static Set<String> imageIris(List<String> imageProperties, Map<String, String> prefixes) {
+    Set<String> iris = new HashSet<>();
+    if (imageProperties == null) {
+      return iris;
+    }
+    for (String prefixedName : imageProperties) {
+      String iri = expand(prefixes, prefixedName);
+      if (iri != null) {
+        iris.add(iri);
+      }
+    }
+    return iris;
+  }
+
+  /**
+   * Expands a prefixed name to a full IRI with the tenant's prefix map, or {@code null} when its
+   * prefix is not configured.
+   */
+  private static String expand(Map<String, String> prefixes, String prefixedName) {
+    int colon = prefixedName.indexOf(':');
+    String prefix = colon > 0 ? prefixedName.substring(0, colon) : null;
+    String namespace = prefix != null && prefixes != null ? prefixes.get(prefix) : null;
+    return namespace == null ? null : namespace + prefixedName.substring(colon + 1);
+  }
+
+  /**
+   * The {@code src} of an image (FR-HTML-14): the rendition URL built from the tenant's URL
+   * template — the {@code {uri}} placeholder replaced by the URL-encoded image URI, so a thumbnail
+   * service can take the image URI as a query parameter — or the image URI itself when the tenant
+   * configures no template.
+   */
+  private static String renditionUrl(String imageUrlTemplate, String imageUri) {
+    if (imageUrlTemplate == null || imageUrlTemplate.isBlank()) {
+      return imageUri;
+    }
+    return imageUrlTemplate.replace("{uri}", URLEncoder.encode(imageUri, StandardCharsets.UTF_8));
+  }
+
+  /**
+   * The alt text of an image (FR-HTML-14): its label by the tenant's language priority, then its
+   * description ({@code dct:description}, {@code rdfs:comment}) by the same priority, else the
+   * image URI.
+   */
+  private static String altOf(Model model, Resource image, List<String> priority) {
+    String label = bestLiteral(model, image, priority, LABEL_PROPERTIES);
+    if (label != null) {
+      return label;
+    }
+    String description = bestLiteral(model, image, priority, DESCRIPTION_PROPERTIES);
+    return description != null ? description : image.getURI();
   }
 
   /** The list links of the document: its {@code hydra:view} targets. */

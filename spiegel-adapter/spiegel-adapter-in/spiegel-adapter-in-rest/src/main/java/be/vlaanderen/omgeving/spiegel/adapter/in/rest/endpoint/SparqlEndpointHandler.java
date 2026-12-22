@@ -257,14 +257,27 @@ public class SparqlEndpointHandler {
     }
     Model model = graphMapper.toJenaModel(result.graph());
     if (negotiation.html()) {
-      Map<String, Object> view = HtmlView.of(model, serviceUri, serviceUri, licenceOfTenant());
+      // FR-HTML-14 (feature 024): a value of one of the tenant's image properties renders as an
+      // <img>; the page language and label priority stay as they were (no negotiation here).
+      Map<String, Object> view =
+          HtmlView.of(
+              model,
+              serviceUri,
+              serviceUri,
+              licenceOfTenant(),
+              List.of(),
+              "nl",
+              tenant.imageProperties(),
+              tenant.imageUrlTemplate(),
+              tenant.prefixes());
       // FR-HTML-04 (feature 017): the result page carries its data as JSON-LD and alternates.
       HtmlEmbed.enrich(view, model, request, serviceUri, tenant);
       String html = templateEngine.process("description", new Context(Locale.ENGLISH, view));
       ResponseEntity.BodyBuilder response =
           ResponseEntity.ok()
               .contentType(ContentNegotiator.HTML_MEDIA_TYPE)
-              .header("Content-Security-Policy", "default-src 'self'; script-src 'unsafe-inline'");
+              // img-src allows the tenant's image hosts (FR-HTML-14, feature 024).
+              .header("Content-Security-Policy", ContentSecurityPolicy.of(tenant));
       if (negotiation.byAccept()) {
         response.header(HttpHeaders.VARY, HttpHeaders.ACCEPT);
       }

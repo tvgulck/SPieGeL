@@ -64,6 +64,21 @@ import java.util.Map;
  *     <p>Insertion position (feature 026): {@code portalSource} and {@code portalQuery} are
  *     appended after {@code sitemapQueries}, so the positional meaning of every existing component
  *     is unchanged.
+ * @param imageProperties the properties whose values are pictures, as prefixed names such as {@code
+ *     foaf:depiction} (FR-HTML-14): the HTML pages render such a value as an {@code <img>} instead
+ *     of only a link; the shared defaults ({@code foaf:depiction}, {@code schema:image}, {@code
+ *     foaf:img}) apply when the tenant configures none. The prefixed names are expanded with the
+ *     tenant's {@code prefixes} map
+ * @param imageUrlTemplate the rendition URL template for images (FR-HTML-14), with the {@code
+ *     {uri}} placeholder replaced by the URL-encoded image URI, e.g. a thumbnail service; may be
+ *     omitted, in which case the image URI itself is the {@code src} of the {@code <img>}
+ * @param imageHosts the host names that serve the tenant's images (FR-HTML-14): they are allowed
+ *     in the {@code img-src} directive of the Content-Security-Policy of the HTML pages, next to
+ *     {@code 'self'}; empty when the tenant configures none
+ *     <p>Insertion position (feature 024): like {@link
+ *     be.vlaanderen.omgeving.spiegel.adapter.in.rest.configuration.TenantConfiguration}, the three
+ *     image settings are <strong>appended after {@code portalQuery}</strong> so that every existing
+ *     positional argument keeps its meaning.
  */
 public record TenantProperties(
     URI base,
@@ -87,7 +102,10 @@ public record TenantProperties(
     List<BlockProperties> blocks,
     List<BlockProperties> sitemapQueries,
     String portalSource,
-    String portalQuery) {
+    String portalQuery,
+    List<String> imageProperties,
+    String imageUrlTemplate,
+    List<String> imageHosts) {
 
   /**
    * The page size of a large property's list when the tenant configures none (ADR 0015, decision
@@ -116,6 +134,12 @@ public record TenantProperties(
     }
     if (sitemapQueries == null) {
       sitemapQueries = List.of();
+    }
+    if (imageProperties == null) {
+      imageProperties = List.of();
+    }
+    if (imageHosts == null) {
+      imageHosts = List.of();
     }
   }
 

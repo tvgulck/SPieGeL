@@ -104,7 +104,10 @@ class MachineReadableHtmlIntegrationTest {
               List.of(),
               List.of(),
               null,
-              null);
+              null,
+              List.of(),
+              null,
+              List.of());
       return new WebAdapterConfiguration(List.of(example), List.of());
     }
 
@@ -166,7 +169,7 @@ class MachineReadableHtmlIntegrationTest {
                 header()
                     .string(
                         "Content-Security-Policy",
-                        "default-src 'self'; script-src 'unsafe-inline'"))
+                        "default-src 'self'; script-src 'unsafe-inline'; img-src 'self'"))
             .andReturn();
     String body = result.getResponse().getContentAsString();
     // The subject IRI is in the markup.

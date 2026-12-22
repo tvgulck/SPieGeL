@@ -92,7 +92,10 @@ public class ApplicationConfig {
         blocksOf(tenant),
         sitemapQueriesOf(tenant),
         tenant.portalSource(),
-        tenant.portalQuery());
+        tenant.portalQuery(),
+        imagePropertiesOf(tenant),
+        tenant.imageUrlTemplate(),
+        tenant.imageHosts());
   }
 
   /**
@@ -190,6 +193,16 @@ public class ApplicationConfig {
                 new TenantConfiguration.Block(
                     query.name(), query.query(), query.limit() != null ? query.limit() : 1000))
         .toList();
+  }
+
+  /**
+   * Maps the tenant's image properties (FR-HTML-14), or the shared defaults ({@code
+   * foaf:depiction}, {@code schema:image}, {@code foaf:img}) when the tenant configures none.
+   */
+  private static List<String> imagePropertiesOf(TenantProperties tenant) {
+    return tenant.imageProperties().isEmpty()
+        ? TenantConfiguration.DEFAULT_IMAGE_PROPERTIES
+        : tenant.imageProperties();
   }
 
   private static Map<String, EndpointProperties> endpointsOf(TenantProperties tenant) {

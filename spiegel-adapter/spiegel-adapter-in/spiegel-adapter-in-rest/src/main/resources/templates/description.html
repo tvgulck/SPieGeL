@@ -28,7 +28,8 @@
             <th th:text="${row.predicate}">predicate</th>
             <td>
               <span th:each="value : ${row.values}">
-                <a th:if="${value.link != null}" th:href="${value.link}" th:text="${value.text}">value</a>
+                <a th:if="${value.link != null and value.image == null}" th:href="${value.link}" th:text="${value.text}">value</a>
+                <a th:if="${value.image != null}" th:href="${value.link}"><img th:src="${value.image}" th:alt="${value.alt}"></a>
                 <span th:if="${value.link == null}" th:text="${value.text}">value</span>
                 <ul th:if="${value.nested != null}">
                   <li th:each="nested : ${value.nested}">

@@ -140,7 +140,7 @@ class HtmlRenderingIntegrationTest {
                 header()
                     .string(
                         "Content-Security-Policy",
-                        "default-src 'self'; script-src 'unsafe-inline'"))
+                        "default-src 'self'; script-src 'unsafe-inline'; img-src 'self'"))
             .andReturn();
     String body = result.getResponse().getContentAsString();
     assertThat(body).contains("Organisatie 42");

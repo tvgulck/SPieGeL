@@ -77,6 +77,13 @@ import org.thymeleaf.spring6.SpringTemplateEngine;
  * page: per declared predicate a bounded count of the referring resources and the link to its paged
  * list, read from the cached overview graph of the bare {@code ?_inverse} list.
  *
+ * <p>Feature 024 (FR-HTML-14) renders a value of one of the tenant's image properties ({@code
+ * image-properties}) as an {@code <img>} on the HTML page, written on the server: the {@code src}
+ * is the image URI or a rendition URL built from the tenant's {@code image-url-template}, the alt
+ * text comes from the image's label or description, and the image stays linked to its own URI. The
+ * tenant's {@code image-hosts} are allowed in the page's Content-Security-Policy {@code img-src}
+ * directive.
+ *
  * <p>A description links to its lists (ADR 0015, decision 5): when it holds values of a large
  * property, the document gets a {@code hydra:view} link to the list URI {@code
  * <doc>?_property=...}. The web adapter cannot expand the tenant's prefixes (they live in the
@@ -689,7 +696,10 @@ public class DocumentEndpointHandler {
             documentUri,
             licenceOfTenant(),
             tenant.languages(),
-            language.language());
+            language.language(),
+            tenant.imageProperties(),
+            tenant.imageUrlTemplate(),
+            tenant.prefixes());
     // Feature 023 (FR-HTML-05): the inverse-relations block of a document page.
     view.put("inverseRelations", inverseRelations);
     // FR-HTML-04 (feature 017): the page carries its data — subject IRI, alternate links, JSON-LD.
@@ -711,8 +721,9 @@ public class DocumentEndpointHandler {
                 linkHeaders(request, null, contextUri(), listQuery).toArray(new String[0]))
             .header(HttpHeaders.ACCESS_CONTROL_ALLOW_ORIGIN, "*")
             .header(HttpHeaders.ACCESS_CONTROL_EXPOSE_HEADERS, "Link, Location, Content-Location")
-            // script-src 'unsafe-inline' allows the embedded JSON-LD block (FR-HTML-04).
-            .header("Content-Security-Policy", "default-src 'self'; script-src 'unsafe-inline'")
+            // script-src 'unsafe-inline' allows the embedded JSON-LD block (FR-HTML-04);
+            // img-src allows the tenant's image hosts (FR-HTML-14, feature 024).
+            .header("Content-Security-Policy", ContentSecurityPolicy.of(tenant))
             .header(HttpHeaders.CONTENT_LANGUAGE, language.language());
     if (profileSelection.byHeader()) {
       response.header(HttpHeaders.VARY, ProfileNegotiator.ACCEPT_PROFILE_HEADER);

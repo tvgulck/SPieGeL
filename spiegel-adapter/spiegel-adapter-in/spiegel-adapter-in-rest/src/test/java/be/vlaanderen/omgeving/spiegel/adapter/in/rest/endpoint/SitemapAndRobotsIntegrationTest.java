@@ -110,7 +110,10 @@ class SitemapAndRobotsIntegrationTest {
                       "SELECT ?s WHERE { ?s a <http://www.w3.org/ns/dcat#Catalog> }",
                       1000)),
               null,
-              null);
+              null,
+              List.of(),
+              null,
+              List.of());
       // Non-production deployment: robots.txt disallows everything.
       return new WebAdapterConfiguration(List.of(example), List.of(), false);
     }

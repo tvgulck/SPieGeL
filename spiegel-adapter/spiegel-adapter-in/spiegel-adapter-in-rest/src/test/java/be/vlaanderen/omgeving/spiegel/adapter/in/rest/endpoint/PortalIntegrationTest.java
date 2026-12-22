@@ -132,7 +132,10 @@ class PortalIntegrationTest {
           List.of(),
           List.of(),
           null,
-          null);
+          null,
+          List.of(),
+          null,
+          List.of());
     }
 
     @Bean

@@ -102,7 +102,19 @@ public class DatasetDescriptionHandler {
           .build();
     }
     if (negotiation.html()) {
-      Map<String, Object> view = HtmlView.of(model, datasetUri, datasetUri, licenceOfTenant());
+      // FR-HTML-14 (feature 024): a value of one of the tenant's image properties renders as an
+      // <img>; the page language and label priority stay as they were (no negotiation here).
+      Map<String, Object> view =
+          HtmlView.of(
+              model,
+              datasetUri,
+              datasetUri,
+              licenceOfTenant(),
+              List.of(),
+              "nl",
+              tenant.imageProperties(),
+              tenant.imageUrlTemplate(),
+              tenant.prefixes());
       // FR-HTML-04 (feature 017): subject IRI, alternate links and the description as JSON-LD.
       HtmlEmbed.enrich(view, model, request, datasetUri, tenant);
       // FR-HTML-17 (feature 021): Open Graph tags and the schema.org Dataset block translated
@@ -116,8 +128,9 @@ public class DatasetDescriptionHandler {
               .header(HttpHeaders.CACHE_CONTROL, CACHE_CONTROL)
               .header(HttpHeaders.LINK, alternateLinks(request).toArray(new String[0]))
               .header(HttpHeaders.ACCESS_CONTROL_ALLOW_ORIGIN, "*")
-              // script-src 'unsafe-inline' allows the embedded JSON-LD block (FR-HTML-04).
-              .header("Content-Security-Policy", "default-src 'self'; script-src 'unsafe-inline'");
+              // script-src 'unsafe-inline' allows the embedded JSON-LD block (FR-HTML-04);
+              // img-src allows the tenant's image hosts (FR-HTML-14, feature 024).
+              .header("Content-Security-Policy", ContentSecurityPolicy.of(tenant));
       if (negotiation.byAccept()) {
         response
             .header(HttpHeaders.VARY, HttpHeaders.ACCEPT)
