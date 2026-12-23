@@ -169,6 +169,7 @@ nav:
       - 0074 HEAD on the remaining endpoints carries the exact Content-Length of the GET: adr/0074-head-rest-endpoints.md
       - 0075 Background cache refresh ahead of expiry, with stale-if-error: adr/0075-cache-refresh.md
       - 0078 The events stream is exposed as a Linked Data Event Stream with TREE hypermedia controls, additively: adr/0078-ldes-tree-events.md
+      - 0079 A per-tenant Comunica federated query editor, loaded from a pinned CDN URL: adr/0079-comunica-editor.md
       - Template: adr/template.md
   - Specifications:
       - 001 Dereference a resource as RDF:
@@ -269,3 +270,5 @@ nav:
           - Specification: specs/048-cache-refresh/spec.md
       - 051 An LDES/TREE profile for the events stream (FR-ES-01 further):
           - Specification: specs/051-ldes-tree-events/spec.md
+      - 052 A Comunica federated query editor (FR-HTML-08, phase 3 minimal):
+          - Specification: specs/052-comunica-editor/spec.md
