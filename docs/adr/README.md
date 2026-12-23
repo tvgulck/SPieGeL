@@ -38,3 +38,51 @@ Use [`template.md`](template.md) for new records.
 | [0030](0030-coding-conventions.md) | Build on Spring's own features, use records for data and Lombok for logging | Accepted |
 | [0031](0031-configure-endpoints-by-kind.md) | Configure endpoints by kind, and register them as Spring MVC routes | Accepted |
 | [0032](0032-configured-queries-define-a-description.md) | Let the configured queries define the description of a resource | Accepted |
+| [0033](0033-dataset-description-and-operations.md) | Dataset description from configuration at the well-known URI, licence on every response, health over the data sources, metrics per tenant | Accepted |
+| [0034](0034-negotiate-the-profile-per-request.md) | Negotiate the profile of a description per request: `_profile`, then `Accept-Profile`, then the endpoint's default | Accepted |
+| [0035](0035-the-sparql-endpoint-and-its-query-policy-in-the-web-adapter.md) | The `sparql` endpoint kind: service description without a query, policy-checked caller's queries on the endpoint's data source | Accepted |
+| [0036](0036-the-uri-policy-is-configuration-ns-fragments-skolem-eli.md) | The URI policy is configuration on the existing endpoint kinds; documents with hash URIs are found by the start of their URI | Accepted |
+| [0037](0037-authentication-and-access-levels-in-the-web-adapter.md) | Bearer-token authentication in the web adapter, access level derived from roles per tenant, level in the cache key and private responses | Accepted |
+| [0038](0038-moves-and-removals-are-data-on-the-resource-answered-with-301-and-410.md) | A move or removal is data on the resource itself; the document endpoint answers 301 or 410 | Accepted |
+| [0039](0039-page-language-negotiation.md) | The HTML page language is negotiated per request and labels follow the tenant's language priority; the language is not part of the cache | Accepted |
+| [0040](0040-the-front-page-is-a-page-endpoint.md) | The domain front page is a `page` endpoint, default at `/`; as HTML it is rendered from configuration, as RDF it serves the dataset description | Accepted |
+| [0041](0041-the-sparql-editor-is-server-rendered-html-on-the-sparql-endpoint.md) | The SPARQL editor is server-rendered HTML on the `/sparql` endpoint itself; example queries are `.rq` files in the tenant configuration, and the prefixes are published as SHACL declarations | Accepted |
+| [0042](0042-front-page-blocks-are-configured-queries-run-public-and-cached-per-boot.md) | Front-page content blocks are configured queries, run at the public access level on the endpoint's data source, bounded, and cached for the boot | Accepted |
+| [0043](0043-derived-dataset-statistics-are-void-partitions-cached-per-boot.md) | The derived structure of a domain is published as VoID class/property partitions and a triple count, queried once per boot at the public access level and cached | Accepted |
+| [0044](0044-html-pages-carry-their-data-as-json-ld-and-alternate-links.md) | Every HTML page carries its data in machine-readable form: the subject IRI in the markup, `link rel="alternate"` per RDF format, and the description embedded as JSON-LD | Accepted |
+| [0045](0045-sitemap-and-robots-per-tenant-with-a-production-flag.md) | Every tenant serves a sitemap and a robots.txt; the sitemap lists entry-point document URIs discovered once per boot, and a production flag decides whether robots.txt allows indexing | Accepted |
+| [0046](0046-the-portal-is-a-portal-endpoint-listing-the-configured-tenants.md) | The portal page is a `portal` endpoint on the umbrella tenant, listing the configured tenants as HTML and as a dcat:Catalog in RDF | Accepted |
+| [0047](0047-per-access-level-store-credentials-via-secret-store-keys.md) | Each access level maps to its own read-only store credentials per data source, resolved by key from the platform's secret store and sent as a Basic Authorization header | Accepted |
+| [0048](0048-schema-org-and-open-graph-on-every-html-page.md) | Every HTML page carries Open Graph tags and a separate schema.org JSON-LD block | Accepted |
+| [0049](0049-a-collection-endpoint-serves-skos-collections-with-their-members.md) | A collection endpoint serves a SKOS collection with its members: the description graph plus a `hydra:Collection` at the request URI in RDF, a label-and-members page in HTML | Accepted |
+| [0050](0050-inverse-relations-are-paged-lists-like-large-properties.md) | Inverse relations are paged lists like large properties: `_inverse` is gated on the tenant's `inverse-properties`, and the HTML document page shows a bounded count and a link per declared predicate | Accepted |
+| [0051](0051-images-are-rendered-server-side-with-configured-renditions-and-csp-hosts.md) | Images are rendered server-side with configured renditions and CSP hosts | Accepted |
+| [0052](0052-the-data-version-is-configured-and-flows-into-description-sitemap-and-etag.md) | The data version is configured tenant metadata and flows into the dataset description (pav:version/pav:createdOn), the sitemap lastmod and the entity tag | Accepted |
+| [0053](0053-the-portal-discovers-domains-from-the-catalogue-with-a-configurable-source.md) | The portal discovers domains from the umbrella's own catalogue, with a configurable source (configuration, catalogue or both) | Accepted |
+| [0054](0054-external-vocabulary-labels-come-from-configured-extracts-with-prefixed-name-fallback.md) | External vocabulary labels come from configured extracts, with prefixed-name fallback | Accepted |
+| [0055](0055-page-layouts-are-selected-by-type-or-uri-pattern-from-configuration.md) | Page layouts are selected by type or URI pattern from configuration | Accepted |
+| [0056](0056-event-streams-and-dumps-are-declared-as-data-services-in-the-dataset-description.md) | Event streams and dumps are declared as data services in the dataset description | Accepted |
+| [0057](0057-thesaurus-hierarchies-are-bounded-queries-cached-per-boot.md) | Thesaurus hierarchies are bounded queries, cached per boot | Accepted |
+| [0058](0058-rendering-rules-match-on-datatype-or-predicate-with-shipped-defaults.md) | Rendering rules match on datatype or predicate, with shipped defaults | Accepted |
+| [0059](0059-geometry-values-get-a-configured-map-viewer-link.md) | Geometry values get a configured map viewer link | Accepted |
+| [0060](0060-externally-published-domains-are-configured-portal-entries.md) | Externally published domains are configured portal entries | Accepted |
+| [0061](0061-example-queries-are-verified-against-the-store-when-the-build-opt-in-is-set.md) | Example queries are verified against the store when the build opt-in is set | Accepted |
+| [0062](0062-keyword-search-goes-through-a-port-with-a-configurable-full-text-query.md) | Keyword search goes through a port with a configurable full-text query | Accepted |
+| [0063](0063-distribution-links-are-configured-per-type-or-pattern-and-exposed-to-machines.md) | Distribution links are configured per type or pattern and exposed to machines | Accepted |
+| [0064](0064-class-expressions-are-rendered-as-readable-member-lists.md) | Class expressions are rendered as readable member lists | Accepted |
+| [0065](0065-the-events-endpoint-serves-the-configured-event-query-as-a-stream-page.md) | The events endpoint serves the configured event query as a stream page | Accepted |
+| [0066](0066-head-content-length.md) | HEAD responses carry the exact Content-Length of the GET | Accepted |
+| [0067](0067-genid-skolem.md) | Blank nodes are published as stable Skolem genid IRIs, dereferenceable by configuration | Accepted |
+| [0068](0068-list-search.md) | Keyword search within paged lists is a `_search` parameter, filtered in the list queries before paging | Accepted |
+| [0069](0069-query-collection.md) | A collection endpoint with its own query lists the query's results as a paged hydra:Collection | Accepted |
+| [0070](0070-csv-source.md) | A CSV file is published as Linked Data through a declarative column-to-predicate mapping | Accepted |
+| [0071](0071-event-publisher.md) | Detected moves and removals are published through an outbound event-publisher port, with an optional HTTP POST to a configured inbox | Accepted |
+| [0072](0072-json-source.md) | A JSON file is published as Linked Data through a declarative pointer-to-predicate mapping | Accepted |
+| [0073](0073-postgres-source.md) | A PostgreSQL table is published as Linked Data through a declarative column-to-predicate mapping | Accepted |
+| [0074](0074-head-rest-endpoints.md) | HEAD on the remaining endpoints carries the exact Content-Length of the GET | Accepted |
+| [0075](0075-cache-refresh.md) | Background cache refresh ahead of expiry, with stale-if-error | Accepted |
+| [0076](0076-trino-source.md) | A Trino table is published as Linked Data through a declarative column-to-predicate mapping | Accepted |
+| [0077](0077-file-iri-reload.md) | IRI-valued columns and reload without restart for the file sources | Accepted |
+| [0078](0078-ldes-tree-events.md) | The events stream is exposed as a Linked Data Event Stream with TREE hypermedia controls, additively | Accepted |
+| [0079](0079-comunica-editor.md) | A per-tenant Comunica federated query editor, loaded from a pinned CDN URL | Accepted |
+| [0080](0080-direct-file-and-jdbc-sources-in-spiegel.md) | File and JDBC sources are also read directly in SPieGeL, next to Ontop and RML | Accepted (amends [0009](0009-ontop-for-relational-sources.md)) |
