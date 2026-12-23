@@ -22,6 +22,19 @@ spring:
         html: text/html
 
 management:
+  # Diagnostic and administration endpoints are not exposed publicly (NFR-SEC-08, feature 090,
+  # ADR 0118). They move off the public port onto a separate management server that binds to
+  # loopback only, so the public port no longer serves /admin at all and the endpoints are
+  # unreachable from the network by construction. Health, the liveness/readiness probes
+  # (NFR-OPS-04) and metrics (NFR-OPS-05) stay available on http://127.0.0.1:8081/admin.
+  # Operator override, only behind a trusted reverse proxy that restricts access to this port
+  # at the network edge (ADR 0118): set MANAGEMENT_SERVER_ADDRESS=0.0.0.0 (and
+  # MANAGEMENT_SERVER_PORT if 8081 is taken) — standard Spring Boot relaxed binding. Container
+  # probes then either run as an exec probe against 127.0.0.1 inside the pod, or reach the
+  # management port through that same network-level restriction.
+  server:
+    port: 8081
+    address: 127.0.0.1
   endpoints:
     web:
       base-path: /admin
