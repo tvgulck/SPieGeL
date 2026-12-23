@@ -72,6 +72,7 @@ class ApplicationConfigTrinoTest {
         null,
         null,
         null,
+        null,
         null);
   }
 

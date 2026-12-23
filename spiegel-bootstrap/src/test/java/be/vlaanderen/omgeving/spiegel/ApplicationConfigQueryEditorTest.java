@@ -63,7 +63,8 @@ class ApplicationConfigQueryEditorTest {
         null,
         null,
         null,
-        queryEditor);
+        queryEditor,
+        null);
   }
 
   private static TenantConfiguration.QueryEditor map(TenantProperties tenant) {

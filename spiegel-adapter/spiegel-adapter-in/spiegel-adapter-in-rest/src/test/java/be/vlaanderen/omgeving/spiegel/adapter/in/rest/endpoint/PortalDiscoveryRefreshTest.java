@@ -104,6 +104,7 @@ class PortalDiscoveryRefreshTest {
         null,
         null,
         cacheRefresh,
+        null,
         null);
   }
 

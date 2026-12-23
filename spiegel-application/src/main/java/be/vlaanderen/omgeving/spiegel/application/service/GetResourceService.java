@@ -12,6 +12,7 @@ import be.vlaanderen.omgeving.spiegel.model.exception.MovedException;
 import be.vlaanderen.omgeving.spiegel.model.exception.RemovedException;
 import be.vlaanderen.omgeving.spiegel.model.exception.ResourceNotFoundException;
 import java.util.Objects;
+import java.util.Set;
 import org.apache.commons.rdf.api.Graph;
 import org.apache.commons.rdf.api.IRI;
 import org.apache.commons.rdf.api.Triple;
@@ -34,6 +35,14 @@ import org.apache.commons.rdf.simple.SimpleRDF;
  * publishes the detected event through its {@link EventPublisher} (FR-ES-01, feature 044, phase 1
  * write side) before it answers the move or removal; the default publisher is the no-op {@link
  * NoOpEventPublisher}, so a service without one behaves exactly as before.
+ *
+ * <p>Since feature 060 (FR-URI-09, phase 2, ADR 0088) the lifecycle scan looks for a move or a
+ * tombstone only when the resource's <em>own</em> description is empty apart from the marker: a
+ * withdrawn or ended resource that keeps its description — a dissolved organisation, a deprecated
+ * concept — keeps its {@code 200}, and its {@code dct:isReplacedBy} reads as a successor, not as a
+ * move. Triples whose subject is another resource (referring triples an endpoint's queries fetch)
+ * never block the marker, so a tombstone still wins over them (open question 49) and no extra query
+ * is needed (FR-URI-11).
  *
  * <p>Todo: Configure this service with the appropriate configuration class(es) during bootstrap.
  * Todo: For a given resource, determine the specific {@link ResourceRepository} adapter instance to
@@ -91,6 +100,15 @@ public class GetResourceService implements GetResourceUseCase {
   /** {@code owl:sameAs} also records a move, where both URIs denote exactly the same thing. */
   private static final String OWL_SAME_AS = "http://www.w3.org/2002/07/owl#sameAs";
 
+  /**
+   * The predicates that record a move or a removal of the resource (FR-URI-08/10/11): {@code
+   * dct:isReplacedBy}, {@code owl:sameAs} and the {@code spiegel:removed} tombstone. Since feature
+   * 060 (FR-URI-09, ADR 0088) they only answer {@code 301}/{@code 410} when they are the only
+   * triples the description holds about the resource itself.
+   */
+  private static final Set<String> LIFECYCLE_PREDICATES =
+      Set.of(DCT_IS_REPLACED_BY, OWL_SAME_AS, RemovedException.REMOVED_PREDICATE);
+
   @Override
   public Graph getResourceDescription(
       UserContext userContext, SpResource resource, Profile profile) {
@@ -98,8 +116,9 @@ public class GetResourceService implements GetResourceUseCase {
         resourceRepository
             .findByResource(userContext, resource, profile)
             .orElseThrow(() -> new ResourceNotFoundException(resource));
-    // FR-URI-08/10/11: a move or removal is data on the resource itself; it takes precedence over
-    // an ordinary description, and an empty description without one is not found.
+    // FR-URI-08/10/11: a move or removal is data on the resource itself; since feature 060
+    // (FR-URI-09, ADR 0088) it answers 301/410 only when the resource's own description is empty
+    // apart from the marker, and an empty description without one is not found.
     checkLifecycle(description, resource);
     return capAtCeiling(description, resource);
   }
@@ -110,10 +129,26 @@ public class GetResourceService implements GetResourceUseCase {
    * detected event through the {@link EventPublisher} (FR-ES-01, feature 044): the event carries
    * the resource's URI, its tenant and the event type, so the domain's event stream can announce
    * what the data already records. Publishing is best-effort and never breaks the answer.
+   *
+   * <p>Since feature 060 (FR-URI-09, phase 2, ADR 0088, amending ADR 0038) the scan fires only when
+   * the resource's own description is empty apart from the lifecycle markers: a withdrawn or ended
+   * resource that keeps its own triples keeps its {@code 200} description, and a {@code
+   * dct:isReplacedBy} on it names its successor rather than a move. Referring triples — triples
+   * whose subject is another resource, fetched by an endpoint's queries — are not the resource's
+   * own description and never block the marker, so a tombstone still wins over them (open question
+   * 49) and the scan still needs no extra query (FR-URI-11).
    */
   private void checkLifecycle(Graph description, SpResource resource) {
     String resourceUri = resourceUriOf(resource);
     IRI subject = new SimpleRDF().createIRI(resourceUri);
+    for (Triple triple : description.iterate()) {
+      if (triple.getSubject().equals(subject)
+          && !LIFECYCLE_PREDICATES.contains(triple.getPredicate().getIRIString())) {
+        // The resource keeps its own description: withdrawn but valid (FR-URI-09), not moved or
+        // removed. Its marker triples stay in the description as data.
+        return;
+      }
+    }
     for (Triple triple : description.iterate()) {
       if (!triple.getSubject().equals(subject)) {
         continue;

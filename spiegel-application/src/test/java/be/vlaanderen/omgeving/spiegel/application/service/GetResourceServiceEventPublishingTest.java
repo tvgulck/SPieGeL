@@ -119,6 +119,32 @@ class GetResourceServiceEventPublishingTest {
     assertThat(publisher.events).isEmpty();
   }
 
+  /**
+   * FR-URI-09 (feature 060, ADR 0088): a withdrawn resource that keeps its own description next to
+   * its {@code dct:isReplacedBy} successor is not a detected move — no event is published and the
+   * description is served with its {@code 200}.
+   */
+  @Test
+  void aWithdrawnResourceWithItsOwnDescriptionPublishesNothing() {
+    Graph graph = rdf.createGraph();
+    graph.add(
+        rdf.createIRI(RESOURCE_URI),
+        rdf.createIRI("http://example.org/p/name"),
+        rdf.createLiteral("Bestuur"));
+    graph.add(
+        rdf.createIRI(RESOURCE_URI),
+        rdf.createIRI("http://purl.org/dc/terms/isReplacedBy"),
+        rdf.createIRI("https://data.example.org/id/organisatie/43"));
+    RecordingEventPublisher publisher = new RecordingEventPublisher();
+    GetResourceService service =
+        new GetResourceService(repositoryOf(graph), DescriptionCeiling.defaults(), publisher);
+
+    Graph result = service.getResourceDescription(USER, RESOURCE, PROFILE);
+
+    assertThat(result).isSameAs(graph);
+    assertThat(publisher.events).isEmpty();
+  }
+
   @Test
   void theNoOpDefaultPublishesNothing() {
     NoOpEventPublisher noOp = new NoOpEventPublisher();

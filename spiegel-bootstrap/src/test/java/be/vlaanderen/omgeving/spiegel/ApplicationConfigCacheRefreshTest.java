@@ -61,6 +61,7 @@ class ApplicationConfigCacheRefreshTest {
         null,
         null,
         cacheRefresh,
+        null,
         null);
   }
 

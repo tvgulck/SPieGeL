@@ -65,6 +65,7 @@ class ApplicationConfigEventPublishingTest {
         null,
         eventPublishing,
         null,
+        null,
         null);
   }
 

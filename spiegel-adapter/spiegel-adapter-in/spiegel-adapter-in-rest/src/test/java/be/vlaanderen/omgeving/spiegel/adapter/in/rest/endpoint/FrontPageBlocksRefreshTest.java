@@ -106,6 +106,7 @@ class FrontPageBlocksRefreshTest {
         null,
         null,
         cacheRefresh,
+        null,
         null);
   }
 

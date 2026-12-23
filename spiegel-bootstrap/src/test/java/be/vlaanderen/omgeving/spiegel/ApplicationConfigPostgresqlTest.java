@@ -73,6 +73,7 @@ class ApplicationConfigPostgresqlTest {
         null,
         null,
         null,
+        null,
         null);
   }
 

@@ -70,6 +70,7 @@ class ApplicationConfigXmlTest {
         null,
         null,
         null,
+        null,
         null);
   }
 

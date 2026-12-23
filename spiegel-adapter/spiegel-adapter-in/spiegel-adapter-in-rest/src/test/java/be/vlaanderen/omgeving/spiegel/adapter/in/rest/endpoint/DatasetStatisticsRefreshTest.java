@@ -90,6 +90,7 @@ class DatasetStatisticsRefreshTest {
         null,
         null,
         cacheRefresh,
+        null,
         null);
   }
 

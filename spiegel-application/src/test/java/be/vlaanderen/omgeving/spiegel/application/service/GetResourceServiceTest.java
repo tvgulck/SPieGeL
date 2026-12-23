@@ -82,6 +82,79 @@ class GetResourceServiceTest {
         .isInstanceOf(ResourceNotFoundException.class);
   }
 
+  /**
+   * FR-URI-09 (feature 060, ADR 0088): a withdrawn resource that keeps its own description — a
+   * label next to its {@code dct:isReplacedBy} successor — keeps its {@code 200}; the marker reads
+   * as a successor, not as a move, so no {@link MovedException} is thrown and the description is
+   * returned untouched.
+   */
+  @Test
+  void aWithdrawnResourceWithItsOwnDescriptionKeepsIt() {
+    Graph graph = rdf.createGraph();
+    graph.add(
+        rdf.createIRI(RESOURCE_URI),
+        rdf.createIRI("http://www.w3.org/2000/01/rdf-schema#label"),
+        rdf.createLiteral("Organisatie 42"));
+    graph.add(
+        rdf.createIRI(RESOURCE_URI),
+        rdf.createIRI("http://purl.org/dc/terms/isReplacedBy"),
+        rdf.createIRI("https://data.example.org/id/organisatie/43"));
+    ResourceRepository repository = (userContext, resource, profile) -> Optional.of(graph);
+
+    Graph result =
+        new GetResourceService(repository).getResourceDescription(USER, RESOURCE, PROFILE);
+
+    assertThat(result).isSameAs(graph);
+  }
+
+  /**
+   * FR-URI-09 (feature 060, ADR 0088): the same holds for a tombstone on a resource that keeps its
+   * own description — the resource is withdrawn but valid, not removed; a domain records a removal
+   * when the data is gone, so the marker then stands alone.
+   */
+  @Test
+  void aTombstoneOnADescribedResourceDoesNotThrow() {
+    Graph graph = rdf.createGraph();
+    graph.add(
+        rdf.createIRI(RESOURCE_URI),
+        rdf.createIRI("http://www.w3.org/2000/01/rdf-schema#label"),
+        rdf.createLiteral("Organisatie 42"));
+    graph.add(
+        rdf.createIRI(RESOURCE_URI),
+        rdf.createIRI(RemovedException.REMOVED_PREDICATE),
+        rdf.createLiteral("2026-12-18"));
+    ResourceRepository repository = (userContext, resource, profile) -> Optional.of(graph);
+
+    Graph result =
+        new GetResourceService(repository).getResourceDescription(USER, RESOURCE, PROFILE);
+
+    assertThat(result).isSameAs(graph);
+  }
+
+  /**
+   * Open question 49, preserved (ADR 0088 amends ADR 0038 only for the resource's own triples): a
+   * tombstone still wins over <em>referring</em> triples — triples whose subject is another
+   * resource that refers to the removed one — so no extra query is needed (FR-URI-11).
+   */
+  @Test
+  void aTombstoneStillWinsOverReferringTriples() {
+    Graph graph = rdf.createGraph();
+    graph.add(
+        rdf.createIRI(RESOURCE_URI),
+        rdf.createIRI(RemovedException.REMOVED_PREDICATE),
+        rdf.createLiteral("2026-12-18"));
+    graph.add(
+        rdf.createIRI("https://data.example.org/id/organisatie/99"),
+        rdf.createIRI("http://example.org/p/refersTo"),
+        rdf.createIRI(RESOURCE_URI));
+    ResourceRepository repository = (userContext, resource, profile) -> Optional.of(graph);
+
+    assertThatThrownBy(
+            () ->
+                new GetResourceService(repository).getResourceDescription(USER, RESOURCE, PROFILE))
+        .isInstanceOf(RemovedException.class);
+  }
+
   /** A graph of {@code triples} triples about the resource, each with its own predicate. */
   private Graph graphOf(int triples) {
     Graph graph = rdf.createGraph();

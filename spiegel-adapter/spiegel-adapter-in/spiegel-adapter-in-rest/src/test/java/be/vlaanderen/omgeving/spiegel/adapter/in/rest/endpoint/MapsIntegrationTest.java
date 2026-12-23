@@ -127,6 +127,7 @@ class MapsIntegrationTest {
               null,
               null,
               null,
+              null,
               null);
       TenantConfiguration plain =
           new TenantConfiguration(
@@ -160,6 +161,7 @@ class MapsIntegrationTest {
               List.of(),
               null,
               List.of(),
+              null,
               null,
               null,
               null,

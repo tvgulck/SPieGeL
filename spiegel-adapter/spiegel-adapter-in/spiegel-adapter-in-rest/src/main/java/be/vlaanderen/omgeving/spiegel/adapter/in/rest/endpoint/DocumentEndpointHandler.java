@@ -772,7 +772,10 @@ public class DocumentEndpointHandler {
             tenant.renderRules(),
             // FR-HTML-07 (feature 032) and FR-HTML-06 (feature 053, phase 1): the tenant's map
             // viewer link for geometry values and the interactive map island when enabled.
-            tenant.mapSettings());
+            tenant.mapSettings(),
+            // FR-URI-09 (feature 060, phase 2): the tenant's status predicates and successor
+            // predicate feed the status banner of a withdrawn or ended resource.
+            tenant.withdrawnStatus());
     // Feature 023 (FR-HTML-05): the inverse-relations block of a document page.
     view.put("inverseRelations", inverseRelations);
     // Feature 041 (FR-HTML-05): the search form of a list page — the current keyword in the

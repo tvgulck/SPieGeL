@@ -212,6 +212,18 @@ import java.util.Map;
  *     cacheRefresh}</strong> (which feature 048 appended after {@code eventPublishing}) as ONE
  *     component (the {@link QueryEditorProperties} group record), so every existing positional
  *     argument keeps its meaning.
+ * @param withdrawnStatus the tenant's withdrawn-status settings (FR-URI-09, feature 060, phase 2,
+ *     ADR 0088): the {@code status-predicates} whose presence on the described resource marks it as
+ *     withdrawn or ended (the shipped defaults {@code owl:deprecated}, {@code adms:status},{@code
+ *     prov:invalidatedAtTime} apply when omitted) and the {@code successor-predicate} that names
+ *     its successor (default {@code dct:isReplacedBy}); when a status triple is present, the HTML
+ *     document page shows a status banner at the top with the status value and, when a successor
+ *     exists, a link to it; may be omitted, in which case the shipped defaults apply and pages
+ *     without a status triple render byte-identical to before feature 060
+ *     <p>Insertion position (feature 060): {@code withdrawnStatus} is <strong>appended after {@code
+ *     queryEditor}</strong> (which feature 052 appended after {@code cacheRefresh}) as ONE
+ *     component (the {@link WithdrawnStatusProperties} group record), so every existing positional
+ *     argument keeps its meaning.
  */
 public record TenantProperties(
     URI base,
@@ -252,7 +264,8 @@ public record TenantProperties(
     SearchSettingsProperties searchSettings,
     EventPublishingProperties eventPublishing,
     CacheRefreshProperties cacheRefresh,
-    QueryEditorProperties queryEditor) {
+    QueryEditorProperties queryEditor,
+    WithdrawnStatusProperties withdrawnStatus) {
 
   /**
    * The page size of a large property's list when the tenant configures none (ADR 0015, decision
@@ -606,4 +619,21 @@ public record TenantProperties(
    *     CDN URL; {@code null} when omitted, which keeps the CDN behaviour of feature 052 exactly
    */
   public record QueryEditorProperties(Boolean enabled, String comunicaVersion, String scriptUrl) {}
+
+  /**
+   * The withdrawn-status settings of a tenant (FR-URI-09, feature 060, phase 2, ADR 0088): the
+   * {@code status-predicates} whose presence on the described resource marks it as withdrawn or
+   * ended — a dissolved organisation, a deprecated concept, a withdrawn designation — as prefixed
+   * names expanded with the tenant's prefix map or as full IRIs, and the {@code
+   * successor-predicate} that names its successor. Both may be omitted; the bootstrap applies the
+   * shipped defaults ({@code owl:deprecated}, {@code adms:status}, {@code prov:invalidatedAtTime}
+   * and {@code dct:isReplacedBy}). An empty {@code status-predicates} list disables the banner.
+   * Validated when the bootstrap maps the properties to the web adapter's configuration.
+   *
+   * @param statusPredicates the status predicates; the shipped defaults when omitted or {@code
+   *     null}, no banner when empty
+   * @param successorPredicate the successor predicate; {@code dct:isReplacedBy} when omitted
+   */
+  public record WithdrawnStatusProperties(
+      List<String> statusPredicates, String successorPredicate) {}
 }

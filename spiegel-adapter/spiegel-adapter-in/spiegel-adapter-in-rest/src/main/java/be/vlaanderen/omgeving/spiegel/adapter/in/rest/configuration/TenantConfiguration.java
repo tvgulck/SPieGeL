@@ -198,6 +198,19 @@ import java.util.List;
  *     cacheRefresh}</strong> (which feature 048 appended after {@code eventPublishing}) as ONE
  *     component (the {@link QueryEditor} group record), so every existing positional argument keeps
  *     its meaning.
+ * @param withdrawnStatus the tenant's withdrawn-status settings (FR-URI-09, feature 060, phase 2,
+ *     ADR 0088): the predicates whose presence on the described resource marks it as withdrawn or
+ *     ended — a dissolved organisation, a deprecated concept, a withdrawn designation — and the
+ *     predicate that names its successor. When a status triple is present, the HTML document page
+ *     shows a status banner at the top with the status value and, when a successor exists, a link
+ *     to it; the RDF answers keep the status and successor triples from the store untouched. {@link
+ *     WithdrawnStatus#DEFAULT} (the shipped defaults {@code owl:deprecated}, {@code adms:status},
+ *     {@code prov:invalidatedAtTime} and {@code dct:isReplacedBy}) when the tenant configures none,
+ *     in which case pages without a status triple render byte-identical to before feature 060
+ *     <p>Insertion position (feature 060): {@code withdrawnStatus} is <strong>appended after {@code
+ *     queryEditor}</strong> (which feature 052 appended after {@code cacheRefresh}) as ONE
+ *     component (the {@link WithdrawnStatus} group record), so every existing positional argument
+ *     keeps its meaning.
  */
 public record TenantConfiguration(
     String id,
@@ -233,7 +246,8 @@ public record TenantConfiguration(
     SearchSettings searchSettings,
     EventPublishing eventPublishing,
     CacheRefresh cacheRefresh,
-    QueryEditor queryEditor) {
+    QueryEditor queryEditor,
+    WithdrawnStatus withdrawnStatus) {
 
   /**
    * The dataset metadata of a tenant: the fixed facts of its dataset description at {@code
@@ -1029,6 +1043,75 @@ public record TenantConfiguration(
     }
   }
 
+  /**
+   * The withdrawn-status settings of a tenant (FR-URI-09, feature 060, phase 2, ADR 0088): the
+   * predicates whose presence on the described resource marks it as withdrawn or ended — a thing
+   * that existed but is no longer valid, such as a dissolved organisation, a deprecated concept or
+   * a withdrawn designation — and the predicate that names its successor. When the description
+   * carries a status triple, the HTML document page shows a status banner at the top with the
+   * status value and, when a successor triple is present, a link to the successor; the RDF answers
+   * keep the status and successor triples from the store untouched, and a page without a status
+   * triple renders byte-identical to before feature 060. The banner is an addition to the page, not
+   * a replacement: the status and successor triples also keep their ordinary rows.
+   *
+   * <p>Since feature 060 the lifecycle scan of the core (FR-URI-11, ADR 0088 amending ADR 0038)
+   * looks for moves and tombstones only when the resource's own description is empty apart from the
+   * marker, so a {@code dct:isReplacedBy} on a resource that keeps its description names its
+   * successor here instead of answering {@code 301}.
+   *
+   * @param statusPredicates the status predicates, as prefixed names expanded with the tenant's
+   *     prefix map or as full IRIs, e.g. {@code owl:deprecated}, {@code adms:status}, {@code
+   *     prov:invalidatedAtTime}; {@link #DEFAULT_STATUS_PREDICATES} when the tenant configures
+   *     none. A prefixed name whose prefix is not configured matches nothing — a misconfiguration
+   *     the page must not fail on, as with the image properties of FR-HTML-14; a tenant that
+   *     configures no prefix map lists full IRIs. An empty list disables the banner
+   * @param successorPredicate the predicate that names the successor, as a prefixed name or a full
+   *     IRI, e.g. {@code dct:isReplacedBy}; {@link #DEFAULT_SUCCESSOR_PREDICATE} when the tenant
+   *     configures none. The successor link is shown inside the banner, so it appears only when a
+   *     status triple is present too
+   */
+  public record WithdrawnStatus(List<String> statusPredicates, String successorPredicate) {
+
+    /**
+     * The shipped default status predicates (FR-URI-09, feature 060): {@code owl:deprecated},
+     * {@code adms:status} and {@code prov:invalidatedAtTime} — a deprecation flag, a status IRI and
+     * an end date. They only match when the tenant's prefix map declares the prefix, like the
+     * default image properties of FR-HTML-14.
+     */
+    public static final List<String> DEFAULT_STATUS_PREDICATES =
+        List.of("owl:deprecated", "adms:status", "prov:invalidatedAtTime");
+
+    /**
+     * The shipped default successor predicate (FR-URI-09, feature 060): {@code dct:isReplacedBy}.
+     */
+    public static final String DEFAULT_SUCCESSOR_PREDICATE = "dct:isReplacedBy";
+
+    /**
+     * The withdrawn-status settings of a tenant that configures none: the shipped defaults, so a
+     * description that carries a status triple shows the banner and a page without one renders
+     * byte-identical to before feature 060.
+     */
+    public static final WithdrawnStatus DEFAULT =
+        new WithdrawnStatus(DEFAULT_STATUS_PREDICATES, DEFAULT_SUCCESSOR_PREDICATE);
+
+    /**
+     * No withdrawn-status detection: no status predicate matches, so no page carries a banner. Used
+     * on the HTML views that do not wire feature 060 (the dataset description and the SPARQL result
+     * pages), exactly as the interactive map stays disabled on the overloads that do not wire
+     * feature 053.
+     */
+    public static final WithdrawnStatus EMPTY = new WithdrawnStatus(List.of(), null);
+
+    public WithdrawnStatus {
+      statusPredicates =
+          statusPredicates == null ? DEFAULT_STATUS_PREDICATES : List.copyOf(statusPredicates);
+      successorPredicate =
+          successorPredicate == null || successorPredicate.isBlank()
+              ? DEFAULT_SUCCESSOR_PREDICATE
+              : successorPredicate;
+    }
+  }
+
   /** The default front-page blocks (FR-HTML-09): DCAT catalogues, SKOS concept schemes, classes. */
   public static final List<Block> DEFAULT_BLOCKS =
       List.of(
@@ -1155,6 +1238,7 @@ public record TenantConfiguration(
     eventPublishing = eventPublishing == null ? EventPublishing.DEFAULT : eventPublishing;
     cacheRefresh = cacheRefresh == null ? CacheRefresh.DEFAULT : cacheRefresh;
     queryEditor = queryEditor == null ? QueryEditor.DEFAULT : queryEditor;
+    withdrawnStatus = withdrawnStatus == null ? WithdrawnStatus.DEFAULT : withdrawnStatus;
   }
 
   /** Constructor without a JSON-LD context, large properties or page size. */
@@ -1209,6 +1293,7 @@ public record TenantConfiguration(
         null,
         null,
         null,
+        null,
         null);
   }
 
@@ -1245,6 +1330,7 @@ public record TenantConfiguration(
         List.of(),
         null,
         List.of(),
+        null,
         null,
         null,
         null,
@@ -1304,6 +1390,7 @@ public record TenantConfiguration(
         null,
         null,
         null,
+        null,
         null);
   }
 
@@ -1339,6 +1426,7 @@ public record TenantConfiguration(
         List.of(),
         null,
         List.of(),
+        null,
         null,
         null,
         null,
@@ -1391,6 +1479,7 @@ public record TenantConfiguration(
         List.of(),
         null,
         List.of(),
+        null,
         null,
         null,
         null,
@@ -1460,6 +1549,7 @@ public record TenantConfiguration(
         null,
         null,
         null,
+        null,
         null);
   }
 
@@ -1507,6 +1597,7 @@ public record TenantConfiguration(
         null,
         List.of(),
         labelSources,
+        null,
         null,
         null,
         null,

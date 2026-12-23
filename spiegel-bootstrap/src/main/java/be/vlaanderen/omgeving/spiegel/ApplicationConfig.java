@@ -142,7 +142,8 @@ public class ApplicationConfig {
         searchSettingsOf(tenant),
         eventPublishingOf(tenant),
         cacheRefreshOf(tenant),
-        queryEditorOf(tenant));
+        queryEditorOf(tenant),
+        withdrawnStatusOf(tenant));
   }
 
   /**
@@ -508,6 +509,25 @@ public class ApplicationConfig {
         Boolean.TRUE.equals(queryEditor.enabled()),
         queryEditor.comunicaVersion(),
         queryEditor.scriptUrl());
+  }
+
+  /**
+   * Maps the tenant's withdrawn-status settings (FR-URI-09, feature 060, phase 2, ADR 0088) to the
+   * web adapter's type; the shipped defaults ({@code owl:deprecated}, {@code adms:status}, {@code
+   * prov:invalidatedAtTime} and {@code dct:isReplacedBy}) when the tenant configures none, so a
+   * description that carries a status triple shows the status banner and a page without one renders
+   * byte-identical to before feature 060. An empty {@code status-predicates} list disables the
+   * banner; a prefixed name whose prefix is not in the tenant's prefix map matches nothing (a
+   * misconfiguration the page must not fail on, as with the image properties of FR-HTML-14), so a
+   * tenant without a prefix map lists full IRIs.
+   */
+  private static TenantConfiguration.WithdrawnStatus withdrawnStatusOf(TenantProperties tenant) {
+    TenantProperties.WithdrawnStatusProperties withdrawnStatus = tenant.withdrawnStatus();
+    if (withdrawnStatus == null) {
+      return TenantConfiguration.WithdrawnStatus.DEFAULT;
+    }
+    return new TenantConfiguration.WithdrawnStatus(
+        withdrawnStatus.statusPredicates(), withdrawnStatus.successorPredicate());
   }
 
   /**

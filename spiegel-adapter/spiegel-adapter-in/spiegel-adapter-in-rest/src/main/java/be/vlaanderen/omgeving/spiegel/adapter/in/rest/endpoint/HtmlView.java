@@ -76,6 +76,15 @@ import org.apache.jena.vocabulary.SKOS;
  * searchKeyword}, {@code listProperty}, {@code listInverse} and {@code listSearchable} — declared
  * here empty so every template can rely on them; the document handler fills them from the {@code
  * ListRequest} when the page is a searchable list.
+ *
+ * <p>Feature 060 (FR-URI-09, phase 2, ADR 0088): when the description carries a triple whose
+ * predicate is one of the tenant's status predicates ({@code owl:deprecated}, {@code adms:status},
+ * {@code prov:invalidatedAtTime} by default), the page carries a {@code statusBanner} — the status
+ * values and, when a successor triple ({@code dct:isReplacedBy} by default) is present, the link to
+ * the successor — which the template shows at the top of the HTML document page. The banner is
+ * {@code null} when no status triple is present, so a page without one renders byte-identical to
+ * before feature 060; the RDF answers keep the status and successor triples from the store
+ * untouched, and the triples keep their ordinary rows (an addition, not a replacement).
  */
 public final class HtmlView {
 
@@ -281,6 +290,11 @@ public final class HtmlView {
    * collection), {@code mapLibraryUrl} (the pinned library URL) and {@code mapTileUrl} (the tile
    * URL template) are {@code null} when the page carries no island, so the page renders exactly as
    * before.
+   *
+   * <p>Feature 060 (FR-URI-09, phase 2): the status banner stays disabled on this overload — {@link
+   * TenantConfiguration.WithdrawnStatus#EMPTY} — so the dataset description and the SPARQL result
+   * pages that call it render exactly as before; the document handler passes the tenant's full
+   * withdrawn-status settings to the overload below.
    */
   public static Map<String, Object> of(
       Model model,
@@ -295,8 +309,50 @@ public final class HtmlView {
       VocabularyLabels vocabularyLabels,
       TenantConfiguration.RenderRules renderRules,
       TenantConfiguration.MapSettings mapSettings) {
+    return of(
+        model,
+        rootUri,
+        documentUri,
+        licence,
+        languages,
+        pageLang,
+        imageProperties,
+        imageUrlTemplate,
+        prefixes,
+        vocabularyLabels,
+        renderRules,
+        mapSettings,
+        TenantConfiguration.WithdrawnStatus.EMPTY);
+  }
+
+  /**
+   * The template model of the description or list page of {@code rootUri}, with the tenant's
+   * withdrawn-status settings (FR-URI-09, feature 060, phase 2, ADR 0088) next to the map settings:
+   * when the description carries a triple whose predicate is one of the tenant's status predicates,
+   * the page carries a {@code statusBanner} — the status values and, when a successor triple is
+   * present, the link to the successor — shown at the top of the HTML document page. The banner is
+   * {@code null} when no status triple is present, in which case the page renders byte-identical to
+   * before feature 060; the RDF answers are never affected, and the status and successor triples
+   * keep their ordinary rows on the page (an addition, not a replacement).
+   */
+  public static Map<String, Object> of(
+      Model model,
+      String rootUri,
+      String documentUri,
+      String licence,
+      List<String> languages,
+      String pageLang,
+      List<String> imageProperties,
+      String imageUrlTemplate,
+      Map<String, String> prefixes,
+      VocabularyLabels vocabularyLabels,
+      TenantConfiguration.RenderRules renderRules,
+      TenantConfiguration.MapSettings mapSettings,
+      TenantConfiguration.WithdrawnStatus withdrawnStatus) {
     TenantConfiguration.MapSettings maps =
         mapSettings == null ? TenantConfiguration.MapSettings.EMPTY : mapSettings;
+    TenantConfiguration.WithdrawnStatus withdrawn =
+        withdrawnStatus == null ? TenantConfiguration.WithdrawnStatus.EMPTY : withdrawnStatus;
     Map<String, Object> view = new LinkedHashMap<>();
     view.put("resourceUri", rootUri);
     view.put("documentUri", documentUri);
@@ -339,6 +395,13 @@ public final class HtmlView {
             geometryIris,
             mapTarget,
             mapGeoJson));
+    // Feature 060 (FR-URI-09, phase 2): the status banner of a withdrawn or ended resource — the
+    // values of the tenant's status predicates and the link to its successor; null when the
+    // description carries no status triple, in which case the page renders byte-identical to
+    // before feature 060.
+    view.put(
+        "statusBanner",
+        statusBanner(model, root, priority, vocabularyLabels, prefixes, renderRules, withdrawn));
     view.put("listLinks", listLinks(model, documentUri));
     // Feature 023 (FR-HTML-05): the inverse-relations block; the document handler overrides this
     // with the block of the page when the tenant declares inverse-able predicates.
@@ -850,6 +913,94 @@ public final class HtmlView {
     }
     String description = bestLiteral(model, image, priority, DESCRIPTION_PROPERTIES);
     return description != null ? description : image.getURI();
+  }
+
+  /**
+   * The status banner of a withdrawn or ended resource (FR-URI-09, feature 060, phase 2, ADR 0088):
+   * the values of the tenant's status predicates on the described resource — a literal as its
+   * rendered text (the tenant's rendering rules apply, so an end date shows as an ISO date and a
+   * boolean as yes/no), an IRI as its label with the link to its URI — and, when a successor triple
+   * is present, the link to the successor; {@code null} when no status triple is present, in which
+   * case the page renders byte-identical to before feature 060. The banner is an addition to the
+   * page, not a replacement: the status and successor triples keep their ordinary rows, and the RDF
+   * answers are never affected.
+   */
+  private static Map<String, Object> statusBanner(
+      Model model,
+      Resource root,
+      List<String> priority,
+      VocabularyLabels vocabularyLabels,
+      Map<String, String> prefixes,
+      TenantConfiguration.RenderRules renderRules,
+      TenantConfiguration.WithdrawnStatus withdrawnStatus) {
+    Set<String> statusIris = new HashSet<>();
+    for (String predicate : withdrawnStatus.statusPredicates()) {
+      String iri = expandPredicate(prefixes, predicate);
+      if (iri != null) {
+        statusIris.add(iri);
+      }
+    }
+    String successorIri = expandPredicate(prefixes, withdrawnStatus.successorPredicate());
+    List<Map<String, Object>> statuses = new ArrayList<>();
+    Map<String, Object> successor = null;
+    for (Statement statement : model.listStatements(root, null, (RDFNode) null).toList()) {
+      String predicate = statement.getPredicate().getURI();
+      if (statusIris.contains(predicate)) {
+        RDFNode value = statement.getObject();
+        Map<String, Object> status = new LinkedHashMap<>();
+        // Every key is always present (null when unused): SpEL map access fails on absent keys.
+        status.put("text", "");
+        status.put("link", null);
+        if (value.isLiteral()) {
+          status.put(
+              "text",
+              DataDrivenRendering.render(value.asLiteral(), predicate, renderRules, prefixes));
+        } else if (value.isURIResource()) {
+          status.put(
+              "text", labelOf(model, value.asResource(), priority, vocabularyLabels, prefixes));
+          status.put("link", value.asResource().getURI());
+        } else {
+          // A blank-node status value has no label to show; the row keeps its nested rendering.
+          continue;
+        }
+        statuses.add(status);
+      } else if (successor == null
+          && predicate.equals(successorIri)
+          && statement.getObject().isURIResource()) {
+        Map<String, Object> link = new LinkedHashMap<>();
+        link.put(
+            "text",
+            labelOf(
+                model, statement.getObject().asResource(), priority, vocabularyLabels, prefixes));
+        link.put("link", statement.getObject().asResource().getURI());
+        successor = link;
+      }
+    }
+    if (statuses.isEmpty()) {
+      return null;
+    }
+    Map<String, Object> banner = new LinkedHashMap<>();
+    banner.put("statuses", statuses);
+    banner.put("successor", successor);
+    return banner;
+  }
+
+  /**
+   * Expands a configured predicate of the withdrawn-status settings (FR-URI-09, feature 060) to a
+   * full IRI: a prefixed name with the tenant's prefix map, a full IRI (it contains {@code ://}) as
+   * it is; {@code null} when the prefix is not configured, so the predicate matches nothing — a
+   * misconfiguration the page must not fail on, as with the image properties of FR-HTML-14.
+   */
+  private static String expandPredicate(Map<String, String> prefixes, String predicate) {
+    int colon = predicate.indexOf(':');
+    if (colon < 0) {
+      return predicate;
+    }
+    String namespace = prefixes == null ? null : prefixes.get(predicate.substring(0, colon));
+    if (namespace != null) {
+      return namespace + predicate.substring(colon + 1);
+    }
+    return predicate.contains("://") ? predicate : null;
   }
 
   /** The list links of the document: its {@code hydra:view} targets. */

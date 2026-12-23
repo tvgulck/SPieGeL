@@ -401,6 +401,23 @@ spiegel:
       #   interactive-enabled: true
       #   tile-host: "https://tile.openstreetmap.org"
       #   library-url: "https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
+      # Withdrawn or ended resources (feature 060, FR-URI-09 phase 2, ADR 0088): when the
+      # description of a resource carries one of the status-predicates, the HTML document page shows
+      # a status banner at the top with the status value and, when a successor triple is present, a
+      # link to the successor; the RDF answers keep the triples from the store, and a page without a
+      # status triple renders byte-identical to before. The predicates are prefixed names expanded
+      # with the tenant's prefixes map (a prefix that is not configured matches nothing) or full
+      # IRIs. All settings may be omitted, in which case the shipped defaults apply (owl:deprecated,
+      # adms:status, prov:invalidatedAtTime and dct:isReplacedBy); an empty status-predicates list
+      # disables the banner. Since feature 060 the lifecycle scan answers 301/410 only when the
+      # resource's own description is empty apart from the move or tombstone marker, so a
+      # dct:isReplacedBy on a resource that keeps its description names its successor here.
+      # withdrawn-status:
+      #   status-predicates:
+      #     - "owl:deprecated"
+      #     - "adms:status"
+      #     - "prov:invalidatedAtTime"
+      #   successor-predicate: "dct:isReplacedBy"
       endpoints:
         # The default redirect /id/{concept}/{id} -> /doc/{concept}/{id} (ADR 0031, decision 13),
         # spelled out so the static endpoint below can be added next to it.

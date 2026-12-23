@@ -128,6 +128,7 @@ class QueryCollectionCatalogTest {
             null,
             null,
             null,
+            null,
             null);
     SpiegelProperties properties =
         new SpiegelProperties(

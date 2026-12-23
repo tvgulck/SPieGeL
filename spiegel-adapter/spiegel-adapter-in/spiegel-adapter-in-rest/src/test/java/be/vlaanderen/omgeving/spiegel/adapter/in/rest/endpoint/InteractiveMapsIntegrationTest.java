@@ -175,6 +175,7 @@ class InteractiveMapsIntegrationTest {
               null,
               null,
               null,
+              null,
               null);
       TenantConfiguration plain =
           new TenantConfiguration(
@@ -214,6 +215,7 @@ class InteractiveMapsIntegrationTest {
               null,
               new TenantConfiguration.MapSettings(
                   TEMPLATE, List.of("ex:geometry"), TILE_HOST, null, false),
+              null,
               null,
               null,
               null,
