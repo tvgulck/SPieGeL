@@ -670,12 +670,17 @@ public class ApplicationConfig {
   }
 
   /**
-   * The background refresher of the description cache (NFR-PERF-02, feature 048, phase 1, ADR
-   * 0075), wired next to the cache bean. It reloads the cached descriptions of every tenant that
-   * enables {@code cache-refresh} before their time-to-live ends, so a request never waits for the
-   * store, and serves a stale entry for at most {@code max-stale-seconds} after a failed reload.
-   * The bean is always present so the context stays uniform, but it starts its scheduler only when
-   * at least one tenant enables {@code cache-refresh}; without one it is inert and nothing changes.
+   * The background refresher of the description cache (NFR-PERF-02, feature 048, phase 1, ADR 0075;
+   * phase 4, feature 069, ADR 0097), wired next to the cache bean. It reloads the cached
+   * descriptions of every tenant that enables {@code cache-refresh} before their time-to-live ends,
+   * so a request never waits for the store, and serves a stale entry for at most {@code
+   * max-stale-seconds} after a failed reload. Since phase 4 the due entries of a round reload on a
+   * bounded pool of daemon workers — {@link CacheRefresher#DEFAULT_PARALLELISM} at a time, a
+   * module-local default of the bootstrap rather than a tenant setting — most urgent first, so one
+   * slow store no longer delays every other entry; the data-source timeout stays the bound on a
+   * slow reload. The bean is always present so the context stays uniform, but it starts its
+   * scheduler only when at least one tenant enables {@code cache-refresh}; without one it is inert
+   * and nothing changes.
    */
   @Bean
   CacheRefresher cacheRefresher(
