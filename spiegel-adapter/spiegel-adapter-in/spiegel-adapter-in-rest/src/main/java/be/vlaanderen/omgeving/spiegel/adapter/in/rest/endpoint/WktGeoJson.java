@@ -90,9 +90,10 @@ public final class WktGeoJson {
   /**
    * The CRS code of a GeoSPARQL CRS prefix: the last segment of the CRS IRI, after the last {@code
    * /} or {@code :} — e.g. {@code CRS84} for {@code <http://www.opengis.net/def/crs/OGC/1.3/CRS84>}
-   * and {@code 31370} for {@code <http://www.opengis.net/def/crs/EPSG/0/31370>}.
+   * and {@code 31370} for {@code <http://www.opengis.net/def/crs/EPSG/0/31370>}. Package-private
+   * since feature 091 for reuse by {@link CoordinatePairGeoJson}, which applies the same rule.
    */
-  private static String crsCode(String crsIri) {
+  static String crsCode(String crsIri) {
     int separator = Math.max(crsIri.lastIndexOf('/'), crsIri.lastIndexOf(':'));
     return crsIri.substring(separator + 1);
   }
@@ -132,13 +133,19 @@ public final class WktGeoJson {
     return tokens;
   }
 
-  /** Whether a token is a valid JSON number, emitted verbatim into the GeoJSON output. */
-  private static boolean isNumber(String token) {
+  /**
+   * Whether a token is a valid JSON number, emitted verbatim into the GeoJSON output.
+   * Package-private since feature 091 for reuse by {@link CoordinatePairGeoJson}.
+   */
+  static boolean isNumber(String token) {
     return token.matches(JSON_NUMBER);
   }
 
-  /** A converted coordinate as a plain JSON number, without scientific notation. */
-  private static String number(double value) {
+  /**
+   * A converted coordinate as a plain JSON number, without scientific notation. Package-private
+   * since feature 091 for reuse by {@link CoordinatePairGeoJson}.
+   */
+  static String number(double value) {
     return BigDecimal.valueOf(value).stripTrailingZeros().toPlainString();
   }
 

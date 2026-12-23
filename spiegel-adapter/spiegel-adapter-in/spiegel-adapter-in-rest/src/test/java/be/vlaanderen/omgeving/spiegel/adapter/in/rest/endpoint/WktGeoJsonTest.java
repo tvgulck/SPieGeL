@@ -237,4 +237,17 @@ class WktGeoJsonTest {
     assertThat(WktGeoJson.toGeoJson("MULTIPOINT((1 2), 3)")).isNull();
     assertThat(WktGeoJson.toGeoJson("MULTIPOLYGON(((1 2, 3 4, 1 2))")).isNull();
   }
+
+  @Test
+  void aCoordinatePairLiteralNeverParsesAsWkt() {
+    // Feature 091 (FR-HTML-07, second half, ADR 0119): the pair form and the WKT grammar are
+    // disjoint lexical shapes — WKT requires a geometry keyword — so a CRS-tagged pair or a bare
+    // pair degrades to null here and is parsed by CoordinatePairGeoJson instead.
+    assertThat(
+            WktGeoJson.toGeoJson("<http://www.opengis.net/def/crs/OGC/1.3/CRS84> 4.3517 50.8503"))
+        .isNull();
+    assertThat(WktGeoJson.toGeoJson("<http://www.opengis.net/def/crs/EPSG/0/31370> 148799 170699"))
+        .isNull();
+    assertThat(WktGeoJson.toGeoJson("4.3517 50.8503")).isNull();
+  }
 }

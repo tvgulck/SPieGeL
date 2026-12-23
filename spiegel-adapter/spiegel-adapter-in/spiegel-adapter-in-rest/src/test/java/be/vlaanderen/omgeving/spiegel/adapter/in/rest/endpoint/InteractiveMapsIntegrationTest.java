@@ -59,6 +59,12 @@ import org.springframework.test.web.servlet.request.RequestPostProcessor;
  * <p>Feature 078 (ADR 0106) ships the nl interface-texts bundle, so the map viewer link's text — an
  * interface text of the page language since feature 074 — reads "Bekijk op kaart" on the
  * default-language pages on purpose; the pins below assert the Dutch word.
+ *
+ * <p>Feature 091 (FR-HTML-07, second half, ADR 0119) adds the CRS-tagged coordinate-pair form on
+ * the same geometry paths: a mandatory GeoSPARQL-style CRS prefix {@code <IRI>} followed by exactly
+ * two whitespace-separated numbers maps to a GeoJSON {@code Point} — WGS84 passes the coordinates
+ * through verbatim, Belgian Lambert 1972 is converted — while a bare pair without a prefix, an
+ * unsupported CRS or a malformed pair degrades to the map viewer link only, never a wrong map.
  */
 @SpringBootTest(
     classes = InteractiveMapsIntegrationTest.TestApp.class,
@@ -81,6 +87,11 @@ class InteractiveMapsIntegrationTest {
   private static final String MALFORMED_DOCUMENT = "/doc/organisatie/97";
   private static final String UNSUPPORTED_CRS_DOCUMENT = "/doc/organisatie/98";
   private static final String UNSUPPORTED_FORM_DOCUMENT = "/doc/organisatie/99";
+  private static final String PAIR_DOCUMENT = "/doc/organisatie/50";
+  private static final String LAMBERT_PAIR_DOCUMENT = "/doc/organisatie/51";
+  private static final String BARE_PAIR_DOCUMENT = "/doc/organisatie/52";
+  private static final String UNSUPPORTED_CRS_PAIR_DOCUMENT = "/doc/organisatie/53";
+  private static final String NON_GEOMETRY_PAIR_DOCUMENT = "/doc/organisatie/54";
   private static final String POINT = "POINT(1 2)";
   private static final String POLYGON = "POLYGON((1 2, 3 4, 5 6, 1 2))";
   private static final String LINESTRING = "LINESTRING(1 2, 3 4)";
@@ -97,6 +108,23 @@ class InteractiveMapsIntegrationTest {
 
   private static final String MALFORMED = "POINT(1 2";
   private static final String UNSUPPORTED_FORM = "GEOMETRYCOLLECTION(POINT(1 2))";
+
+  /** A CRS84 coordinate pair (feature 091, ADR 0119): WGS84 longitude/latitude as written. */
+  private static final String CRS84_PAIR =
+      "<http://www.opengis.net/def/crs/OGC/1.3/CRS84> 4.3517 50.8503";
+
+  /** A Belgian Lambert 1972 coordinate pair: converted to WGS84 before embedding. */
+  private static final String LAMBERT_PAIR =
+      "<http://www.opengis.net/def/crs/EPSG/0/31370> 148799.082 170699.688";
+
+  /** A bare pair without a CRS prefix: ambiguous, so it degrades to the link only. */
+  private static final String BARE_PAIR = "4.3517 50.8503";
+
+  /**
+   * A pair in Belgian Lambert 2008 (EPSG:3812): a CRS feature 091 deliberately does not convert.
+   */
+  private static final String UNSUPPORTED_CRS_PAIR =
+      "<http://www.opengis.net/def/crs/EPSG/0/3812> 150000 170000";
 
   /**
    * The WGS84 reference of the Lambert point above, computed with PROJ 9.8.1 (pyproj 3.8), the
@@ -289,6 +317,39 @@ class InteractiveMapsIntegrationTest {
             graph.add(root, label, rdf.createLiteral("Organisatie 99"));
             // A wktLiteral GEOMETRYCOLLECTION: a geometry, but a WKT form phase 2 does not support.
             graph.add(root, asWkt, rdf.createLiteral(UNSUPPORTED_FORM, wktLiteral));
+          }
+          case "50" -> {
+            graph.add(root, label, rdf.createLiteral("Organisatie 50"));
+            // A CRS84 coordinate pair on the wktLiteral datatype (feature 091): a geometry
+            // whatever its predicate, and a supported pair form.
+            graph.add(root, asWkt, rdf.createLiteral(CRS84_PAIR, wktLiteral));
+          }
+          case "51" -> {
+            graph.add(root, label, rdf.createLiteral("Organisatie 51"));
+            // A Lambert 72 pair on the tenant's configured geometry predicate: recognised through
+            // the predicate, converted to WGS84 before embedding.
+            graph.add(
+                root,
+                rdf.createIRI("http://example.org/geometry"),
+                rdf.createLiteral(LAMBERT_PAIR));
+          }
+          case "52" -> {
+            graph.add(root, label, rdf.createLiteral("Organisatie 52"));
+            // A bare pair without a CRS prefix: ambiguous — no declared CRS, no axis order — so
+            // it degrades to the map viewer link only; SPieGeL does not guess.
+            graph.add(root, asWkt, rdf.createLiteral(BARE_PAIR, wktLiteral));
+          }
+          case "53" -> {
+            graph.add(root, label, rdf.createLiteral("Organisatie 53"));
+            // A pair in a CRS feature 091 does not convert (Lambert 2008): degrades to the link.
+            graph.add(root, asWkt, rdf.createLiteral(UNSUPPORTED_CRS_PAIR, wktLiteral));
+          }
+          case "54" -> {
+            graph.add(root, label, rdf.createLiteral("Organisatie 54"));
+            // A pair on a predicate that is not a geometry predicate and without the wktLiteral
+            // datatype: not a geometry, so no island and no map viewer link.
+            graph.add(
+                root, rdf.createIRI("http://example.org/note"), rdf.createLiteral(CRS84_PAIR));
           }
           case "7" -> graph.add(root, label, rdf.createLiteral("Organisatie 7"));
           default -> throw new ResourceNotFoundException(spResource);
@@ -555,6 +616,162 @@ class InteractiveMapsIntegrationTest {
     assertThat(body)
         .contains("Bekijk op kaart")
         .contains(POINT)
+        .doesNotContain("id=\"map\"")
+        .doesNotContain("map-geojson")
+        .doesNotContain("data-tiles")
+        .doesNotContain(LIBRARY_URL);
+  }
+
+  @Test
+  void crs84PairGetsTheMapIslandWithTheEmbeddedGeoJsonPointAndTheCspHosts() throws Exception {
+    MvcResult result =
+        mockMvc
+            .perform(
+                get(PAIR_DOCUMENT)
+                    .with(serverName("maps.example.org"))
+                    .header("Accept", "text/html"))
+            .andExpect(status().isOk())
+            .andExpect(content().contentTypeCompatibleWith("text/html"))
+            .andExpect(
+                header()
+                    .string(
+                        "Content-Security-Policy",
+                        "default-src 'self'; script-src 'unsafe-inline' https://unpkg.com;"
+                            + " img-src 'self' "
+                            + TILE_HOST))
+            .andReturn();
+    String body = bodyOf(result);
+    // The island sits next to the map viewer link, which remains and whose {wkt} placeholder
+    // receives the pair's URL-encoded lexical form, unchanged from today (AC-1.3).
+    assertThat(body)
+        .contains("Bekijk op kaart")
+        .contains("wkt=" + encoded(CRS84_PAIR))
+        .contains("id=\"map\"")
+        .contains("class=\"map-island\"")
+        .contains("data-tiles=\"" + TILE_HOST + "/{z}/{x}/{y}.png\"")
+        .contains("id=\"map-geojson\"")
+        .contains("\"type\":\"FeatureCollection\"")
+        .contains("\"id\":\"" + BASE + "/id/organisatie/50\"")
+        .contains("\"type\":\"Point\"")
+        // WGS84 passes the coordinates through verbatim, as written (AC-1.1).
+        .contains("\"coordinates\":[4.3517,50.8503]")
+        .contains(LIBRARY_URL);
+  }
+
+  @Test
+  void lambertPairGetsTheMapIslandWithConvertedWgs84Coordinates() throws Exception {
+    MvcResult result =
+        mockMvc
+            .perform(
+                get(LAMBERT_PAIR_DOCUMENT)
+                    .with(serverName("maps.example.org"))
+                    .header("Accept", "text/html"))
+            .andExpect(status().isOk())
+            // The island is on the page, so the policy carries the library and tile hosts.
+            .andExpect(
+                header()
+                    .string(
+                        "Content-Security-Policy",
+                        "default-src 'self'; script-src 'unsafe-inline' https://unpkg.com;"
+                            + " img-src 'self' "
+                            + TILE_HOST))
+            .andReturn();
+    String body = bodyOf(result);
+    assertThat(body).contains("id=\"map\"").contains("\"type\":\"Point\"");
+    // The Lambert 72 pair is converted to WGS84, within the verification tolerance of the PROJ
+    // reference (the conversion's own stated accuracy is 1 m, EPSG:15929) — AC-2.1.
+    List<double[]> positions = mapPositionsOf(body);
+    assertThat(positions).hasSize(1);
+    assertThat(positions.get(0)[0]).isCloseTo(GRAND_PLACE_WGS84[0], within(TOLERANCE_DEGREES));
+    assertThat(positions.get(0)[1]).isCloseTo(GRAND_PLACE_WGS84[1], within(TOLERANCE_DEGREES));
+  }
+
+  @Test
+  void barePairDegradesToTheMapViewerLinkOnly() throws Exception {
+    MvcResult result =
+        mockMvc
+            .perform(
+                get(BARE_PAIR_DOCUMENT)
+                    .with(serverName("maps.example.org"))
+                    .header("Accept", "text/html"))
+            .andExpect(status().isOk())
+            .andExpect(header().string("Content-Security-Policy", PLAIN_CSP))
+            .andReturn();
+    String body = bodyOf(result);
+    // No CRS prefix, so no declared CRS and no axis order: SPieGeL does not guess — the value
+    // keeps its link, no island is emitted and the CSP is unchanged (AC-3.1).
+    assertThat(body)
+        .contains("Bekijk op kaart")
+        .contains("wkt=" + encoded(BARE_PAIR))
+        .doesNotContain("id=\"map\"")
+        .doesNotContain("map-geojson")
+        .doesNotContain("data-tiles")
+        .doesNotContain(LIBRARY_URL);
+  }
+
+  @Test
+  void unsupportedCrsPairDegradesToTheMapViewerLinkOnly() throws Exception {
+    MvcResult result =
+        mockMvc
+            .perform(
+                get(UNSUPPORTED_CRS_PAIR_DOCUMENT)
+                    .with(serverName("maps.example.org"))
+                    .header("Accept", "text/html"))
+            .andExpect(status().isOk())
+            .andExpect(header().string("Content-Security-Policy", PLAIN_CSP))
+            .andReturn();
+    String body = bodyOf(result);
+    // A CRS feature 091 does not convert (Lambert 2008): the link only, never a wrong map (AC-3.2).
+    assertThat(body)
+        .contains("Bekijk op kaart")
+        .contains("wkt=" + encoded(UNSUPPORTED_CRS_PAIR))
+        .doesNotContain("id=\"map\"")
+        .doesNotContain("map-geojson")
+        .doesNotContain("data-tiles")
+        .doesNotContain(LIBRARY_URL);
+  }
+
+  @Test
+  void pairOnANonGeometryPredicateGetsNoIslandAndNoLink() throws Exception {
+    MvcResult result =
+        mockMvc
+            .perform(
+                get(NON_GEOMETRY_PAIR_DOCUMENT)
+                    .with(serverName("maps.example.org"))
+                    .header("Accept", "text/html"))
+            .andExpect(status().isOk())
+            .andExpect(header().string("Content-Security-Policy", PLAIN_CSP))
+            .andReturn();
+    String body = bodyOf(result);
+    // Recognition stays gated by isGeometry (AC-4.3): no geometry predicate and no wktLiteral
+    // datatype, so the pair is an ordinary literal — no island and no map viewer link.
+    assertThat(body)
+        .contains("Organisatie 54")
+        .contains("4.3517 50.8503")
+        .doesNotContain("Bekijk op kaart")
+        .doesNotContain("id=\"map\"")
+        .doesNotContain("map-geojson")
+        .doesNotContain("data-tiles")
+        .doesNotContain(LIBRARY_URL);
+  }
+
+  @Test
+  void disabledInteractiveMapKeepsAPairToTheLinkOnly() throws Exception {
+    MvcResult result =
+        mockMvc
+            .perform(
+                get(PAIR_DOCUMENT)
+                    .with(serverName("plain.example.org"))
+                    .header("Accept", "text/html"))
+            .andExpect(status().isOk())
+            .andExpect(header().string("Content-Security-Policy", PLAIN_CSP))
+            .andReturn();
+    String body = bodyOf(result);
+    // A tenant that does not enable the interactive map changes nothing (AC-3.4): the map viewer
+    // link of feature 032 still renders; the island, the GeoJSON and the CSP hosts do not.
+    assertThat(body)
+        .contains("Bekijk op kaart")
+        .contains("wkt=" + encoded(CRS84_PAIR))
         .doesNotContain("id=\"map\"")
         .doesNotContain("map-geojson")
         .doesNotContain("data-tiles")

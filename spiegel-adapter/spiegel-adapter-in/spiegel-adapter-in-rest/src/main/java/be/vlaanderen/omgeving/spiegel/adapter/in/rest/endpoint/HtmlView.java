@@ -62,6 +62,14 @@ import org.apache.jena.vocabulary.SKOS;
  * pinned, configurable URL. The page stays fully readable without JavaScript (NFR-UI-04): the
  * geometry text and the link remain — the island is an addition, not a replacement.
  *
+ * <p>Feature 091 (FR-HTML-07, second half, ADR 0119): the island pre-pass also recognises the
+ * CRS-tagged coordinate-pair form of {@link CoordinatePairGeoJson} — a mandatory GeoSPARQL-style
+ * CRS prefix {@code <IRI>} followed by exactly two whitespace-separated numbers — when the WKT
+ * grammar does not parse the value. WGS84 pairs pass through verbatim, Belgian Lambert 1972 pairs
+ * are converted, and a bare pair, an unsupported CRS or a malformed pair degrades to the map viewer
+ * link only, never a wrong map; recognition stays gated by {@code isGeometry} and the row pass, the
+ * map-link construction and the template are untouched.
+ *
  * <p>Feature 036 (FR-HTML-13): the 'Also available as' section holds the matches of the tenant's
  * distribution rules ({@link DistributionLinks}); the document handler puts them in the view, this
  * class only declares the key empty so every template can rely on it.
@@ -373,13 +381,14 @@ public final class HtmlView {
   /**
    * The template model of the description or list page of {@code rootUri}, with the tenant's full
    * map settings (FR-HTML-07, feature 032, phase 1; FR-HTML-06, feature 053, phase 1; FR-HTML-07,
-   * feature 058, phase 2) next to the rendering rules: the map viewer link of feature 032 for every
-   * geometry value, and — when the tenant enables the interactive map — the map island of feature
-   * 053 on the first geometry value whose WKT parses to a supported form in a supported CRS. The
-   * island's page-level keys {@code mapGeoJson} (the geometry embedded as a GeoJSON feature
-   * collection), {@code mapLibraryUrl} (the pinned library URL) and {@code mapTileUrl} (the tile
-   * URL template) are {@code null} when the page carries no island, so the page renders exactly as
-   * before.
+   * feature 058, phase 2; FR-HTML-07, feature 091, second half) next to the rendering rules: the
+   * map viewer link of feature 032 for every geometry value, and — when the tenant enables the
+   * interactive map — the map island of feature 053 on the first geometry value whose WKT (feature
+   * 058) or CRS-tagged coordinate pair (feature 091, ADR 0119) parses to a supported form in a
+   * supported CRS. The island's page-level keys {@code mapGeoJson} (the geometry embedded as a
+   * GeoJSON feature collection), {@code mapLibraryUrl} (the pinned library URL) and {@code
+   * mapTileUrl} (the tile URL template) are {@code null} when the page carries no island, so the
+   * page renders exactly as before.
    *
    * <p>Feature 060 (FR-URI-09, phase 2): the status banner stays disabled on this overload — {@link
    * TenantConfiguration.WithdrawnStatus#EMPTY} — so a caller that does not wire the feature renders
@@ -537,13 +546,21 @@ public final class HtmlView {
     Set<String> geometryIris = geometryIris(maps.geometryPredicates(), prefixes);
     // Feature 053 (FR-HTML-06, phase 1): the interactive map island hangs on the first geometry
     // value of the described resource whose WKT parses to a supported form; a resource without such
-    // a value gets no island, and the page renders exactly as before.
+    // a value gets no island, and the page renders exactly as before. Feature 091 (FR-HTML-07,
+    // second half, ADR 0119): when the WKT grammar does not parse the value, the CRS-tagged
+    // coordinate-pair form is tried next — the first geometry value that parses, WKT or pair,
+    // becomes the map target; a bare or invalid pair returns null too, so the value keeps its map
+    // viewer link only, never a wrong map.
     Statement mapTarget = null;
     String mapGeoJson = null;
     if (maps.interactiveEnabled()) {
       for (Statement statement : model.listStatements(root, null, (RDFNode) null).toList()) {
         if (statement.getObject().isLiteral() && isGeometry(statement, geometryIris)) {
-          String geometry = WktGeoJson.toGeoJson(statement.getObject().asLiteral().getString());
+          String lexicalForm = statement.getObject().asLiteral().getString();
+          String geometry = WktGeoJson.toGeoJson(lexicalForm);
+          if (geometry == null) {
+            geometry = CoordinatePairGeoJson.toGeoJson(lexicalForm);
+          }
           if (geometry != null) {
             mapTarget = statement;
             mapGeoJson = featureCollection(rootUri, geometry);
