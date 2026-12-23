@@ -123,4 +123,5 @@ Use [`template.md`](template.md) for new records.
 | [0115](0115-collection-filter-and-sort-design.md) | Collection filter and sort design, configured per query-collection endpoint | Proposed |
 | [0116](0116-ontop-r2rml-per-request-design.md) | Ontop/R2RML per request through the existing SPARQL source port | Proposed |
 | [0117](0117-accessibility-checks-and-language-fixes.md) | Accessibility checks and language fixes, starting with structural MockMvc assertions | Proposed |
+| [0118](0118-admin-endpoints-not-public.md) | Diagnostic and administration endpoints bind to loopback on a separate management port | Accepted |
 | [0119](0119-coordinate-pair-geometry-design.md) | Coordinate-pair geometry literals, with an explicit CRS and no guessing | Proposed |

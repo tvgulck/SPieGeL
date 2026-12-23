@@ -210,6 +210,7 @@ nav:
       - 0115 Collection filter and sort design, configured per query-collection endpoint: adr/0115-collection-filter-and-sort-design.md
       - 0116 Ontop/R2RML per request through the existing SPARQL source port: adr/0116-ontop-r2rml-per-request-design.md
       - 0117 Accessibility checks and language fixes, starting with structural MockMvc assertions: adr/0117-accessibility-checks-and-language-fixes.md
+      - 0118 Diagnostic and administration endpoints bind to loopback on a separate management port: adr/0118-admin-endpoints-not-public.md
       - 0119 Coordinate-pair geometry literals, with an explicit CRS and no guessing: adr/0119-coordinate-pair-geometry-design.md
       - Template: adr/template.md
   - Specifications:
@@ -393,5 +394,7 @@ nav:
           - Specification: specs/088-ontop-r2rml-per-request/spec.md
       - 089 Accessibility checks and language fixes (NFR-UI-02, proposed):
           - Specification: specs/089-accessibility-checks-language-fixes/spec.md
+      - 090 Admin endpoints not public (NFR-SEC-08):
+          - Specification: specs/090-admin-endpoints/spec.md
       - 091 Coordinate-pair geometry design (FR-HTML-07, proposed):
           - Specification: specs/091-coordinate-pair-geometry/spec.md
