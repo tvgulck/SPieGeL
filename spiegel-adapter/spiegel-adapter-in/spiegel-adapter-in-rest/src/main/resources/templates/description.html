@@ -159,6 +159,24 @@
         }
         var layer = L.geoJSON(geoJson).addTo(map);
         map.fitBounds(layer.getBounds(), { maxZoom: 16 });
+        // Feature 091 follow-up (partial tile coverage): this script can run before the page
+        // layout settles, and Leaflet measures the container only once, at creation — a
+        // container that grows afterwards keeps only the tiles of the measured size, so part
+        // of the island stays empty. Re-measure on every container size change:
+        // invalidateSize() adopts the new size, keeps the centre and the zoom (it pans by the
+        // size delta) and does nothing when the size is unchanged. A ResizeObserver catches
+        // every settle, whenever it happens; without one, the window load event is the best
+        // available signal. (A requestAnimationFrame one-shot was evaluated and rejected: it
+        // fires at the next paint, while the layout can still be settling.)
+        if (typeof ResizeObserver === 'function') {
+          new ResizeObserver(function () {
+            map.invalidateSize();
+          }).observe(container);
+        } else {
+          window.addEventListener('load', function () {
+            map.invalidateSize();
+          });
+        }
       })();
     </script>
   </th:block>

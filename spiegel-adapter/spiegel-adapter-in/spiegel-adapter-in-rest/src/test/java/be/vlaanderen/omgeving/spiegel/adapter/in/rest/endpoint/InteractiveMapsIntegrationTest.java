@@ -68,6 +68,13 @@ import org.springframework.test.web.servlet.request.RequestPostProcessor;
  * pair degrades to the map viewer link only, never a wrong map. The mixed-resource cases pin that
  * an unparseable value never blocks a parseable one: the first parseable geometry value, WKT or
  * pair, becomes the map target.
+ *
+ * <p>Spec 091 follow-up (partial tile coverage, manual browser verification limit (b)): the island
+ * script can run before the page layout settles, and Leaflet measures its container only once, at
+ * creation — so the script re-measures on every container size change (a {@code ResizeObserver} on
+ * the island container, with the window {@code load} event as the fallback), which keeps the centre
+ * and the zoom. The last two tests pin the wiring and that pages without an island gain not one
+ * byte of it.
  */
 @SpringBootTest(
     classes = InteractiveMapsIntegrationTest.TestApp.class,
@@ -438,6 +445,19 @@ class InteractiveMapsIntegrationTest {
    */
   private static String bodyOf(MvcResult result) {
     return new String(result.getResponse().getContentAsByteArray(), StandardCharsets.UTF_8);
+  }
+
+  /** The island's inline script — the script block that creates the Leaflet map — as rendered. */
+  private static String islandScriptOf(String body) {
+    Matcher scripts = Pattern.compile("<script>(.*?)</script>", Pattern.DOTALL).matcher(body);
+    String found = null;
+    while (scripts.find()) {
+      if (scripts.group(1).contains("L.map(")) {
+        found = scripts.group(1);
+      }
+    }
+    assertThat(found).as("the map island's inline script").isNotNull();
+    return found;
   }
 
   @Test
@@ -929,5 +949,68 @@ class InteractiveMapsIntegrationTest {
         .contains("\"coordinates\":[1,2]")
         .contains("wkt=" + encoded(NON_FINITE_WKT))
         .contains("wkt=" + encoded(POINT));
+  }
+
+  @Test
+  void mapIslandReMeasuresItsSizeWhenTheLayoutSettles() throws Exception {
+    MvcResult result =
+        mockMvc
+            .perform(
+                get(DOCUMENT).with(serverName("maps.example.org")).header("Accept", "text/html"))
+            .andExpect(status().isOk())
+            // The correction is inline script only: the island's policy is unchanged.
+            .andExpect(
+                header()
+                    .string(
+                        "Content-Security-Policy",
+                        "default-src 'self'; script-src 'unsafe-inline' https://unpkg.com;"
+                            + " img-src 'self' "
+                            + TILE_HOST))
+            .andReturn();
+    String script = islandScriptOf(bodyOf(result));
+    // Everything the island did before is still there, in the same order: the offline guard
+    // first, then the map creation and the fit to the geometry.
+    assertThat(script)
+        .contains("typeof L === 'undefined'")
+        .contains("L.map(container)")
+        .contains("map.fitBounds(layer.getBounds(), { maxZoom: 16 })");
+    assertThat(script.indexOf("typeof L === 'undefined'"))
+        .isLessThan(script.indexOf("L.map(container)"));
+    // The partial-tile-coverage follow-up of the feature 091 manual browser verification: the
+    // script can run before the page layout settles, and Leaflet measures the container only
+    // once, at creation — so the island re-measures whenever the container's size changes.
+    // invalidateSize() adopts the settled size and keeps the centre and the zoom.
+    assertThat(script)
+        .contains("new ResizeObserver(")
+        .contains(".observe(container)")
+        .contains("map.invalidateSize()");
+    assertThat(script.indexOf("L.map(container)"))
+        .isLessThan(script.indexOf("new ResizeObserver("));
+    // A browser without a ResizeObserver falls back to the window load event.
+    assertThat(script).contains("window.addEventListener('load'");
+  }
+
+  @Test
+  void pagesWithoutTheMapIslandGainNoLayoutSettleCorrection() throws Exception {
+    // No geometry, a degraded geometry and a tenant with the interactive map disabled render
+    // no island — and not one byte of the layout-settle correction either.
+    List<String[]> scenarios =
+        List.of(
+            new String[] {NO_GEOMETRY_DOCUMENT, "maps.example.org"},
+            new String[] {MALFORMED_DOCUMENT, "maps.example.org"},
+            new String[] {DOCUMENT, "plain.example.org"});
+    for (String[] scenario : scenarios) {
+      MvcResult result =
+          mockMvc
+              .perform(get(scenario[0]).with(serverName(scenario[1])).header("Accept", "text/html"))
+              .andExpect(status().isOk())
+              .andExpect(header().string("Content-Security-Policy", PLAIN_CSP))
+              .andReturn();
+      assertThat(bodyOf(result))
+          .as("GET %s on %s", scenario[0], scenario[1])
+          .doesNotContain("id=\"map\"")
+          .doesNotContain("invalidateSize")
+          .doesNotContain("ResizeObserver");
+    }
   }
 }
