@@ -267,6 +267,45 @@ class CsvLargeFileTest {
   }
 
   @Test
+  void aFlippedSourceStaysStreamingWhenTheFileShrinksAgain(@TempDir Path dir) throws IOException {
+    // The converged reload rule of feature 075 (ADR 0103), mirrored in
+    // JsonResourceRepositoryStreamingTest: once streaming, a source stays streaming until reboot.
+    Path csv = dir.resolve("shrinking.csv");
+    Files.writeString(csv, "code,name\nBE,Belgie\nNL,Nederland\n");
+    FileTime original = Files.getLastModifiedTime(csv);
+    List<CsvColumnMapping> columns =
+        List.of(new CsvColumnMapping("name", RDFS_LABEL, null, null, false));
+    CsvResourceRepository repository =
+        new CsvResourceRepository(csv.toUri(), TEMPLATE, columns, 0, 2);
+    assertThat(repository.isStreaming()).isFalse();
+
+    // Grow beyond the threshold: the reload flips the source to streaming.
+    Files.writeString(csv, "code,name\nBE,Belgium\nNL,Nederland\nFR,Frankrijk\n");
+    Files.setLastModifiedTime(csv, FileTime.fromMillis(original.toMillis() + 10_000));
+    assertThat(repository.findByResource(user, resource("FR"), profile)).isPresent();
+    assertThat(repository.isStreaming()).isTrue();
+
+    // Shrink below the threshold again: the mode never flips back, and the streamed query reads
+    // the current file.
+    Files.writeString(csv, "code,name\nBE,Belgie\n");
+    Files.setLastModifiedTime(csv, FileTime.fromMillis(original.toMillis() + 20_000));
+
+    assertThat(repository.isStreaming()).isTrue();
+    Optional<Graph> description = repository.findByResource(user, resource("BE"), profile);
+    assertThat(description).isPresent();
+    assertThat(
+            description
+                .get()
+                .contains(
+                    rdf.createIRI("https://example.org/id/BE"),
+                    rdf.createIRI(RDFS_LABEL),
+                    rdf.createLiteral("Belgie")))
+        .isTrue();
+    // The removed row is gone from the streamed answers.
+    assertThat(repository.findByResource(user, resource("NL"), profile)).isEmpty();
+  }
+
+  @Test
   void anUnparseableFileBeyondTheThresholdStillFailsTheBoot(@TempDir Path dir) throws IOException {
     StringBuilder content = new StringBuilder("code,name\nBE,Belgie\n");
     for (int i = 0; i < 10; i++) {

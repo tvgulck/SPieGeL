@@ -53,7 +53,9 @@ class CsvTableTest {
     CsvTable table = CsvTable.load(csv.toUri(), 3);
 
     assertThat(table.materialised()).isFalse();
-    assertThat(table.rows()).isEmpty();
+    // Feature 075 (ADR 0103): rows() refuses on a non-materialised table, converged with the JSON
+    // mirror's error contract — it formerly returned an empty list.
+    assertThatThrownBy(table::rows).isInstanceOf(IllegalStateException.class);
     assertThat(table.header()).containsExactly("code", "name", "population", "note");
   }
 
@@ -64,7 +66,7 @@ class CsvTableTest {
     CsvTable table = CsvTable.load(csv.toUri(), 0);
 
     assertThat(table.materialised()).isFalse();
-    assertThat(table.rows()).isEmpty();
+    assertThatThrownBy(table::rows).isInstanceOf(IllegalStateException.class);
   }
 
   @Test
@@ -74,7 +76,7 @@ class CsvTableTest {
     CsvTable table = CsvTable.load(csv.toUri());
 
     assertThat(table.materialised()).isFalse();
-    assertThat(table.rows()).isEmpty();
+    assertThatThrownBy(table::rows).isInstanceOf(IllegalStateException.class);
     assertThat(table.header()).containsExactly("code", "name", "population", "note");
   }
 

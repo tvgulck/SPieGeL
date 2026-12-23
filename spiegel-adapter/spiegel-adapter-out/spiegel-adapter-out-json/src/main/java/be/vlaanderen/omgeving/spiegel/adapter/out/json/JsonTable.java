@@ -1,8 +1,10 @@
 package be.vlaanderen.omgeving.spiegel.adapter.out.json;
 
 import be.vlaanderen.omgeving.spiegel.model.exception.SourceException;
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.OutputStream;
 import java.net.URI;
 import java.nio.channels.Channels;
 import java.nio.channels.FileChannel;
@@ -24,13 +26,18 @@ import tools.jackson.databind.ObjectMapper;
  *
  * <p>Two reading strategies, chosen per source through {@link JsonReaderSettings}. The
  * <strong>in-memory strategy</strong> reads the whole file once, at load time — the deliberate
- * phase-1 trade-off of ADR 0072, kept for small extracts and for {@code classpath:} locations,
- * which have no seekable file. The <strong>streaming strategy</strong> (feature 066) streams the
- * records array once and keeps only the <em>byte offset</em> of each record, so a large file never
- * has to fit in memory: a query seeks to the offsets of the matching records and parses only those.
- * Both strategies validate the same things — a missing or unreadable file, an invalid rows pointer,
- * a rows pointer that does not point to an array, an unparseable document, content trailing the
- * root value — and fail fast as a {@link SourceException}.
+ * phase-1 trade-off of ADR 0072, kept for small extracts. The <strong>streaming strategy</strong>
+ * (feature 066) streams the records array once and keeps only the <em>byte offset</em> of each
+ * record, so a large file never has to fit in memory: a query seeks to the offsets of the matching
+ * records and parses only those. Both strategies validate the same things — a missing or unreadable
+ * file, an invalid rows pointer, a rows pointer that does not point to an array, an unparseable
+ * document, content trailing the root value — and fail fast as a {@link SourceException}.
+ *
+ * <p>Feature 075 (ADR 0103) extends the threshold to {@code classpath:} locations, which ADR 0094
+ * kept in memory always because they have no seekable file: a {@code classpath:} resource above the
+ * threshold is now <strong>spooled to a temporary file</strong> once, and the streaming strategy
+ * applies to the spool exactly as it would to a file — see {@link #resolveSource(URI,
+ * JsonReaderSettings)}. A resource at or below the threshold keeps the in-memory read untouched.
  *
  * <p>Feature 050 (phase 2) adds an opt-in reload: the repository re-reads the file through this
  * class when its modification time changed.
@@ -48,33 +55,139 @@ public final class JsonTable {
   }
 
   /**
-   * Whether the location is read with the streaming strategy under the given settings: a file-based
-   * location larger than the threshold, never a {@code classpath:} location.
+   * Whether the location is read with the streaming strategy under the given settings: a location
+   * larger than the threshold, whatever its scheme (feature 075, ADR 0103 — a {@code classpath:}
+   * location used to keep the in-memory read always, ADR 0094). The decision is by size, uniformly;
+   * a {@code classpath:} resource has no seekable file, so its size is measured by spooling it to a
+   * temporary file, which is deleted again after the decision — call {@link #resolveSource(URI,
+   * JsonReaderSettings)} when the spool itself is needed.
    *
    * @param url the location of the JSON file
    * @param settings the module-local reader settings; {@code null} resolves them
    * @return {@code true} when the source is streamed, {@code false} when it is read into memory
    * @throws SourceException when the url is missing, has an unsupported scheme or names a missing
-   *     or unreadable file
+   *     or unreadable file or resource
    */
   public static boolean useStreaming(URI url, JsonReaderSettings settings) {
-    return strategy(url, settings).streaming();
+    Source source = resolveSource(url, settings);
+    if (source.spooled()) {
+      // The decision only: the spool itself belongs to the caller of resolveSource.
+      deleteQuietly(source.path());
+    }
+    return source.streaming();
   }
 
-  /** The strategy decision for a location: streaming or in-memory, and the file to seek in. */
-  private record Strategy(boolean streaming, Path path) {}
+  /**
+   * The effective read source of a location under the reader settings (feature 075, ADR 0103).
+   *
+   * @param streaming whether the location is read with the streaming strategy
+   * @param path the file to read and seek in when {@code streaming}; {@code null} when the location
+   *     is read into memory
+   * @param spooled whether {@code path} is a temporary spool of a {@code classpath:} resource,
+   *     registered delete-on-exit; a caller that keeps the spool should delete it when done
+   */
+  public record Source(boolean streaming, Path path, boolean spooled) {}
 
-  private static Strategy strategy(URI url, JsonReaderSettings settings) {
+  /**
+   * Resolves the effective read source of a location: the strategy decision and the file to read
+   * and seek in. A file-based location decides by its size and reads its own file. A {@code
+   * classpath:} location has no seekable file (ADR 0094): a resource above the threshold is spooled
+   * to a temporary file and the streaming strategy applies to the spool exactly as it would to a
+   * file (feature 075, ADR 0103); a resource at or below the threshold keeps the in-memory read and
+   * leaves no spool behind.
+   *
+   * @param url the location of the JSON file
+   * @param settings the module-local reader settings; {@code null} resolves them
+   * @return the effective read source
+   * @throws SourceException when the url is missing, has an unsupported scheme or names a missing
+   *     or unreadable file or resource
+   */
+  public static Source resolveSource(URI url, JsonReaderSettings settings) {
+    JsonReaderSettings resolved = JsonReaderSettings.orResolve(settings);
     if (url == null) {
       throw new SourceException("The JSON data source has no url.", null);
     }
     Path path = pathOf(url);
-    if (path == null) {
-      // A classpath: location has no seekable file: always the in-memory strategy.
-      return new Strategy(false, null);
+    if (path != null) {
+      boolean streaming = sizeOf(path) > resolved.streamThresholdBytes();
+      return new Source(streaming, streaming ? path : null, false);
     }
-    return new Strategy(
-        sizeOf(path) > JsonReaderSettings.orResolve(settings).streamThresholdBytes(), path);
+    Path spool = spool(url, resolved.streamThresholdBytes());
+    return spool != null ? new Source(true, spool, true) : new Source(false, null, false);
+  }
+
+  /**
+   * Spools a {@code classpath:} resource to a temporary file when it exceeds the threshold, so the
+   * streaming strategy has a seekable file to work on (feature 075, ADR 0103 — the later phase ADR
+   * 0094 named). Returns {@code null} when the resource is at or below the threshold: the in-memory
+   * read then applies and the caller reads the location itself. The decision holds at most the
+   * threshold of raw bytes in memory — the same bound the in-memory read works with — and a
+   * resource beyond it is copied whole to the temporary file, which is registered delete-on-exit.
+   *
+   * @param url a {@code classpath:} location
+   * @param thresholdBytes the stream threshold in bytes
+   * @return the temporary file holding the whole resource, or {@code null} when the resource is at
+   *     or below the threshold
+   * @throws SourceException when the url is missing, is not a {@code classpath:} location, or names
+   *     a missing or unreadable resource
+   */
+  private static Path spool(URI url, long thresholdBytes) {
+    if (url == null) {
+      throw new SourceException("The JSON data source has no url.", null);
+    }
+    try {
+      if (filePath(url) != null) {
+        throw new SourceException(
+            "A file-based JSON data source is already seekable and needs no spool.", null);
+      }
+    } catch (IOException e) {
+      throw new SourceException("The JSON data source could not be read.", e);
+    }
+    try (InputStream in = open(url)) {
+      ByteArrayOutputStream head = new ByteArrayOutputStream();
+      byte[] chunk = new byte[8192];
+      long total = 0;
+      int read;
+      // Buffer the resource while it may still be at or below the threshold.
+      while (total <= thresholdBytes && (read = in.read(chunk)) != -1) {
+        head.write(chunk, 0, read);
+        total += read;
+      }
+      if (total <= thresholdBytes) {
+        // The resource ended within the threshold: no spool, the in-memory read applies.
+        return null;
+      }
+      // Above the threshold: spool what was buffered plus the rest to a temporary file.
+      Path temp = Files.createTempFile("spiegel-json-spool-", ".json");
+      boolean keep = false;
+      try (OutputStream out = Files.newOutputStream(temp)) {
+        head.writeTo(out);
+        while ((read = in.read(chunk)) != -1) {
+          out.write(chunk, 0, read);
+        }
+        keep = true;
+      } finally {
+        if (!keep) {
+          Files.deleteIfExists(temp);
+        }
+      }
+      temp.toFile().deleteOnExit();
+      return temp;
+    } catch (IOException e) {
+      throw new SourceException("The JSON data source could not be read.", e);
+    }
+  }
+
+  /**
+   * Deletes a temporary spool, ignoring a failure — the file is registered delete-on-exit, so
+   * nothing lasting leaks.
+   */
+  private static void deleteQuietly(Path path) {
+    try {
+      Files.deleteIfExists(path);
+    } catch (IOException e) {
+      // Ignored: delete-on-exit still applies.
+    }
   }
 
   private static Path pathOf(URI url) {
@@ -113,8 +226,12 @@ public final class JsonTable {
    * URL is resolved against the class loader, a {@code file:} URL or a plain path against the file
    * system; any other scheme is refused. The {@code rowsPointer} is a JSONPointer to the array
    * holding the records (e.g. {@code /items}); a blank pointer takes the root node itself. A
-   * file-based location larger than the settings' threshold is streamed: the returned table then
-   * holds the byte offset of each record instead of the records themselves.
+   * location larger than the settings' threshold is streamed: the returned table then holds the
+   * byte offset of each record instead of the records themselves. A {@code classpath:} resource
+   * above the threshold is spooled to a temporary file for the read (feature 075, ADR 0103); the
+   * spool is deleted before the load returns, so the offsets of such a table are transient — a
+   * repository that seeks spools the location itself through {@link #resolveSource(URI,
+   * JsonReaderSettings)} and keeps its spool.
    *
    * @param url the location of the JSON file
    * @param rowsPointer the JSONPointer to the array holding the records
@@ -124,12 +241,24 @@ public final class JsonTable {
    *     pointer is invalid or does not point to an array
    */
   public static JsonTable load(URI url, String rowsPointer, JsonReaderSettings settings) {
-    if (useStreaming(url, settings)) {
-      List<Long> offsets = new ArrayList<>();
-      streamRows(url, rowsPointer, (offset, record) -> offsets.add(offset));
-      return new JsonTable(null, offsets);
+    Source source = resolveSource(url, settings);
+    if (!source.streaming()) {
+      // At or below the threshold — a small file or a small classpath: resource: the phase-1
+      // in-memory read, unchanged.
+      return loadInMemory(url, rowsPointer);
     }
-    return loadInMemory(url, rowsPointer);
+    List<Long> offsets = new ArrayList<>();
+    URI readUrl = source.spooled() ? source.path().toUri() : url;
+    try {
+      streamRows(readUrl, rowsPointer, (offset, record) -> offsets.add(offset));
+      return new JsonTable(null, offsets);
+    } finally {
+      if (source.spooled()) {
+        // The load validates and counts; it keeps no spool. A repository that seeks spools the
+        // location itself through resolveSource and keeps its spool.
+        deleteQuietly(source.path());
+      }
+    }
   }
 
   /**

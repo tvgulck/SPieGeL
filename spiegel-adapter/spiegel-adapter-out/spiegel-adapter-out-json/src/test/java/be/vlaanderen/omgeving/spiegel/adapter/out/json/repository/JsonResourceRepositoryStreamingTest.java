@@ -293,6 +293,94 @@ class JsonResourceRepositoryStreamingTest {
   }
 
   @Test
+  void aReloadCanFlipAnInMemorySourceToStreaming(@TempDir Path dir) throws Exception {
+    // Mirrors CsvLargeFileTest.aReloadCanFlipAnIndexedSourceToStreaming: the converged reload rule
+    // of feature 075 (ADR 0103) — a reload re-evaluates the threshold while the source is in
+    // memory; ADR 0094 kept the strategy fixed at boot.
+    Path json = dir.resolve("growing.json");
+    Files.writeString(json, "{\"items\":[{\"code\":\"BE\",\"name\":\"Belgie\"}]}");
+    FileTime original = Files.getLastModifiedTime(json);
+    JsonReaderSettings threshold = new JsonReaderSettings(64);
+    assertThat(Files.size(json)).isLessThan(64);
+    JsonResourceRepository repository =
+        new JsonResourceRepository(
+            json.toUri(),
+            ROWS,
+            TEMPLATE,
+            List.of(new JsonPointerMapping("/name", RDFS_LABEL, null, null, false)),
+            0,
+            threshold);
+    assertThat(repository.isStreaming()).isFalse();
+
+    // The file grows beyond the threshold: the reload flips the source to streaming.
+    Files.writeString(
+        json,
+        "{\"items\":[{\"code\":\"BE\",\"name\":\"Belgium\"},{\"code\":\"NL\",\"name\":\"Nederland\"},"
+            + "{\"code\":\"FR\",\"name\":\"Frankrijk\"}]}");
+    Files.setLastModifiedTime(json, FileTime.fromMillis(original.toMillis() + 10_000));
+    assertThat(Files.size(json)).isGreaterThan(64);
+
+    Optional<Graph> newRecord = repository.findByResource(user, resource("FR"), profile);
+    assertThat(newRecord).isPresent();
+    assertThat(repository.isStreaming()).isTrue();
+    Optional<Graph> edited = repository.findByResource(user, resource("BE"), profile);
+    assertThat(edited).isPresent();
+    assertThat(
+            edited
+                .get()
+                .contains(
+                    rdf.createIRI("https://example.org/id/BE"),
+                    rdf.createIRI(RDFS_LABEL),
+                    rdf.createLiteral("Belgium")))
+        .isTrue();
+  }
+
+  @Test
+  void aFlippedSourceStaysStreamingWhenTheFileShrinksAgain(@TempDir Path dir) throws Exception {
+    // Mirrors CsvLargeFileTest.aFlippedSourceStaysStreamingWhenTheFileShrinksAgain: the converged
+    // rule of feature 075 (ADR 0103) — once streaming, a source stays streaming until reboot.
+    Path json = dir.resolve("shrinking.json");
+    Files.writeString(json, "{\"items\":[{\"code\":\"BE\",\"name\":\"Belgie\"}]}");
+    FileTime original = Files.getLastModifiedTime(json);
+    JsonResourceRepository repository =
+        new JsonResourceRepository(
+            json.toUri(),
+            ROWS,
+            TEMPLATE,
+            List.of(new JsonPointerMapping("/name", RDFS_LABEL, null, null, false)),
+            0,
+            new JsonReaderSettings(64));
+    assertThat(repository.isStreaming()).isFalse();
+
+    // Grow beyond the threshold: the reload flips the source to streaming.
+    Files.writeString(
+        json,
+        "{\"items\":[{\"code\":\"BE\",\"name\":\"Belgium\"},{\"code\":\"NL\",\"name\":\"Nederland\"},"
+            + "{\"code\":\"FR\",\"name\":\"Frankrijk\"}]}");
+    Files.setLastModifiedTime(json, FileTime.fromMillis(original.toMillis() + 10_000));
+    assertThat(repository.findByResource(user, resource("FR"), profile)).isPresent();
+    assertThat(repository.isStreaming()).isTrue();
+
+    // Shrink below the threshold again: the mode never flips back, and the rebuilt offset index
+    // serves the current file.
+    Files.writeString(json, "{\"items\":[{\"code\":\"BE\",\"name\":\"Belgie\"}]}");
+    Files.setLastModifiedTime(json, FileTime.fromMillis(original.toMillis() + 20_000));
+
+    assertThat(repository.isStreaming()).isTrue();
+    Optional<Graph> description = repository.findByResource(user, resource("BE"), profile);
+    assertThat(description).isPresent();
+    assertThat(
+            description
+                .get()
+                .contains(
+                    rdf.createIRI("https://example.org/id/BE"),
+                    rdf.createIRI(RDFS_LABEL),
+                    rdf.createLiteral("Belgie")))
+        .isTrue();
+    assertThat(repository.findByResource(user, resource("NL"), profile)).isEmpty();
+  }
+
+  @Test
   void anEditWithoutReloadFailsLoudly(@TempDir Path dir) throws Exception {
     Path json = dir.resolve("edited.json");
     Files.writeString(

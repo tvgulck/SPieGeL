@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import be.vlaanderen.omgeving.spiegel.model.exception.SourceException;
+import java.io.InputStream;
 import java.net.URI;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -65,26 +66,97 @@ class JsonTableTest {
   }
 
   @Test
-  void aClasspathLocationNeverStreams() {
+  void aClasspathLocationAboveTheThresholdStreams() {
+    // Feature 075 (ADR 0103): a classpath: resource above the threshold is spooled to a temporary
+    // file and streamed — ADR 0094 kept every classpath: location in memory.
     JsonTable table = JsonTable.load(COUNTRIES, "/items", STREAM);
 
-    assertThat(table.isStreaming()).isFalse();
-    assertThat(table.rows()).hasSize(4);
+    assertThat(table.isStreaming()).isTrue();
+    assertThat(table.rowOffsets()).hasSize(4);
+    assertThatThrownBy(table::rows).isInstanceOf(IllegalStateException.class);
   }
 
   @Test
-  void useStreamingDecidesByTheFileSize(@TempDir Path dir) throws Exception {
+  void aClasspathLocationAtOrBelowTheThresholdIsReadInMemory() {
+    JsonTable table = JsonTable.load(COUNTRIES, "/items", IN_MEMORY);
+
+    assertThat(table.isStreaming()).isFalse();
+    assertThat(table.rows()).hasSize(4);
+    assertThatThrownBy(table::rowOffsets).isInstanceOf(IllegalStateException.class);
+  }
+
+  @Test
+  void useStreamingDecidesByTheSize(@TempDir Path dir) throws Exception {
     Path json = write(dir, "sized.json", "{\"items\":[{\"code\":\"BE\"}]}");
 
     assertThat(JsonTable.useStreaming(json.toUri(), STREAM)).isTrue();
     assertThat(JsonTable.useStreaming(json.toUri(), IN_MEMORY)).isFalse();
-    assertThat(JsonTable.useStreaming(COUNTRIES, STREAM)).isFalse();
+    // Feature 075 (ADR 0103): a classpath: resource decides by its size too, measured by spooling.
+    assertThat(JsonTable.useStreaming(COUNTRIES, STREAM)).isTrue();
+    assertThat(JsonTable.useStreaming(COUNTRIES, IN_MEMORY)).isFalse();
     assertThatThrownBy(() -> JsonTable.useStreaming(dir.resolve("missing.json").toUri(), STREAM))
         .isInstanceOf(SourceException.class);
     assertThatThrownBy(() -> JsonTable.useStreaming(null, STREAM))
         .isInstanceOf(SourceException.class);
     assertThatThrownBy(
             () -> JsonTable.useStreaming(URI.create("http://example.org/x.json"), STREAM))
+        .isInstanceOf(SourceException.class);
+  }
+
+  @Test
+  void resolveSourceSpoolsAClasspathResourceAboveTheThreshold() throws Exception {
+    JsonTable.Source source = JsonTable.resolveSource(COUNTRIES, STREAM);
+
+    assertThat(source.streaming()).isTrue();
+    assertThat(source.spooled()).isTrue();
+    assertThat(source.path()).isNotNull();
+    try {
+      // The spool holds exactly the resource's bytes.
+      byte[] resource;
+      try (InputStream in =
+          JsonTableTest.class.getClassLoader().getResourceAsStream("countries.json")) {
+        resource = in.readAllBytes();
+      }
+      assertThat(Files.readAllBytes(source.path())).isEqualTo(resource);
+    } finally {
+      Files.deleteIfExists(source.path());
+    }
+  }
+
+  @Test
+  void resolveSourceKeepsASmallClasspathResourceInMemoryWithoutASpool() {
+    JsonTable.Source source = JsonTable.resolveSource(COUNTRIES, IN_MEMORY);
+
+    assertThat(source.streaming()).isFalse();
+    assertThat(source.spooled()).isFalse();
+    assertThat(source.path()).isNull();
+  }
+
+  @Test
+  void resolveSourceKeepsTheFileBasedDecisionUnchanged(@TempDir Path dir) throws Exception {
+    Path json = write(dir, "sized.json", "{\"items\":[{\"code\":\"BE\"}]}");
+
+    JsonTable.Source streaming = JsonTable.resolveSource(json.toUri(), STREAM);
+    assertThat(streaming.streaming()).isTrue();
+    assertThat(streaming.spooled()).isFalse();
+    assertThat(streaming.path()).isEqualTo(json);
+
+    JsonTable.Source inMemory = JsonTable.resolveSource(json.toUri(), IN_MEMORY);
+    assertThat(inMemory.streaming()).isFalse();
+    assertThat(inMemory.spooled()).isFalse();
+    assertThat(inMemory.path()).isNull();
+  }
+
+  @Test
+  void resolveSourceFailsFastOnAMissingClasspathResource() {
+    assertThatThrownBy(
+            () -> JsonTable.resolveSource(URI.create("classpath:/does-not-exist.json"), STREAM))
+        .isInstanceOf(SourceException.class);
+  }
+
+  @Test
+  void resolveSourceFailsFastOnAMissingUrl() {
+    assertThatThrownBy(() -> JsonTable.resolveSource(null, STREAM))
         .isInstanceOf(SourceException.class);
   }
 

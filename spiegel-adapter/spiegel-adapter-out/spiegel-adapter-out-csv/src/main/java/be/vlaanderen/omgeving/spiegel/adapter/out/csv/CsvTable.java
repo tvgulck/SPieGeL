@@ -22,9 +22,13 @@ import java.util.Map;
  * unparseable file still fails fast as a {@link SourceException} — yet retains at most {@link
  * #DEFAULT_MAX_IN_MEMORY_ROWS} data rows. A file with more rows than the threshold yields a table
  * that is {@linkplain #materialised() not materialised}: the header is available, {@link #rows()}
- * is empty, and the repository answers queries by streaming the file through {@link CsvReader}
+ * refuses, and the repository answers queries by streaming the file through {@link CsvReader}
  * instead, so a large file no longer has to fit in memory. Feature 050 (phase 2) adds an opt-in
  * reload: the repository re-reads the file through this class when its modification time changed.
+ * Feature 075 (ADR 0103) converges the error contract with the JSON mirror module: {@link #rows()}
+ * on a non-materialised table throws {@link IllegalStateException}, where it formerly returned an
+ * empty list — a silent empty answer was a trap, and no caller is affected because the repository
+ * guards on {@link #materialised()}.
  */
 public final class CsvTable {
 
@@ -65,7 +69,7 @@ public final class CsvTable {
    * class loader, a {@code file:} URL or a plain path against the file system; any other scheme is
    * refused. The whole file is parsed in one pass, but at most {@code maxInMemoryRows} data rows
    * are retained: when the file has more data rows, the retained rows are discarded and the
-   * returned table is {@linkplain #materialised() not materialised} — its {@link #rows()} is empty
+   * returned table is {@linkplain #materialised() not materialised} — its {@link #rows()} refuses
    * and the caller is expected to stream the file through {@link CsvReader} instead.
    *
    * @param url the location of the CSV file
@@ -128,11 +132,18 @@ public final class CsvTable {
   }
 
   /**
-   * The data rows, each a map of column name to cell value ({@code null} when absent); empty when
-   * the table is {@linkplain #materialised() not materialised} — stream the file through {@link
-   * CsvReader} instead.
+   * The data rows, each a map of column name to cell value ({@code null} when absent).
+   *
+   * @throws IllegalStateException when the table is {@linkplain #materialised() not materialised} —
+   *     stream the file through {@link CsvReader} instead (feature 075, ADR 0103: converged with
+   *     the JSON mirror's {@code rows()} contract; formerly an empty list was returned)
    */
   public List<Map<String, String>> rows() {
+    if (!materialised) {
+      throw new IllegalStateException(
+          "A non-materialised CSV table holds no in-memory rows; stream the file through CsvReader"
+              + " instead.");
+    }
     return rows;
   }
 

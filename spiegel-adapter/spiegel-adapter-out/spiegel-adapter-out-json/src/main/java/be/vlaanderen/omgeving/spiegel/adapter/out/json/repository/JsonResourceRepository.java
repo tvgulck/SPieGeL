@@ -45,22 +45,27 @@ import tools.jackson.databind.JsonNode;
  *
  * <p>Two reading strategies (feature 066, ADR 0094), chosen at construction through the
  * module-local {@link JsonReaderSettings}: the <strong>in-memory strategy</strong> holds every
- * record in the index (the phase-1 behaviour, kept for small files and {@code classpath:}
- * locations), and the <strong>streaming strategy</strong> keeps only the byte offset of each record
+ * record in the index (the phase-1 behaviour, kept for small files and small {@code classpath:}
+ * resources), and the <strong>streaming strategy</strong> keeps only the byte offset of each record
  * in the index and seeks to the matching records on a query, so a large file never has to fit in
- * memory. The port, the mapping and the wiring signatures are unchanged; both strategies answer the
- * same triples.
+ * memory. Feature 075 (ADR 0103) extends the threshold to {@code classpath:} locations: a resource
+ * above the threshold is spooled to a temporary file once, and the streaming strategy seeks in the
+ * spool exactly as it would in a file. The port, the mapping and the wiring signatures are
+ * unchanged; both strategies answer the same triples.
  *
  * <p>Phase 1 read the file once, at construction time. Feature 050 adds an opt-in {@code
  * reloadSeconds}: when set, a query first stats the file (at most once every {@code reloadSeconds}
  * seconds; {@code 0} stats on every query) and re-reads and re-indexes it when its modification
  * time changed, so edits appear without a restart. {@code null} keeps the read-once-at-boot
  * behaviour exactly. Reload requires a file-based location; a {@code classpath:} location with
- * reload configured fails fast at boot. With the streaming strategy the file is read at query time,
- * so an edit that moves records without a reload fails the query loudly (the fetched record no
- * longer renders the requested subject) instead of serving wrong triples silently. A pointer that
- * holds an object or an array yields no triple, and several records that render the same subject
- * merge their triples into one description.
+ * reload configured fails fast at boot. Feature 075 (ADR 0103) converges the reload semantics with
+ * the CSV source (ADR 0093): a reload re-evaluates the threshold while the source is in memory and
+ * flips it to streaming when the file grew beyond it; a streaming source stays streaming until
+ * reboot. With the streaming strategy the file is read at query time, so an edit that moves records
+ * without a reload fails the query loudly (the fetched record no longer renders the requested
+ * subject) instead of serving wrong triples silently. A pointer that holds an object or an array
+ * yields no triple, and several records that render the same subject merge their triples into one
+ * description.
  */
 public class JsonResourceRepository implements ResourceRepository {
 
@@ -72,9 +77,21 @@ public class JsonResourceRepository implements ResourceRepository {
   private final String subjectTemplate;
   private final Integer reloadSeconds;
   private final Path reloadPath;
-  private final boolean streaming;
-  private final Path sourcePath;
+  private final JsonReaderSettings settings;
+
+  /** Where the boot and reload streams read: the url, or the spool of a classpath: resource. */
+  private final URI streamUrl;
+
   private final RDF rdf = new SimpleRDF();
+
+  /** Whether queries stream the source; re-evaluated on a reload while in memory (feature 075). */
+  private volatile boolean streaming;
+
+  /**
+   * The file to seek in when streaming: the source file itself, or the temporary spool of a {@code
+   * classpath:} resource above the threshold (feature 075); {@code null} when read in memory.
+   */
+  private volatile Path sourcePath;
 
   private volatile RecordStore store;
   private volatile FileTime lastModified;
@@ -158,8 +175,15 @@ public class JsonResourceRepository implements ResourceRepository {
     this.rowsPointer = rowsPointer;
     this.subjectTemplate = subjectTemplate;
     this.reloadSeconds = reloadSeconds;
-    this.streaming = JsonTable.useStreaming(url, JsonReaderSettings.orResolve(settings));
-    this.sourcePath = streaming ? sourcePath(url) : null;
+    this.settings = JsonReaderSettings.orResolve(settings);
+    // Feature 075 (ADR 0103): the decision and the file to read are resolved together — a
+    // classpath: resource above the threshold is spooled to a temporary file and streamed from the
+    // spool exactly like a file-based source; at or below the threshold the in-memory read applies
+    // and no spool is left behind.
+    JsonTable.Source source = JsonTable.resolveSource(url, this.settings);
+    this.streaming = source.streaming();
+    this.sourcePath = source.path();
+    this.streamUrl = source.spooled() ? source.path().toUri() : url;
     // The load fails fast on a missing or unreadable file, before the reload check below.
     this.store = buildStore();
     this.reloadPath = reloadSeconds != null ? reloadPath(url) : null;
@@ -167,7 +191,10 @@ public class JsonResourceRepository implements ResourceRepository {
     this.lastCheckNanos = System.nanoTime();
   }
 
-  /** Whether this repository streams a large file (feature 066) instead of holding it in memory. */
+  /**
+   * Whether this repository streams a large source (features 066 and 075) instead of holding it in
+   * memory.
+   */
   public boolean isStreaming() {
     return streaming;
   }
@@ -196,13 +223,16 @@ public class JsonResourceRepository implements ResourceRepository {
 
   /**
    * Streams the records once, rendering each record's subject IRI and keeping only its byte offset;
-   * a query then seeks to the offsets of the matching records and parses only those.
+   * a query then seeks to the offsets of the matching records and parses only those. The stream
+   * reads {@link #streamUrl} — the url itself, or the temporary spool of a {@code classpath:}
+   * resource above the threshold (feature 075) — so the offsets always match the file the queries
+   * seek in.
    */
   private RecordStore buildStreamingStore() {
     validateTemplate(subjectTemplate);
     Map<String, List<Long>> offsetsBySubject = new LinkedHashMap<>();
     JsonTable.streamRows(
-        url,
+        streamUrl,
         rowsPointer,
         (offset, record) ->
             offsetsBySubject
@@ -234,7 +264,7 @@ public class JsonResourceRepository implements ResourceRepository {
     };
   }
 
-  /** The file to seek in for the streaming strategy; never a {@code classpath:} location. */
+  /** The file to seek in for the streaming strategy; used on the reload flip, always file-based. */
   private static Path sourcePath(URI url) {
     try {
       Path path = JsonTable.filePath(url);
@@ -351,8 +381,10 @@ public class JsonResourceRepository implements ResourceRepository {
 
   /**
    * The current store: the boot store when reload is disabled, otherwise the boot store re-built
-   * when the file's modification time changed since the last check (feature 050). A failed reload
-   * propagates as a {@link SourceException} and is retried on the next check.
+   * when the file's modification time changed since the last check (feature 050). A reload
+   * re-evaluates the threshold while the source is in memory and can flip it to streaming (feature
+   * 075, ADR 0103). A failed reload propagates as a {@link SourceException} and is retried on the
+   * next check.
    */
   private RecordStore currentStore() {
     if (reloadSeconds == null) {
@@ -366,6 +398,14 @@ public class JsonResourceRepository implements ResourceRepository {
     FileTime modified = stat(reloadPath);
     if (modified.equals(lastModified)) {
       return store;
+    }
+    if (!streaming && JsonTable.useStreaming(url, settings)) {
+      // Feature 075 (ADR 0103), converged with the CSV source (ADR 0093): a reload re-evaluates
+      // the threshold while the source is in memory — a file grown beyond it flips the source to
+      // streaming. A streaming source stays streaming until reboot; its offset index is rebuilt
+      // below. Reload refuses a classpath: location, so the flip is always file-based.
+      streaming = true;
+      sourcePath = sourcePath(url);
     }
     RecordStore reloaded = buildStore();
     store = reloaded;
