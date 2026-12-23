@@ -9,12 +9,12 @@
 
 This note inventories the performance evidence that **demonstrably exists** for feature 095, and marks everything else explicitly as `unmeasured`. It is a read-only investigation: no measurements were taken against any system, no code or existing documentation was changed, and no baseline or threshold values were invented.
 
-Searched (read-only):
+At the research time recorded above, the read-only search covered:
 
-- the repository working tree at HEAD `a995f7b` (this worktree and the main checkout), including ignored files;
+- the repository working tree at HEAD `a995f7b` (the research worktree and the main checkout **at that time**), including ignored files;
 - the full git history (all branches) for ever-committed log or measurement files;
-- the five other known SPieGeL worktrees under `/private/tmp` (`spiegel-wt-087-implementation`, `spiegel-wt-088-implementation`, `spiegel-wt-097-trino-temporal-casts`, `spiegel-wt-adapter-test-traceability`, `spiegel-wt-editor-library-spike`);
-- the top level of `/private/tmp` (564 entries).
+- the five other SPieGeL worktrees known under `/private/tmp` **at that time** (`spiegel-wt-087-implementation`, `spiegel-wt-088-implementation`, `spiegel-wt-097-trino-temporal-casts`, `spiegel-wt-adapter-test-traceability`, `spiegel-wt-editor-library-spike`);
+- the top level of `/private/tmp` (564 entries **at that time**).
 
 Not searched: home directories outside these known project/tmp locations, production systems, and external or confidential sources. No credentials were read or reproduced.
 

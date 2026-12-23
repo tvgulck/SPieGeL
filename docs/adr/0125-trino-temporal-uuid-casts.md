@@ -1,6 +1,6 @@
 # 0125. A temporal or uuid Trino id column declares an explicit cast in the mapping, bound as a string under that cast
 
-- **Status:** Accepted (implemented in feature 097, branch `feature/097-trino-temporal-uuid-casts`)
+- **Status:** Accepted (implemented in feature 097; central integration on `integration/097` into `001-dereference-resource-as-rdf`)
 - **Date:** 2026-12-23
 
 ## Context

@@ -1,5 +1,8 @@
 # SPieGeL core
 
+!!! note "Historical context"
+    This is the original Dutch core note, retained for traceability. For the current English specification and decision log, see [Analysis](analysis/README.md), the [functional requirements](analysis/03-requirements/functional.md) and the [ADR index](adr/README.md). If this historical note and those documents differ, the current decision log prevails.
+
 ## Basis: Cool URIs
 
 Ik maak een linked data service met Spring Boot. De basisspecificatie van een linked data service vind je in [Cool URIs for the Semantic Web](https://www.w3.org/TR/cooluris/).

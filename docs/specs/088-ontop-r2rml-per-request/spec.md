@@ -13,24 +13,31 @@ ADR 0009 decided that a relational source that must be current is translated per
 with R2RML mappings, running as a separate service with its own SPARQL endpoint that SPieGeL reads
 through its existing SPARQL adapter as a named data source (FR-DS-01, FR-DS-02). ADR 0080 amended
 that decision without reversing it: the direct file and JDBC sources (kinds `csv`, `json`,
-`postgresql`, `trino`, `xml`) cover resource descriptions and the application's own lookups only,
-so a tenant that needs **full SPARQL** over relational data still has no realised route — the Ontop
-route exists only as ADR text. No configuration, deployment descriptor or test in the repository
-mentions Ontop.
+`postgresql`, `trino`, `xml`) cover resource descriptions and the application's own lookups only.
+**At decision time**, a tenant that needed **full SPARQL** over relational data therefore had no
+realised route — the Ontop route existed only as ADR text, and no configuration, deployment
+descriptor or test in the repository mentioned Ontop. Feature 088 phase 1 has since realised and
+verified that route; the implementation note at the end records the evidence.
 
-Three points are explicitly open and block a tenant from depending on the route:
+Three points were explicitly open at decision time. Their phase-1 outcomes are recorded here so the
+historical context is not mistaken for the current state:
 
 1. **The prototype of ADR 0009's consequences** — how far Ontop supports named graphs
-   (`rr:graphMap`), property paths for hierarchies (FR-HTML-05) and `DESCRIBE` — has never been run.
+   (`rr:graphMap`), property paths for hierarchies (FR-HTML-05) and `DESCRIBE` — had never been run.
+   **Phase-1 outcome:** the real-Ontop suite ran and the compatibility matrix in this spec records
+   the evidence; arbitrary-length property paths are a verified **refusal** with materialise-instead
+   guidance.
 2. **Access levels**: ADR 0009, decision 4 wants one named data source per level with its own
    database account, but the wiring routes per endpoint (`tenant:endpointPath`), not per caller
-   level; `level-credential-keys` varies credentials on one URL only.
+   level; `level-credential-keys` varies credentials on one URL only. **Phase-1 outcome:** this
+   limitation remains and per-level routing is a later phase.
 3. **The graph-permissions declaration** of ADR 0011, decisions 6–7 is not implemented in
    `DataSourceProperties` or the validator, so the single-level rule for a source without graph
-   permissions is convention, not a boot-time check.
+   permissions is convention, not a boot-time check. **Phase-1 outcome:** this declaration remains
+   separate, unimplemented work.
 
-This feature realises the route **without new reading-side code** (ADR 0116, decision 1: an Ontop
-source is an ordinary `kind: sparql` data source) and proves it with an integration suite against a
+This feature realised phase 1 **without new reading-side code** (ADR 0116, decision 1: an Ontop
+source is an ordinary `kind: sparql` data source) and proved it with an integration suite against a
 real Ontop service, plus the deployment and operator documentation that make the route usable.
 
 ## Goals

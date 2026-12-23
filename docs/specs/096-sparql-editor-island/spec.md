@@ -1,28 +1,29 @@
 # Feature 096: SPARQL editor island — a self-built, progressively enhanced editor on a pinned self-hosted library, strict CSP, keyboard-safe (FR-SPARQL-03, FR-SPARQL-04, NFR-UI-02, NFR-UI-03, NFR-UI-04, open question 37; ADR 0124)
 
-**Status:** Draft
+**Status:** Draft (design and library spike completed; implementation gated on ADR 0124 acceptance and the remaining product choices)
 **Created:** 2026-12-23
-**Branch:** `feature/096-sparql-editor-design` (feature 096)
+**Branch:** `feature/096-sparql-editor-design` (design)
+**Library spike:** [completed report](../../analysis/04-landscape/sparql-editor-library-spike.md) — CodeMirror 6 conditional GO; pinned YASQE NO-GO
 
 ---
 
 ## Problem Statement
 
-FR-SPARQL-03 wants people to write, run and share queries in the browser — an editor, results as a table with clickable IRIs, a URL per query, insertable `PREFIX` lines — and FR-SPARQL-04 wants example queries as `.rq` files that open in the editor through their URL. [Open question 37](../../analysis/06-open-questions.md#front-end) left the central choice open: adopt, fork or build the editor, with `@sib-swiss/sparql-editor` (MIT) as the candidate. [ADR 0124](../../adr/0124-sparql-editor-island-design.md) answers it: **self-build as an island on a pinned, self-hosted editor library; do not adopt or fork the SIB component** (Status: Proposed).
+FR-SPARQL-03 wants people to write, run and share queries in the browser — an editor, results as a table with clickable IRIs, a URL per query, insertable `PREFIX` lines — and FR-SPARQL-04 wants example queries as `.rq` files that open in the editor through their URL. [Open question 37](../../analysis/06-open-questions.md#front-end) asked for the central choice: adopt, fork or build the editor, with `@sib-swiss/sparql-editor` (MIT) as the candidate. [ADR 0124](../../adr/0124-sparql-editor-island-design.md) proposes the answer: **self-build as an island on a pinned, self-hosted editor library; do not adopt or fork the SIB component** (Status: Proposed). The [completed library spike](../../analysis/04-landscape/sparql-editor-library-spike.md) supplies measurements, not product acceptance: CodeMirror 6 is conditional GO with an explicit CSP-mitigation choice still open, and pinned YASQE is NO-GO.
 
 Today the `/sparql` page ([ADR 0041](../../adr/0041-the-sparql-editor-is-server-rendered-html-on-the-sparql-endpoint.md)) is fully server-rendered with CSP `default-src 'self'` — no scripts, no syntax highlighting, no island. The opt-in `/editor` page ([ADR 0079](../../adr/0079-comunica-editor.md), [ADR 0083](../../adr/0083-comunica-phase4.md)) carries an inline wiring script and `'unsafe-inline'` in its CSP, a recorded NFR-UI-03 deviation that [ADR 0117](../../adr/0117-accessibility-checks-and-language-fixes.md), decision 6, scheduled as a follow-up. NFR-UI-03 forbids inline scripts and inline style blocks; NFR-UI-02 requires WCAG 2.1 AA keyboard operation — a code editor's Tab-to-indent is the exact keyboard-trap risk the Flux team raised; NFR-UI-04 requires the page to stay readable and usable without JavaScript, with scripts only adding interaction.
 
-**This spec designs only; it implements nothing.** It works out the island architecture, the acceptance criteria, the test strategy and the file ownership for the later implementation feature, compares the library options through a spike gate, and lists the explicit product choices. It designs against the current mainline (`integration/093`) and marks the revalidation points for the post-089 code, because feature 089 ([ADR 0117](../../adr/0117-accessibility-checks-and-language-fixes.md), spec 089) changes the same templates, handler and test helper in parallel.
+**This spec designs only; it implements nothing.** It records the island architecture, acceptance criteria, test strategy, file ownership, the completed library spike and the explicit remaining product choices for the later implementation feature. It was originally written against `integration/093`; feature 089 ([ADR 0117](../../adr/0117-accessibility-checks-and-language-fixes.md), spec 089) has since landed, so implementation must start from the current post-089 mainline and revalidate RP-1 to RP-12 below.
 
 ## Should This Be Built Now? (assessment against open question 37)
 
-**Recommendation: record the design now (this spec and ADR 0124); build phase 1 after the library spike and after feature 089 has landed, so the implementation starts from the post-089 code.**
+**Recommendation: the design and library spike are complete; build phase 1 only after ADR 0124 is accepted and the remaining product choices — including CSP mitigation — are explicit, starting from the post-089 code.**
 
-- **Open question 37 is the gate, and this design answers it.** Once ADR 0124 is accepted, the adopt/fork/build question is settled: self-build, phased. Implementation remains a separate feature.
+- **Open question 37 is the gate, and this design proposes the answer.** Once ADR 0124 is accepted, the adopt/fork/build question is settled: self-build, phased. Implementation remains a separate feature.
 - **The need is real but not urgent.** The server-rendered `/sparql` editor already satisfies FR-SPARQL-03/04 functionally (write, run, share, prefixes, examples, results). The island adds syntax highlighting, prefix insertion and example filling as interaction — valuable, but an enhancement, not a blocker.
-- **Feature 089 owns the templates right now.** Building the island before 089 lands would collide on `sparql.html`, `editor.html`, `SparqlEndpointHandler` and the byte-pins; building after 089 means re-basing on the skip-link, language-negotiation and jsoup-guard work (revalidation points RP-1 to RP-6 below).
-- **The library spike is a hard gate.** No editor library may be pinned before it demonstrably runs under a strict CSP without inline styles and offers a keyboard escape hatch (WCAG 2.1.2). The spike is small and can run in parallel with feature 089.
-- **Trigger to build:** acceptance of ADR 0124 + a passed library spike + feature 089 merged. Phase 2 (Comunica engine on the island, VoID autocomplete) is gated separately on the polite fetch of ADR 0025 decision 4 and a rate-limit assessment (NFR-OPS-08).
+- **Feature 089 has landed.** Implementation must re-base on its skip-link, language-negotiation and jsoup-guard work, revalidating RP-1 to RP-6 for feature 089 and RP-7 to RP-12 for the spike below; it must not repeat that feature.
+- **The library spike has run.** The [report](../../analysis/04-landscape/sparql-editor-library-spike.md) records CodeMirror 6 as conditional GO with three measured CSP mitigations and pinned YASQE as NO-GO. The mitigation choice and RP-7 to RP-12 remain open; Safari, real screen readers and axe-core inside the shadow root are explicitly unverified.
+- **Trigger to build:** acceptance of ADR 0124 + explicit decisions on the remaining Open Choices, including CSP mitigation. Feature 089 and the spike are complete. Phase 2 (Comunica engine on the island, VoID autocomplete) is gated separately on the polite fetch of ADR 0025 decision 4 and a rate-limit assessment (NFR-OPS-08).
 
 ## Goals
 
@@ -159,7 +160,7 @@ Today the `/sparql` page ([ADR 0041](../../adr/0041-the-sparql-editor-is-server-
 ## Technical Design
 
 - **Island script (new).** One external, version-pinned JavaScript file, vendored on the classpath (recommended) and served from SPieGeL's own host — through the existing `static` endpoint kind (classpath-first, immutable caching per ADR 0017/0031) or a dedicated fixed route registered next to `/editor` in `EndpointRouteRegistrar`; a webjar is the alternative (product choice 3). The script upgrades the `/sparql` textarea (syntax highlighting via the spiked library), wires the prefix-insertion control and the example filling, and — on `/editor` — replaces today's inline wiring script (example filling, Comunica run, results rendering into the existing `aria-live` region). It reads its data from inert JSON data blocks and the rendered markup; it contains no inline styles and injects none (AC-3.4).
-- **Library spike (gate, before any pin).** Candidate order: CodeMirror 6 (recommended) then pinned YASQE. Gate criteria per ADR 0124 decision 4: strict-CSP operation without inline styles; Esc-then-Tab escape hatch available or implementable in the wrapper; acceptable pinned bundle size. The spike records measurements; its outcome is attached to the implementing feature.
+- **Library spike (completed; mitigation gate remains).** The [report](../../analysis/04-landscape/sparql-editor-library-spike.md) records CodeMirror 6 as **conditional GO** with three measured CSP mitigations — shadow root preferred, per-response nonce or pinned SHA-256 hash — and pinned YASQE as **NO-GO**. The strict policy without mitigation failed. Before any pin, the product owner must choose the mitigation and record any necessary NFR-UI-03/spec wording amendment; the implementation must then reverify RP-7 to RP-12 on the real post-089 templates. Safari, real screen readers and axe-core inside the shadow root remain unverified.
 - **Handler model additions.** `SparqlEndpointHandler.editorModel` gains the island data: the pinned script URL, the prefixes as a JSON data block (alongside the existing rendered `PREFIX` lines), and the examples as a JSON data block (the `QueryEditorHandler.examplesJson` pattern, escaping included). `QueryEditorHandler` drops its inline wiring script and references the island script instead; its CSP loses `'unsafe-inline'` (AC-3.2). Both handlers keep the negotiated `pageLang` wiring exactly as feature 089 delivers it (RP-2).
 - **Templates.** `sparql.html` gains the island mount markup: the external script reference, the prefix-insertion control, the JSON data blocks and the escape-hatch help text, all texts via `th:block` from the `texts` map. `editor.html` loses its inline `<script>` and gains the same external reference. Both templates are re-based on the post-089 markup (skip link, `<main>` id — RP-1).
 - **Interface texts.** New bundle keys for the island chrome (prefix-insert label, escape-hatch help, editor accessible name) in `interface-texts.properties` (base) and `interface-texts_nl.properties`, coordinated with feature 089's new keys (RP-4); `fr`/`de` fall back per key.
@@ -189,7 +190,7 @@ Files **explicitly not touched** by the implementation feature: `mkdocs.yml`, `d
 
 ## Test Strategy
 
-- **Library spike first (gate):** a throwaway page under the strict CSP loads each candidate library; the spike demonstrates no inline-style violations (AC-3.4), a working Esc-then-Tab hatch (AC-4.1) and the bundle size; results recorded before any pin is chosen.
+- **Library spike evidence (completed):** the [report](../../analysis/04-landscape/sparql-editor-library-spike.md) measured strict-CSP behaviour, Esc-then-Tab and bundle size in Chrome 147 and Firefox 162. It records CodeMirror 6 as conditional GO with three mitigations and pinned YASQE as NO-GO. Before any pin, choose the mitigation explicitly; repeat the browser measurements on the real post-089 templates under RP-7 to RP-12 rather than treating the spike pages as production verification.
 - **Red-first:** wire the new integration tests before the island exists and demonstrate the current state (no external script reference, inline script present on `/editor`, `'unsafe-inline'` in its CSP).
 - **Server-side MockMvc tests (existing pattern):** `SparqlEditorIntegrationTest` and `QueryEditorIntegrationTest` extended for Stories 1–3 and 5–8 — external script URL present and pinned, no inline executable script (via the post-089 jsoup helper, RP-3), exact CSP headers, JSON data blocks well-formed and escaped (AC-3.5), no-JS form behaviour byte-compatible (AC-1.1–1.4), 404 on `/editor` for disabled tenants (AC-8.3), HEAD Content-Length unchanged.
 - **Unit tests (new):** the island model building — prefixes/examples JSON escaping (`<`, `>`, quotes, newlines), the CSP string construction for both pages, the pinned-URL derivation.
@@ -202,7 +203,7 @@ Files **explicitly not touched** by the implementation feature: `mkdocs.yml`, `d
 
 | Risk | Impact | Mitigation |
 |---|---|---|
-| The spiked library still needs inline styles under strict CSP | High — NFR-UI-03 conflict | Spike is a hard gate (AC-3.4); CodeMirror 6 first, YASQE fallback; if both fail, phase 1 ships only the `/editor` inline-script extraction with a hand-written minimal editor wrapper |
+| The chosen CSP mitigation fails on the real templates | High — NFR-UI-03 conflict | The spike measured three mitigations; choose one explicitly and reverify RP-7 to RP-12. No mitigation and pinned YASQE are NO-GO. If no measured mitigation works, limit phase 1 to the `/editor` inline-script extraction with a hand-written minimal editor wrapper |
 | Collision with feature 089 on the same templates/handler | High — merge conflicts, duplicated work | Implementation starts post-089; RP-1 to RP-6 re-checked; scope of `editor.html` coordinated (RP-6) |
 | Keyboard trap ships despite the design | High — WCAG 2.1.2 legal exposure | Esc-then-Tab is an acceptance criterion (AC-4.1) with a manual browser check; the Flux team's concern is named in the spike gate |
 | Pinned bundle is large and slows the editor pages | Medium — performance | Bundle size is a spike criterion; the script loads only on the two editor pages; immutable caching via the `static` endpoint kind |
@@ -212,9 +213,9 @@ Files **explicitly not touched** by the implementation feature: `mkdocs.yml`, `d
 
 ## Implementation Order
 
-1. **Phase 0 (this feature):** ADR 0124 (Proposed) and this spec (Draft) only; no code.
-2. **Library spike** (can run parallel to feature 089): gate criteria of AC-3.4/AC-4.1 and bundle size; record the outcome.
-3. **Phase 1 — the island:** after feature 089 has landed; re-validate RP-1 to RP-6 against the post-089 code; vendor and pin the library; build the `/sparql` island (Stories 1–8) and the `/editor` inline-script extraction (AC-3.2, AC-3.3); tests per the Test Strategy.
+1. **Phase 0 (completed):** ADR 0124 (Proposed) and this spec (Draft) record the design; no production code was added.
+2. **Library spike (completed):** the [report](../../analysis/04-landscape/sparql-editor-library-spike.md) records CodeMirror 6 as conditional GO with three CSP mitigations and pinned YASQE as NO-GO. Feature 089 has also landed.
+3. **Phase 1 — the island (gated):** after ADR 0124 acceptance and explicit decisions on the Open Choices, including CSP mitigation; revalidate RP-1 to RP-12 against the current post-089 code, vendor and pin the library, build the `/sparql` island (Stories 1–8) and the `/editor` inline-script extraction (AC-3.2, AC-3.3), and run the Test Strategy.
 4. **Phase 2 (separate feature, own spike):** the Comunica engine on the same island for `/editor` (ADR 0025 decision 3), gated on the polite fetch of ADR 0025 decision 4; VoID autocomplete only after a rate-limit assessment (NFR-OPS-08).
 5. **Landing:** when a phase ships, update the status fields of ADR 0124 and this spec, the traceability entries for FR-SPARQL-03/04 and NFR-UI-02/03/04, and open question 37, plus the docs navigation — each as its own commit per repository convention.
 
@@ -228,21 +229,28 @@ The implementation must re-check each point against the post-089 mainline before
 - **RP-4 Bundle keys:** island chrome keys are coordinated with feature 089's new `InterfaceTexts` keys.
 - **RP-5 Byte-pins:** all pin updates layer on the post-089 pins.
 - **RP-6 Scope:** the `editor.html` inline-script extraction is claimed here as phase 1; feature 089's own follow-up must not implement the same change.
+- **RP-7 CSP mitigation:** reverify the chosen shadow-root, nonce or hash mitigation on the real templates: zero `securitypolicyviolation` events, visible highlighting and working Esc-then-Tab. Recompute a hash on every library update; treat a nonced style as allowed-but-monitored rather than adding an inline-script exception.
+- **RP-8 Shadow DOM:** if chosen, verify axe-core inside the shadow root, accessible name/description across the boundary, focus order and the jsoup checks on the host markup. These were not measured in the spike.
+- **RP-9 Browser matrix:** Chrome 147 and Firefox 162 were measured; Safari, older browsers and real screen readers were not. Re-run the relevant probes for every supported browser.
+- **RP-10 Pin updates:** any library version update invalidates the spike's bundle, style-hash and keymap measurements; rerun the spike before merging the update.
+- **RP-11 No-JS and form contract:** reverify the no-JavaScript baseline, textarea synchronisation and real form submission on the real templates. The spike measured no-JS only in Chrome.
+- **RP-12 Interface texts:** verify every island chrome text through `InterfaceTexts` in the negotiated language; the spike used hardcoded English strings.
 
 ## Open Choices
 
 Product decisions to settle **before** implementation (ADR 0124, Consequences); each lists the recommendation:
 
 1. **Adopt/fork/build:** self-build on a pinned library (**recommended**, ADR 0124 decision 1) — adopt or fork of `@sib-swiss/sparql-editor` is rejected.
-2. **Editor library:** CodeMirror 6, gated by the spike (**recommended**) versus pinned YASQE as fallback; the spike decides, this spec does not pin.
+2. **Editor library:** the spike selected **CodeMirror 6 as conditional GO** and **pinned YASQE as NO-GO**; see the [measured evidence](../../analysis/04-landscape/sparql-editor-library-spike.md). Product acceptance of ADR 0124 and the CSP mitigation below are still required before implementation.
 3. **Script serving:** vendored classpath file through the existing `static` endpoint kind (**recommended**, no POM change) versus a webjar (one POM change) versus a dedicated fixed route; CDN is rejected.
 4. **Results rendering in phase 1:** server-rendered table with clickable IRIs (**recommended**, AC-7.2) versus client-rendered results — rejected for `/sparql` in phase 1 (policy, ceiling, shareable URL).
 5. **Examples delivery to the island:** JSON data block from the page model, feature 055 pattern (**recommended**) versus publishing examples as SHACL — rejected (FR-SPARQL-04).
 6. **Prefixes delivery:** server-rendered model (**recommended**, AC-6.1) versus browser fetch of the service description's `sh:prefix` — deferred with autocomplete (phase 2, NFR-OPS-08).
 7. **Island availability:** on by default on `/sparql` as progressive enhancement, no tenant setting (**recommended**, AC-8.1) versus an opt-in/opt-out tenant setting — a setting would trigger the insertion-position rule and is not needed while the no-JS path is byte-compatible.
 8. **Keyboard escape hatch:** Esc then Tab, documented next to the editor (**recommended**, AC-4.1) versus Tab-never-indents (changes editor ergonomics for all users).
-9. **Build gate:** implement phase 1 only after feature 089 lands and the spike passes (**recommended**) versus building against the pre-089 mainline — rejected (RP-1 to RP-6).
+9. **Build gate:** feature 089 and the spike are complete. Implement phase 1 only after ADR 0124 acceptance and explicit decisions on the remaining Open Choices; building against the pre-089 mainline is rejected (RP-1 to RP-12).
+10. **CSP mitigation for CodeMirror 6 style injection:** **shadow root recommended by the spike** — zero violations in both measured browsers with the policy unchanged and no `<style>` in the DOM, but island chrome styles must move inside the shadow root or use custom properties and RP-8 accessibility checks remain; **per-response nonce + `EditorView.cspNonce`** — zero measured violations but requires nonce machinery and an inline `<style>`, so NFR-UI-03/spec wording needs an explicit decision; **pinned SHA-256 hash** — zero measured violations with the same hash in both browsers and no runtime machinery, but the hash must be recomputed on every library update and the inline-style wording decision remains. **No mitigation is rejected:** the spike measured a CSP violation and no visible highlighting.
 
-## Integration note (feature 089)
+## Integration note (feature 089 and library spike)
 
-Feature 089 (ADR 0117, spec 089) is designed but not yet implemented on `integration/093`; its implementation branch works in parallel. This spec is written against the current mainline and names the revalidation points above. The implementation of feature 096 must start from the post-089 code, must not repeat feature 089's skip-link, language-negotiation or jsoup-helper work, and must shrink that helper's inline-script exception list rather than grow it.
+Feature 089 ([ADR 0117](../../adr/0117-accessibility-checks-and-language-fixes.md), spec 089) has landed, and the [library spike](../../analysis/04-landscape/sparql-editor-library-spike.md) is complete. The original `integration/093` references in this spec are historical design context, not the current mainline. Implementation must start from the current post-089 code, revalidate RP-1 to RP-12, must not repeat feature 089's skip-link, language-negotiation or jsoup-helper work, and must shrink that helper's inline-script exception list rather than grow it. ADR 0124 remains **Proposed** and the CSP mitigation and other Open Choices remain undecided; no feature 096 implementation is claimed.

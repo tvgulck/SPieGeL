@@ -69,3 +69,24 @@ spiegel:
 *Amended on 2026-12-17:* the tenant's queries in the YAML are query templates, and are not checked against the query policy, at start-up or later ([ADR 0011](0011-query-policy.md), amended). The last check of decision 3 therefore no longer applies; the other checks do. The example queries are not RDF but `.rq` files, which belong to the configuration of the HTML templates (decision 5). They are not published as `sh:SPARQLExecutable`s, and are checked only when they are run on `/sparql`.
 
 *Amended on 2026-12-17:* [ADR 0031](0031-configure-endpoints-by-kind.md) changes what the YAML describes, not that it is YAML. A tenant has *endpoints* of several kinds instead of resource types with a pair of templates. Data sources are declared once, under `spiegel.data-sources`, and can be shared between tenants. The tenant is matched first, by one rule per tenant (a host name, a path prefix, or both), not per URI template as in decision 4. Decision 7.1 and 7.2 change accordingly: the generic pair of templates is the default set of endpoints, precedence follows Spring's rule, and an endpoint inherits from the tenant and the shared defaults, not from the generic template. The sketch above is replaced by the one in ADR 0031.
+
+## Implementation note (nested mapping constructor binding, 2026-12-23)
+
+Bugfix `347cbd4` (source commit `961e615`) closed a Spring Binder failure mode without changing the
+architecture decision. `DataSourceProperties.TrinoMapping`, `XmlMapping` and `XPathMapping` each
+had multiple constructors and no `@ConstructorBinding`; Spring Boot therefore had no deducible bind
+constructor. A nested `trino-mapping` or `xml-mapping` group could bind silently to `null`, so
+correct YAML could consequently be refused at start-up with a misleading missing-mapping violation.
+
+The fix annotates the canonical constructors, including a new explicit compact canonical constructor
+for `XPathMapping`; convenience constructors and manually mapped adapter-side records are unchanged.
+`DataSourceMappingBindingTest` adds seven real-YAML and `MockEnvironment`/`Binder` tests for Trino
+`date`/`time`/`uuid` casts and XML XPath, subject-template, mapping and memory-limit properties.
+Independent review reproduced four failures before the fix, found no high/medium issue and scanned
+112 records without finding another missed Binder-bound multi-constructor record. Central
+`mvn verify` on `integration/yaml-constructor-binding` passed **1,251 tests, 0 failures, 0 errors and
+16 skipped**.
+
+Remaining test limits are explicit: no Binder-level assertion covers `datatype`, and the default for
+a present group with an absent list is not directly asserted. The 16 skips are opt-in container
+tests; no container verification is claimed for this fix.

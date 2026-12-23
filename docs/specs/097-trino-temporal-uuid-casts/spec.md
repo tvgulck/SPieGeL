@@ -1,8 +1,8 @@
 # Feature 097: Explicit casts for temporal and uuid Trino id columns — `date`, `time`, `uuid` supported, `timestamp` and timezone variants unsupported with evidence (ADR 0125)
 
-**Status:** Draft
+**Status:** Draft (per repository convention; see the implementation note at the end)
 **Created:** 2026-12-23
-**Branch:** `feature/097-trino-temporal-uuid-casts` (feature 097)
+**Branch:** `feature/097-trino-temporal-uuid-casts` (implementation); central integration on `integration/097`
 
 ---
 
@@ -158,7 +158,7 @@ or a triple store
   are not found); and an incomparable cast (`date`/`uuid` on a `varchar` column) fails the boot
   probe. The memory catalog ships with the same `trinodb/trino` image; the tpch connector is
   read-only.
-- **Executed runs (2026-12-23, this branch, Docker 29.10.1):** the commands below — the default
+- **Executed runs (2026-12-23, on `feature/097-trino-temporal-uuid-casts`, Docker 29.10.1):** the commands below — the default
   run skips the opt-in container tests, the opt-in run executes them against the pinned image
   `trinodb/trino:484` (digest `sha256:0d22d9d4333a49dbb3194118d9a14e6726ed90f7eb76afdfe883df90a8b6ece1`):
 
@@ -192,3 +192,20 @@ or a triple store
   of each id form (`rdf.createIRI` rejects a space, accepts colons and the percent-encoded form).
   The findings are recorded in ADR 0125 and the matrix above; no support is asserted that these
   experiments did not demonstrate.
+
+## Implementation note (feature 097, 2026-12-23)
+
+The source implementation and documentation were produced on
+`feature/097-trino-temporal-uuid-casts`; central integration used `integration/097` and landed on
+`001-dereference-resource-as-rdf` through `ede44c6` (code and tests), `acc6a3e` (documentation) and
+`db322c4` (central documentation and navigation). The source branch is a historical reference, not
+the integration path.
+
+Central verification on `integration/097` passed the Java 21 reactor with **1,215 tests, 0 failures,
+0 errors and 16 skipped**, plus a strict MkDocs build. The independent opt-in Trino-module run
+passed **76 tests with 0 failures, errors or skips**, including **6/6 real Trino 484 container
+tests**. These central results complement the feature-branch runs above; no support is claimed for
+`timestamp` or timezone variants.
+
+The spec's own status stays **Draft** per repository convention; implementation status is tracked in
+ADR 0125 (`Accepted`).

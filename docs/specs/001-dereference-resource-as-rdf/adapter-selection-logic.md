@@ -1,5 +1,8 @@
 # Context
 
+!!! note "Historical design prompt"
+    This page records an early request for architectural options, not an accepted decision. For the current decision log, see [ADR 0028](../../adr/0028-tenant-configuration-in-yaml.md) (configuration), [ADR 0029](../../adr/0029-route-resources-to-repositories-outside-the-core.md) (routing) and [ADR 0031](../../adr/0031-configure-endpoints-by-kind.md) (endpoint wiring), together with the [current feature 001 specification](spec.md).
+
 The Java / Spring Boot application we want to build follows the Hexagonal Architecture (Ports and Adapters) pattern, as described here:
 
 https://www.happycoders.eu/software-craftsmanship/hexagonal-architecture-spring-boot/

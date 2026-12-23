@@ -57,6 +57,7 @@ markdown_extensions:
 nav:
   - Home: index.md
   - Hexagonal architecture: hexagonal-architecture.md
+  - SPieGeL core (historical Dutch note): spiegel-core.md
   - Analysis:
       - analysis/README.md
       - Context:
@@ -230,6 +231,7 @@ nav:
           - Specification: specs/001-dereference-resource-as-rdf/spec.md
           - API contract: specs/001-dereference-resource-as-rdf/contracts/api.md
           - Content negotiation by Spring MVC: specs/001-dereference-resource-as-rdf/spring-content-negotiation.md
+          - Adapter selection logic (historical design prompt): specs/001-dereference-resource-as-rdf/adapter-selection-logic.md
       - 002 Description cache, weak ETag/304, rate limiting and a description ceiling:
           - Specification: specs/002-description-cache/spec.md
       - 003 Framed JSON-LD and plain JSON:
@@ -418,7 +420,7 @@ nav:
           - Specification: specs/094-cross-domain-resource-labels/spec.md
       - 095 Performance baseline measurement plan (NFR-PERF-04, proposed):
           - Specification: specs/095-performance-baseline/spec.md
-      - 096 SPARQL editor island (FR-SPARQL-03, proposed):
+      - 096 SPARQL editor island (FR-SPARQL-03, proposed; spike completed):
           - Specification: specs/096-sparql-editor-island/spec.md
       - 097 Temporal and uuid Trino id casts (FR-DS-02):
           - Specification: specs/097-trino-temporal-uuid-casts/spec.md

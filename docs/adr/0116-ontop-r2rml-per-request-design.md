@@ -16,24 +16,32 @@ relational data still needs Ontop or materialisation. FR-DS-02 (priority C, phas
 the requirement; [open question 28](../analysis/06-open-questions.md#architecture-and-operations)
 is answered by both ADRs except for which sources need currentness to the second.
 
-None of the Ontop route has been realised. No configuration, deployment descriptor or test in the
-repository mentions Ontop; the routes that exist in code are the SPARQL stores and the direct
-sources of ADR 0080. ADR 0009 also left three points explicitly open that a feature must settle
-before a tenant can depend on the route:
+At decision time, none of the Ontop route had been realised. No configuration, deployment
+descriptor or test in the repository mentioned Ontop; the routes then in code were the SPARQL
+stores and the direct sources of ADR 0080. Feature 088 phase 1 has since implemented and verified
+the route (see the implementation note below), so the rest of this section records decision
+context rather than the current tree. ADR 0009 left three points explicitly open; each point below
+also records the phase-1 outcome:
 
 - **The prototype.** ADR 0009's consequences require confirming, before a tenant depends on it, how
   far Ontop supports named graphs (from `rr:graphMap`), property paths for hierarchies (FR-HTML-05)
-  and `DESCRIBE`. Where it does not, the tenant materialises instead.
+  and `DESCRIBE`. Where it does not, the tenant materialises instead. **Feature 088 phase-1
+  outcome:** the real-Ontop suite ran and the verified compatibility matrix is recorded in
+  [spec 088](../specs/088-ontop-r2rml-per-request/spec.md); arbitrary-length property paths are a
+  verified **refusal** with materialise-instead guidance.
 - **Access levels.** ADR 0009, decision 4 puts one named data source per access level, each with its
   own database account. An Ontop endpoint holds one JDBC account, so each level needs its own Ontop
-  endpoint. The current wiring, however, routes per endpoint, not per level:
+  endpoint. The wiring routes per endpoint, not per level:
   `DataSourceProperties.levelCredentialKeys` varies the credentials on one source URL (FR-AC-03),
   and the routing repository selects a repository by `tenant:endpointPath` only (ADR 0029, feature
-  073). Nothing today selects a data source by the caller's access level.
+  073). **Feature 088 phase-1 outcome:** this per-endpoint limitation remains; neither the original
+  wiring nor phase 1 selects a data source by the caller's access level. Per-level routing is the
+  later phase named in decision 2.
 - **The graph-permissions declaration.** [ADR 0011](0011-query-policy.md), decisions 6 and 7 let
   each data source declare whether it enforces graph permissions and refuse a source without them
-  that serves several levels. That declaration is not implemented in `DataSourceProperties` or in
-  the validator; the rule exists only as ADR text.
+  that serves several levels. **Feature 088 phase-1 outcome:** the declaration remains unimplemented
+  in `DataSourceProperties` and in the validator; the rule exists only as ADR text and remains
+  separate work, as the Consequences record.
 
 Forces that shape the design:
 
