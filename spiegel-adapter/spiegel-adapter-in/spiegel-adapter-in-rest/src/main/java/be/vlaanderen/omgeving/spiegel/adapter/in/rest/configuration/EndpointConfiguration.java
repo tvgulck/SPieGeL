@@ -21,12 +21,13 @@ package be.vlaanderen.omgeving.spiegel.adapter.in.rest.configuration;
  *     0032, decision 4); {@code default} when the endpoint configures no profiles
  * @param dataSource the name of the data source this endpoint uses (ADR 0031, decision 10); {@code
  *     null} for the tenant's default data source
- * @param describes whether a {@code document} endpoint describes only the resource ({@code
- *     resource}, the default, FR-URI-12 phase 1) or the document together with every resource whose
- *     URI is a fragment of it ({@code document-and-fragments}, FR-URI-03/FR-URI-12 phase 2)
  * @param query the SPARQL query of a {@code collection} endpoint that lists the query's results
  *     instead of one subject's members (FR-EP-06, feature 042); {@code null} for a subject-bound
  *     collection and for every other kind
+ * @param describes the fragment mode of a {@code document} endpoint (FR-URI-12, ADR 0089): {@code
+ *     resource} (the default) describes one resource, whose URI template may end in a fixed
+ *     fragment (phase 1); {@code document-and-fragments} describes the document together with every
+ *     resource whose URI starts with the document URI plus {@code #} (phase 2, FR-URI-03)
  */
 public record EndpointConfiguration(
     Kind kind,
@@ -37,8 +38,8 @@ public record EndpointConfiguration(
     java.util.List<String> profiles,
     String defaultProfile,
     String dataSource,
-    String describes,
-    String query) {
+    String query,
+    String describes) {
 
   /** The default {@code describes} mode: the document describes only the resource. */
   public static final String DESCRIBES_RESOURCE = "resource";
@@ -58,8 +59,8 @@ public record EndpointConfiguration(
         java.util.List.of(),
         "default",
         null,
-        DESCRIBES_RESOURCE,
-        null);
+        null,
+        DESCRIBES_RESOURCE);
   }
 
   /** Constructor without a data source: the tenant's default data source. */
@@ -80,8 +81,8 @@ public record EndpointConfiguration(
         profiles,
         defaultProfile,
         null,
-        DESCRIBES_RESOURCE,
-        null);
+        null,
+        DESCRIBES_RESOURCE);
   }
 
   /** The endpoint kinds the web adapter can register (ADR 0031, decision 2). */

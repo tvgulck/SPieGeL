@@ -142,8 +142,8 @@ class QueryCollectionIntegrationTest {
                       List.of(),
                       "default",
                       null,
-                      EndpointConfiguration.DESCRIBES_RESOURCE,
-                      QUERY),
+                      QUERY,
+                      EndpointConfiguration.DESCRIBES_RESOURCE),
                   // Feature 022: a subject-bound collection next to it, unchanged.
                   new EndpointConfiguration(
                       EndpointConfiguration.Kind.COLLECTION,

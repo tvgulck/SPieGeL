@@ -584,8 +584,8 @@ public class ApplicationConfig {
         profiles,
         defaultProfile,
         endpoint.dataSource(),
-        endpoint.describes() != null ? endpoint.describes() : "resource",
-        endpoint.query());
+        endpoint.query(),
+        endpoint.describes() != null ? endpoint.describes() : "resource");
   }
 
   @Bean

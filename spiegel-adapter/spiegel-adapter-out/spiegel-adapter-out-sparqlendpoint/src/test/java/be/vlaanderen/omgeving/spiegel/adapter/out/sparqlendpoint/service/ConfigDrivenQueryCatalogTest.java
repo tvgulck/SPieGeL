@@ -39,8 +39,9 @@ class ConfigDrivenQueryCatalogTest {
 
   @Test
   void documentAndFragmentsAddsTheFragmentQuery() {
-    // FR-URI-12 (phase 2): a document that describes its hash URIs too gets the fragment query
-    // (open question 47: fragments are found by the start of their URI).
+    // FR-URI-12 (phase 2, ADR 0089): a document that describes its hash URIs too gets the fragment
+    // query (open question 47: fragments are found by the start of their URI — the document URI
+    // plus '#', bound as ?document next to ?resource).
     ConfigDrivenQueryCatalog catalog = new ConfigDrivenQueryCatalog(Map.of());
     SpResource ns =
         new SpResource(
@@ -48,14 +49,16 @@ class ConfigDrivenQueryCatalogTest {
             "/ns/co",
             "co",
             "vocabulary",
-            Map.of("describes", "document-and-fragments"),
+            Map.of(
+                "describes", "document-and-fragments",
+                "document", "https://data.example.org/ns/co"),
             ENDPOINT_KEY);
 
     List<String> queries = catalog.lookupQueries(ns, new Profile("default"));
 
     assertThat(queries).isEqualTo(DefaultQueries.DEFAULT_QUERIES_WITH_FRAGMENTS);
     assertThat(queries)
-        .anyMatch(q -> q.contains("STRSTARTS(STR(?fragment), CONCAT(STR(?resource), \"#\"))"));
+        .anyMatch(q -> q.contains("STRSTARTS(STR(?fragment), CONCAT(STR(?document), \"#\"))"));
     // A plain document gets no fragment query.
     assertThat(catalog.lookupQueries(resource(ENDPOINT_KEY), new Profile("default")))
         .isEqualTo(DefaultQueries.DEFAULT_QUERIES);

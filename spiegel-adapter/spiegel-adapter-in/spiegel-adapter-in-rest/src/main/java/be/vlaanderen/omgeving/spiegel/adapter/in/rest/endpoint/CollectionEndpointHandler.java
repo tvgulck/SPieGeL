@@ -201,7 +201,7 @@ public class CollectionEndpointHandler {
     }
     String resourceUri = ResourceUriTemplates.fillResourceUri(tenant, endpoint, pathVariables);
     String documentUri = tenant.base() + request.getRequestURI();
-    SpResource spResource = toSpResource(resourceUri, pathVariables);
+    SpResource spResource = toSpResource(resourceUri, pathVariables, documentUri);
     // FR-AC-01/02 (step 3): the caller's access level and UserContext come from the
     // AuthenticationFilter; the level is part of the cache key (NFR-SEC-03), so callers at
     // different levels never share a cache entry or an entity tag.
@@ -490,6 +490,7 @@ public class CollectionEndpointHandler {
     String localid = documentUri.substring(documentUri.lastIndexOf('/') + 1);
     Map<String, String> variables = new LinkedHashMap<>(pathVariables);
     variables.put("describes", endpoint.describes() != null ? endpoint.describes() : "resource");
+    variables.put("document", documentUri);
     variables.put("collection", collectionUri);
     variables.put("page", String.valueOf(list.page()));
     variables.put("pageSize", String.valueOf(tenant.pageSize()));
@@ -859,16 +860,19 @@ public class CollectionEndpointHandler {
    * the last {@code /}. The resource type is {@code collection}, so the SPARQL side can tell a
    * collection's description query apart from a document's.
    */
-  private SpResource toSpResource(String resourceUri, Map<String, String> pathVariables) {
+  private SpResource toSpResource(
+      String resourceUri, Map<String, String> pathVariables, String documentUri) {
     URI uri = URI.create(resourceUri);
     String namespace = uri.getScheme() + "://" + uri.getHost();
     String path = uri.getRawPath();
     String pad = path.substring(0, path.lastIndexOf('/'));
     String localid = resourceUri.substring(resourceUri.lastIndexOf('/') + 1);
     Map<String, String> variables = new LinkedHashMap<>(pathVariables);
-    // FR-URI-12 (phase 2): the describes mode travels with the resource, like on a document
-    // endpoint.
+    // FR-URI-12 (phase 2, ADR 0089): the describes mode travels with the resource, like on a
+    // document endpoint, and the document's own URL as the variable {@code document} — the base
+    // the shipped fragment query matches the fragments against.
     variables.put("describes", endpoint.describes() != null ? endpoint.describes() : "resource");
+    variables.put("document", documentUri);
     return new SpResource(
         namespace, pad, localid, "collection", variables, tenant.id() + ":" + endpoint.path());
   }

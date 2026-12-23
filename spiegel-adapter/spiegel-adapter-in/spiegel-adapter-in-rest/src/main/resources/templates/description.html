@@ -96,6 +96,18 @@
           </li>
         </ul>
       </nav>
+      <!--/* Feature 061 (FR-URI-12, phase 2, ADR 0089): a document that describes its hash URIs
+           too lists every fragment with its label, each linking to its own URI — the anchor in
+           the same document. The server never receives the fragment, so no per-fragment 404, 301
+           or 410 is attempted; a withdrawn term stays listed with its status (FR-URI-09). */-->
+      <nav th:if="${!fragments.isEmpty()}">
+        <h2>Fragments</h2>
+        <ul>
+          <li th:each="fragment : ${fragments}">
+            <a th:href="${fragment.uri}" th:text="${fragment.label}">fragment</a>
+          </li>
+        </ul>
+      </nav>
     </main>
     <footer th:if="${licence != null}">
       Licence: <a th:href="${licence}" th:text="${licence}">licence</a>

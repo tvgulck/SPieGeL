@@ -17,9 +17,6 @@ import java.util.Map;
  * @param resource the resource URI template of a {@code document} or {@code collection} endpoint,
  *     filled in with the variables of the path; may contain {@code {base}} and end in a fixed
  *     fragment
- * @param describes whether a {@code document} or {@code collection} endpoint describes only the
- *     resource ({@code resource}, the default) or the document together with its hash URIs ({@code
- *     document-and-fragments})
  * @param dataSource name of the data source this endpoint uses; the tenant's default when omitted
  * @param defaultProfile the profile served when the client asks for none; required when an endpoint
  *     has several profiles (AC-5.11)
@@ -31,6 +28,11 @@ import java.util.Map;
  *     ADR 0015 ({@code ?collection}, {@code ?listLimit}, {@code ?listOffset}, {@code
  *     ?pageSizeLimit}, {@code ?hasMoreLimit}, {@code ?hasMoreOffset}). {@code null} for a
  *     subject-bound collection and for every other kind
+ * @param describes the fragment mode of a {@code document} or {@code collection} endpoint
+ *     (FR-URI-12, ADR 0089): {@code resource} (the default) describes one resource, whose URI
+ *     template may end in a fixed fragment (phase 1); {@code document-and-fragments} describes the
+ *     document together with every resource whose URI starts with the document URI plus {@code #}
+ *     (phase 2, FR-URI-03)
  */
 public record EndpointProperties(
     Kind kind,
@@ -38,11 +40,11 @@ public record EndpointProperties(
     String location,
     Integer status,
     String resource,
-    String describes,
     String dataSource,
     String defaultProfile,
     Map<String, ProfileProperties> profiles,
-    String query) {
+    String query,
+    String describes) {
 
   /** The kinds of endpoints (ADR 0031, decision 2). */
   public enum Kind {

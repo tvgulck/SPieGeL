@@ -247,8 +247,8 @@ class ConfigurationValidatorTest {
             null,
             null,
             "{base}/id/{id}",
-            null,
             "missing",
+            null,
             null,
             null,
             null);
@@ -368,8 +368,8 @@ class ConfigurationValidatorTest {
             null,
             null,
             null,
-            null,
-            "CONSTRUCT { ?collection ?p ?o } WHERE { ?s ?p ?o }");
+            "CONSTRUCT { ?collection ?p ?o } WHERE { ?s ?p ?o }",
+            null);
     assertThat(ConfigurationValidator.validate(properties(tenant(Map.of("c", collection)))))
         .isEmpty();
   }
@@ -387,8 +387,8 @@ class ConfigurationValidatorTest {
             null,
             null,
             null,
-            null,
-            "CONSTRUCT { ?resource ?p ?o } WHERE { ?resource ?p ?o }");
+            "CONSTRUCT { ?resource ?p ?o } WHERE { ?resource ?p ?o }",
+            null);
     assertThat(ConfigurationValidator.validate(properties(tenant(Map.of("doc", document)))))
         .anyMatch(v -> v.contains("only a collection endpoint takes a query"));
   }
@@ -422,7 +422,6 @@ class ConfigurationValidatorTest {
             "{base}/id/{id}",
             null,
             null,
-            null,
             Map.of(
                 "summary",
                     new ProfileProperties(
@@ -430,6 +429,7 @@ class ConfigurationValidatorTest {
                 "full",
                     new ProfileProperties(
                         List.of("CONSTRUCT { ?s ?p ?resource } WHERE { ?s ?p ?resource }"))),
+            null,
             null);
     assertThat(ConfigurationValidator.validate(properties(tenant(Map.of("doc", doc)))))
         .anyMatch(v -> v.contains("default-profile") && v.contains("AC-5.11"));
@@ -445,11 +445,11 @@ class ConfigurationValidatorTest {
             null,
             "{base}/id/{id}",
             null,
-            null,
             "other",
             Map.of(
                 "summary", new ProfileProperties(List.of()),
                 "full", new ProfileProperties(List.of())),
+            null,
             null);
     assertThat(ConfigurationValidator.validate(properties(tenant(Map.of("doc", doc)))))
         .anyMatch(v -> v.contains("default-profile 'other'") && v.contains("AC-5.11"));
@@ -466,8 +466,8 @@ class ConfigurationValidatorTest {
             "{base}/id/{id}",
             null,
             null,
-            null,
             Map.of("full", new ProfileProperties(List.of())),
+            null,
             null);
     assertThat(ConfigurationValidator.validate(properties(tenant(Map.of("doc", doc))))).isEmpty();
   }

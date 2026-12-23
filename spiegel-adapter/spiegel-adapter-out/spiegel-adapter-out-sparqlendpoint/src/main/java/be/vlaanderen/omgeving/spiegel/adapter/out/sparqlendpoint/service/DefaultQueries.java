@@ -114,20 +114,25 @@ public final class DefaultQueries {
       """;
 
   /**
-   * The triples of every resource whose URI is a fragment of the resource's URI (FR-URI-12, phase
-   * 2; open question 47, decided here by the start of the URI): a document that describes its hash
-   * URIs too, such as an `ns` page for a vocabulary, holds the terms' own triples as well. The
-   * fragments are found by the start of their URI, so no `rdfs:isDefinedBy` is required in the
-   * data.
+   * The triples of the document resource and of every resource whose URI is a fragment of it
+   * (FR-URI-12, phase 2; open question 47, settled by ADR 0089: fragments are found by the start of
+   * their URI — the document URI plus {@code #} — so no {@code rdfs:isDefinedBy} is required in the
+   * data). A document that describes its hash URIs too, such as an `ns` page for a vocabulary,
+   * holds the document's own triples and the terms' own triples as well. The document URI travels
+   * as the variable {@code ?document} (next to {@code ?resource}, the resource of the endpoint's
+   * URI template); the two coincide for an `ns` endpoint whose resource template is its own URL,
+   * and differ when a vocabulary has a URI of its own (ADR 0031, decision 4).
    */
   private static final String FRAGMENT_TRIPLES =
       """
       CONSTRUCT {
+        ?document ?dp ?do .
         ?fragment ?p ?o .
       }
       WHERE {
-        ?fragment ?p ?o .
-        FILTER (STRSTARTS(STR(?fragment), CONCAT(STR(?resource), "#")))
+        { ?document ?dp ?do . }
+        UNION
+        { ?fragment ?p ?o . FILTER (STRSTARTS(STR(?fragment), CONCAT(STR(?document), "#"))) }
       }
       """;
 
@@ -136,9 +141,10 @@ public final class DefaultQueries {
       List.of(OWN_TRIPLES, NESTED_BLANK_NODES, LABELS_AND_TYPES_OF_LINKED_IRIS);
 
   /**
-   * The default queries of a document that also describes its hash URIs (FR-URI-12, phase 2): the
-   * fragment query is added last, so the resource's own triples are kept first when the description
-   * reaches its ceiling (NFR-OPS-09).
+   * The default queries of a document that also describes its hash URIs (FR-URI-12, phase 2, ADR
+   * 0089): the fragment query is added last, so the resource's own triples are kept first when the
+   * description reaches its ceiling (NFR-OPS-09). It fetches the document resource's own triples
+   * and every fragment's triples, matched on the document URI bound as {@code ?document}.
    */
   public static final List<String> DEFAULT_QUERIES_WITH_FRAGMENTS =
       List.of(OWN_TRIPLES, NESTED_BLANK_NODES, LABELS_AND_TYPES_OF_LINKED_IRIS, FRAGMENT_TRIPLES);

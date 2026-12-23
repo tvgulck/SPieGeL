@@ -43,6 +43,16 @@
           </li>
         </ul>
       </section>
+      <!--/* Feature 061 (FR-URI-12, phase 2, ADR 0089): the fragments block of a document that
+           describes its hash URIs too, as in description.html. */-->
+      <nav th:if="${!fragments.isEmpty()}">
+        <h2>Fragments</h2>
+        <ul>
+          <li th:each="fragment : ${fragments}">
+            <a th:href="${fragment.uri}" th:text="${fragment.label}">fragment</a>
+          </li>
+        </ul>
+      </nav>
     </main>
     <footer th:if="${licence != null}">
       Licence: <a th:href="${licence}" th:text="${licence}">licence</a>

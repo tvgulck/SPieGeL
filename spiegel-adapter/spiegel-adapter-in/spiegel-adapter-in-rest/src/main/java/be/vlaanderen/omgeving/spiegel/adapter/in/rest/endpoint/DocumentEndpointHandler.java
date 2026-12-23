@@ -27,6 +27,7 @@ import java.io.ByteArrayOutputStream;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -798,6 +799,11 @@ public class DocumentEndpointHandler {
             ? DistributionLinks.matching(tenant.distributions(), model, rootUri, tenant.prefixes())
             : List.of();
     view.put("distributions", distributions);
+    // Feature 061 (FR-URI-12, phase 2, ADR 0089): a document that describes its hash URIs too
+    // lists every fragment in the description with its label, each linking to its own URI — the
+    // anchor in the same document. Any other mode, a list page and a description without
+    // fragments give an empty list, so those pages are unchanged.
+    view.put("fragments", list == null ? fragmentsOf(model, rootUri, documentUri) : List.of());
     List<Map<String, String>> distributionAlternates = new ArrayList<>();
     List<String> distributionLinkHeaders = new ArrayList<>();
     for (Map<String, Object> distribution : distributions) {
@@ -868,6 +874,40 @@ public class DocumentEndpointHandler {
     // AC-3.10, FR-CN-09 (feature 039): HEAD answers with the same status and headers as GET —
     // among them the Content-Length of the GET body — and an empty body.
     return HeadContentLength.respond(response, request, html);
+  }
+
+  /**
+   * The fragments block of an HTML document page (FR-URI-12, phase 2, ADR 0089): every subject of
+   * the description whose URI starts with the document URI plus {@code #} — the hash URIs the
+   * document describes together with itself — except the described resource itself, each with its
+   * label by the tenant's language priority and a link to its own URI (the anchor in the same
+   * document). Only in the {@code document-and-fragments} mode; any other mode gives an empty list,
+   * so the page is unchanged. The server never receives the fragment, so this list is the only
+   * place a single term is addressed — no per-fragment 404, 301 or 410 is ever attempted
+   * (FR-URI-09).
+   */
+  private List<Map<String, String>> fragmentsOf(Model model, String rootUri, String documentUri) {
+    if (!EndpointConfiguration.DESCRIBES_DOCUMENT_AND_FRAGMENTS.equals(endpoint.describes())) {
+      return List.of();
+    }
+    String prefix = documentUri + "#";
+    List<Map<String, String>> fragments = new ArrayList<>();
+    for (Resource subject : model.listSubjects().toList()) {
+      if (!subject.isURIResource() || subject.getURI().equals(rootUri)) {
+        continue;
+      }
+      if (subject.getURI().startsWith(prefix)) {
+        Map<String, String> fragment = new LinkedHashMap<>();
+        fragment.put("uri", subject.getURI());
+        fragment.put(
+            "label",
+            HtmlView.labelOf(
+                model, subject, tenant.languages(), vocabularyLabels, tenant.prefixes()));
+        fragments.add(fragment);
+      }
+    }
+    fragments.sort(Comparator.comparing(fragment -> fragment.get("uri")));
+    return fragments;
   }
 
   /**
@@ -968,9 +1008,13 @@ public class DocumentEndpointHandler {
     String pad = path.substring(0, path.lastIndexOf('/'));
     String localid = resourceUri.substring(resourceUri.lastIndexOf('/') + 1);
     Map<String, String> variables = new LinkedHashMap<>(pathVariables);
-    // FR-URI-12 (phase 2): the describes mode travels with the resource, so the SPARQL side can
-    // add the fragment queries of a document that describes its hash URIs too.
+    // FR-URI-12 (phase 2, ADR 0089): the describes mode travels with the resource, so the SPARQL
+    // side can add the fragment queries of a document that describes its hash URIs too, and the
+    // document's own public URL travels as the variable {@code document} — the base the shipped
+    // fragment query matches the fragments against (open question 47) and a value a tenant's own
+    // configured query may use next to {@code ?resource}.
     variables.put("describes", endpoint.describes() != null ? endpoint.describes() : "resource");
+    variables.put("document", documentUri);
     if (list != null) {
       if (list.property() != null) {
         variables.put("property", expand(tenant, list.property()));

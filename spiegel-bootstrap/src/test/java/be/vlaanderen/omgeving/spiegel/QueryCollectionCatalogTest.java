@@ -83,8 +83,8 @@ class QueryCollectionCatalogTest {
         null,
         null,
         null,
-        null,
-        QUERY);
+        QUERY,
+        null);
   }
 
   private static QueryCatalog catalogOf(Map<String, EndpointProperties> endpoints) {

@@ -40,8 +40,12 @@ public class ConfigDrivenQueryCatalog implements QueryCatalog {
     if (ListQueries.LIST_PROFILE.equals(profile.name())) {
       return ListQueries.queriesFor(variables);
     }
-    // FR-URI-12 (phase 2): a document that describes its hash URIs too gets the fragment query.
-    if ("document-and-fragments".equals(variables.get("describes"))) {
+    // FR-URI-12 (phase 2, ADR 0089): a document that describes its hash URIs too gets the fragment
+    // query, which matches the fragments against the document URI bound as ?document. The query is
+    // only chosen when that variable travels with the resource, so it can never run with an
+    // unbound ?document (which would match every triple of the store).
+    if ("document-and-fragments".equals(variables.get("describes"))
+        && variables.get("document") != null) {
       return DefaultQueries.DEFAULT_QUERIES_WITH_FRAGMENTS;
     }
     return DefaultQueries.DEFAULT_QUERIES;

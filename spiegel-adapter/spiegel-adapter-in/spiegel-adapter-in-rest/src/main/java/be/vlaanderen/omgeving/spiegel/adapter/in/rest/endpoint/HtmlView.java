@@ -403,6 +403,10 @@ public final class HtmlView {
         "statusBanner",
         statusBanner(model, root, priority, vocabularyLabels, prefixes, renderRules, withdrawn));
     view.put("listLinks", listLinks(model, documentUri));
+    // Feature 061 (FR-URI-12, phase 2, ADR 0089): the fragments block; the document handler
+    // overrides this with the hash URIs of the page when the endpoint describes its document
+    // together with all its fragments.
+    view.put("fragments", List.of());
     // Feature 023 (FR-HTML-05): the inverse-relations block; the document handler overrides this
     // with the block of the page when the tenant declares inverse-able predicates.
     view.put("inverseRelations", List.of());
