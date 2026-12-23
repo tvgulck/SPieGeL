@@ -164,6 +164,7 @@ nav:
       - 0069 A collection endpoint with its own query lists the query's results as a paged hydra:Collection: adr/0069-query-collection.md
       - 0070 A CSV file is published as Linked Data through a declarative column-to-predicate mapping: adr/0070-csv-source.md
       - 0071 Detected moves and removals are published through an outbound event-publisher port, with an optional HTTP POST: adr/0071-event-publisher.md
+      - 0074 HEAD on the remaining endpoints carries the exact Content-Length of the GET: adr/0074-head-rest-endpoints.md
       - Template: adr/template.md
   - Specifications:
       - 001 Dereference a resource as RDF:
@@ -254,3 +255,5 @@ nav:
           - Specification: specs/043-csv-source/spec.md
       - 044 An outbound event publisher for detected moves and removals (FR-ES-01 phase 1, write side):
           - Specification: specs/044-event-publisher/spec.md
+      - 047 HEAD with the exact Content-Length on the remaining endpoints (FR-CN-09):
+          - Specification: specs/047-head-rest-endpoints/spec.md
