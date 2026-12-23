@@ -1,6 +1,6 @@
 # 0038. A move or removal is data on the resource itself; the document endpoint answers 301 or 410
 
-- **Status:** Accepted (implemented in feature 011, branch `001-dereference-resource-as-rdf`)
+- **Status:** Accepted (implemented in feature 011, branch `001-dereference-resource-as-rdf`; amended by [ADR 0088](0088-withdrawn-resources.md) on 2026-12-23)
 - **Date:** 2026-12-18
 
 ## Context
@@ -19,3 +19,7 @@ FR-URI-08 wants a moved resource to answer `301` to its new URI; FR-URI-10 wants
 - Data owners record moves and removals in the data, without a deployment; SPieGeL's HTTP behaviour follows automatically.
 - Removal is never disclosed to non-public callers, and a tombstone never carries the old data.
 - Withdrawn-but-valid resources (FR-URI-09) keep their `200`; event-stream publication of moves and removals (FR-ES-01) remains a separate feature.
+
+## Amendment (2026-12-23, ADR 0088)
+
+Feature 060 (FR-URI-09, phase 2) reverses the two parts of this decision that deviated from the literal text of FR-URI-11. The scan no longer takes precedence over an ordinary description: it fires only when the description comes back empty apart from the lifecycle markers, so a withdrawn resource that keeps its description keeps its `200` and its `dct:isReplacedBy` reads as a successor. And a tombstone no longer wins over referring triples: triples whose subject is another resource count towards the description and block the marker, so open question 49 is answered by the same rule — a removed resource to which others still refer answers `200` on an endpoint whose configured queries fetch those incoming relations, with no extra query. See [ADR 0088](0088-withdrawn-resources.md) and the spec of feature 060.

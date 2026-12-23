@@ -15,34 +15,34 @@ FR-URI-09 wants a thing that existed but is no longer valid — a dissolved orga
 - **Render what the store already returns.** The status and successor triples are already in the fetched description graph (the default queries fetch the resource's own triples), so the smallest change is in the HTML rendering — no new query machinery.
 - A per-tenant configuration of the status predicates and the successor predicate as **ONE new nested record appended at the END** of `TenantConfiguration`/`TenantProperties`, with the shipped defaults `owl:deprecated`, `adms:status`, `prov:invalidatedAtTime` and `dct:isReplacedBy`; **default configuration leaves pages without status triples byte-identical**.
 - The **HTML document page shows a status banner at the top** when a status triple is present, with the status value and, when a successor exists, a link to it; **RDF answers keep the status and successor triples from the store**.
-- The lifecycle scan of the core (FR-URI-11) **looks for moves/tombstones only when the resource's own description is empty apart from the marker**, so a withdrawn resource that keeps its description answers `200` and its `dct:isReplacedBy` reads as a successor; referring triples of other resources never block the marker, so open question 49 needs no extra query (amends ADR 0038, whose answer to open question 49 is preserved).
+- The lifecycle scan of the core **looks for moves/tombstones only when the description comes back empty apart from the marker**, the literal reading of FR-URI-11, so a withdrawn resource that keeps its description answers `200` and its `dct:isReplacedBy` reads as a successor. Any other triple blocks the scan, whatever its subject: referring triples of other resources (fetched by an endpoint's configured queries, ADR 0032) count towards the description exactly like the resource's own triples do, which also answers open question 49 without an extra query (amends ADR 0038, whose precedence over an ordinary description and whose answer to open question 49 are both reversed).
 
-## Deviations from the Requirements
+## Alignment with the Requirements
 
-This section records where the implementation departs from the **literal text** of the requirements in [functional.md](../../analysis/03-requirements/functional.md), so that the requirements stay the reference and every deviation stays a decision to review rather than a silent change.
+This section records how the implementation relates to the **literal text** of the requirements in [functional.md](../../analysis/03-requirements/functional.md), so that the requirements stay the reference and every departure stays a decision to review rather than a silent change.
 
 ### FR-URI-09 — implemented as specified
 
 FR-URI-09 asks for a withdrawn or ended resource to keep its URI and its description, answered `200`, with its status and its successor (`dct:isReplacedBy`) visible and the HTML page showing the status at the top with a link to the successor. The banner, the status values, the successor link and the `200` answer are implemented as written. **No deviation.**
 
-### FR-URI-11 — the scan condition, and one remaining deviation (review point)
+### FR-URI-11 — implemented literally
 
 FR-URI-11 states: *"SPieGeL only looks for a move or a tombstone when a description comes back empty, so ordinary requests need no extra query."*
 
 - **Feature 011 (ADR 0038) was the original deviation.** It let the scan *take precedence over an ordinary description*: every fetched description was scanned, so any `dct:isReplacedBy` answered `301`, even on a resource that kept its own description. That made FR-URI-09 unreachable for a withdrawn resource with a successor, because the shipped default successor predicate is the same `dct:isReplacedBy` that ADR 0038 reads as a move marker.
-- **Feature 060 restores most of the literal text.** The scan fires only when the description holds no triple **about the resource itself** apart from the lifecycle markers (`dct:isReplacedBy`, `owl:sameAs`, `spiegel:removed`). A withdrawn resource that keeps its own description keeps its `200`, and its `dct:isReplacedBy` reads as a successor, not a move.
-- **The remaining deviation:** triples whose subject is *another* resource (referring triples, fetched only by an endpoint's configured queries, ADR 0032) never block the marker. Under the strictest reading of FR-URI-11 such a description does not come back empty, so the scan would not fire at all and a removed resource to which others still refer would answer `200` instead of `410`. Feature 060 keeps ADR 0038's answer to open question 49 here (a tombstone wins over referring triples, AC-4.2), because an FR-URI-10 removal — including GDPR erasure — must not be suppressed by incoming relations.
+- **Feature 060 implements the text literally.** The scan fires only when the fetched description holds no triple apart from the lifecycle markers (`dct:isReplacedBy`, `owl:sameAs`, `spiegel:removed`), whatever the triple's subject. A withdrawn resource that keeps its description keeps its `200`; referring triples of other resources block the marker exactly like the resource's own triples do, which answers open question 49 without an extra query.
+- **History:** the first version of feature 060 still let a tombstone win over referring triples, preserving ADR 0038's answer to open question 49 and deviating from the literal text in that one case. Review chose to implement the requirement literally instead; ADR 0088, ADR 0038 and open question 49 record the amendment.
 
-With the shipped default queries (`CONSTRUCT { ?resource ?p ?o }`) the two readings are identical, because referring triples never occur. The difference shows only on endpoints whose configured queries fetch incoming relations.
-
-| Description fetched | Strict reading of FR-URI-11 | Implemented since feature 060 |
+| Description fetched | FR-URI-11 (literal) | Implemented |
 | --- | --- | --- |
 | Own triples + status/successor | `200` (not empty) | `200` |
 | Only a move/tombstone marker | `301`/`410` | `301`/`410` |
-| Marker + referring triples of other resources | `200` (not empty) | `301`/`410` (marker wins) |
+| Marker + referring triples of other resources | `200` (not empty) | `200` |
 | Referring triples only, no marker | `200` | `200` |
 
-ADR 0038 is amended accordingly (see [ADR 0088](../../adr/0088-withdrawn-resources.md)): its answer to open question 49 is preserved, its "scan takes precedence over an ordinary description" is not.
+With the shipped default queries (`CONSTRUCT { ?resource ?p ?o }`) referring triples never occur, so the third row only shows on endpoints whose configured queries fetch incoming relations (ADR 0032). The consequence to be aware of: an FR-URI-10 removal — including GDPR erasure — is not answered `410` on such an endpoint while other resources still refer to the removed one; a domain that needs the tombstone to win there must not fetch incoming relations for it.
+
+ADR 0038 is amended accordingly (see [ADR 0088](../../adr/0088-withdrawn-resources.md)): both its "scan takes precedence over an ordinary description" and its answer to open question 49 are reversed.
 
 ## Non-Goals
 
@@ -100,7 +100,7 @@ ADR 0038 is amended accordingly (see [ADR 0088](../../adr/0088-withdrawn-resourc
 **Acceptance criteria:**
 
 - [ ] **AC-4.1** Given a description whose only own triple is `dct:isReplacedBy <new>`, when `GET /doc/…`, then `301` with `Location` the document URL of `<new>`
-- [ ] **AC-4.2** Given a tombstone next to referring triples of *other* resources, then `410` still wins (open question 49) and no extra query is needed
+- [ ] **AC-4.2** Given a tombstone next to referring triples of *other* resources, then the description did not come back empty and the scan does not fire (FR-URI-11, literal): the resource answers `200` with the fetched description, and no extra query is needed (open question 49)
 - [ ] **AC-4.3** Given a withdrawn resource that keeps its own description next to its marker, then `200` with the description (FR-URI-09), and no move or removal event is published
 
 ## Technical Design
@@ -109,12 +109,12 @@ ADR 0038 is amended accordingly (see [ADR 0088](../../adr/0088-withdrawn-resourc
 - **`ApplicationConfig.withdrawnStatusOf(tenant)`** maps the properties; `null` → `WithdrawnStatus.DEFAULT`, an empty list stays empty (disables the banner), omitted settings get the defaults. A commented `withdrawn-status` example ships in `application.yml`.
 - **`HtmlView.of(…, mapSettings, withdrawnStatus)`** — a new overload at the end of the overload chain; the previous full overload delegates with `WithdrawnStatus.EMPTY` (the dataset description and SPARQL result pages render exactly as before). The new overload puts `statusBanner` in the view: `null` when no status triple matches, otherwise the status values (literals rendered through `DataDrivenRendering`, IRIs as label + link) and the successor (label + link to its URI) when a successor triple is present. Predicates are expanded with the tenant's prefix map or taken as full IRIs; an unconfigured prefix matches nothing.
 - **`description.html`** shows the banner at the top of `<main>`, placed flush against `<main>` and keeping the original whitespace before the property table, so a page without a status triple renders **byte-identical** (pinned by a test assertion on the exact byte sequence `<main>\n      <table>`). The status and successor triples keep their ordinary rows — an addition, not a replacement.
-- **`GetResourceService.checkLifecycle`** (amends ADR 0038): a first pass returns early when the description holds a triple about the resource itself whose predicate is not a lifecycle marker (`dct:isReplacedBy`, `owl:sameAs`, `spiegel:removed`) — the resource keeps its own description and its `200`; otherwise the existing scan fires as before. Referring triples (other subjects) never block the marker.
+- **`GetResourceService.checkLifecycle`** (amends ADR 0038): a first pass returns early when the description holds **any** triple whose predicate is not a lifecycle marker (`dct:isReplacedBy`, `owl:sameAs`, `spiegel:removed`), whatever its subject — the description did not come back empty, so no marker is read (FR-URI-11, literal); otherwise the existing scan fires as before. Referring triples (other subjects) block the marker exactly like the resource's own triples do.
 - **`DocumentEndpointHandler`** passes `tenant.withdrawnStatus()` to the new `HtmlView.of` overload.
 
 ## Test Strategy
 
-- **`GetResourceServiceTest`** (application): a withdrawn resource with its own description next to `dct:isReplacedBy` keeps its description (no `MovedException`); a tombstone on a described resource does not throw; a tombstone still wins over referring triples of other resources; the existing marker-only move/removal tests stay green.
+- **`GetResourceServiceTest`** (application): a withdrawn resource with its own description next to `dct:isReplacedBy` keeps its description (no `MovedException`); a tombstone on a described resource does not throw; referring triples of other resources block both a tombstone and a move marker (open question 49, literal FR-URI-11); the existing marker-only move/removal tests stay green.
 - **`GetResourceServiceEventPublishingTest`**: a withdrawn resource with its own description publishes no event.
 - **`WithdrawnResourcesIntegrationTest`** (web adapter, MockMvc, two tenants — shipped defaults resp. custom predicates — wiring the **real** `GetResourceService` on a stub repository, so the interplay between the lifecycle scan and the banner is tested end to end): a deprecated resource with a successor shows the banner and the link in HTML (banner before the table) and the triples in RDF; an ended resource without a successor shows only the status; a resource without a status triple renders unchanged (including the exact byte sequence at the banner position); a marker-only move still answers `301` with the mapped `Location`; a tenant with custom status predicates gets its own banner, and the shipped defaults do not apply there (nor do custom predicates on the default tenant).
 - **`ApplicationConfigWithdrawnStatusTest`** (bootstrap): the shipped defaults when not configured, the configured predicates, the defaults for omitted settings, and the empty list that disables the banner.
