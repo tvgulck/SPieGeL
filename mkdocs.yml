@@ -214,6 +214,8 @@ nav:
       - 0119 Coordinate-pair geometry literals, with an explicit CRS and no guessing: adr/0119-coordinate-pair-geometry-design.md
       - 0120 Licence per access level, with the tenant licence as fallback: adr/0120-licence-per-access-level-design.md
       - 0121 Alternative resource-URI resolvers, phased from an allowlisted uri parameter: adr/0121-alternative-resource-uri-resolvers-design.md
+      - 0122 Cross-domain resource labels, starting with configured label extracts: adr/0122-cross-domain-resource-labels-design.md
+      - 0123 A phased performance-baseline measurement plan, with results explicitly unmeasured: adr/0123-performance-baseline-plan.md
       - Template: adr/template.md
   - Specifications:
       - 001 Dereference a resource as RDF:
@@ -394,7 +396,7 @@ nav:
           - Specification: specs/087-collection-filter-sort/spec.md
       - 088 Ontop/R2RML per request (FR-DS-02, proposed):
           - Specification: specs/088-ontop-r2rml-per-request/spec.md
-      - 089 Accessibility checks and language fixes (NFR-UI-02, proposed):
+      - 089 Accessibility checks and language fixes (NFR-UI-02):
           - Specification: specs/089-accessibility-checks-language-fixes/spec.md
       - 090 Admin endpoints not public (NFR-SEC-08):
           - Specification: specs/090-admin-endpoints/spec.md
@@ -404,3 +406,7 @@ nav:
           - Specification: specs/092-licence-per-access-level/spec.md
       - 093 Alternative resource-URI resolvers (FR-URI-13, proposed):
           - Specification: specs/093-alternative-resource-uri-resolvers/spec.md
+      - 094 Cross-domain resource labels (FR-HTML-11, proposed):
+          - Specification: specs/094-cross-domain-resource-labels/spec.md
+      - 095 Performance baseline measurement plan (NFR-PERF-04, proposed):
+          - Specification: specs/095-performance-baseline/spec.md

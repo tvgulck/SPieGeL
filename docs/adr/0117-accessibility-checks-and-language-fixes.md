@@ -83,10 +83,11 @@ fixed by intentionally changing rendered pages, as feature 078 did for the Dutch
    negotiation continues with `Accept-Language` and the tenant default; a well-formed tag must
    resolve against the tenant's offered languages (exact match, or a regional tag falling back to
    its offered base language, `nl-BE` → `nl`); a tenant that offers no languages accepts any
-   well-formed tag, so existing pins such as `?lang=es`, `?lang=en` and the test-only `qaa` bundle
-   keep passing. Rejecting the request with `400` was considered and rejected: ignoring the
-   invalid value adds no new error surface and leaves every previously valid request
-   byte-identical.
+   well-formed tag, so tenants without offered languages keep pins such as `?lang=es`, `?lang=en`
+   and the test-only `qaa` bundle. On a tenant with offered languages, an unoffered tag falls back
+   to header/default negotiation (AC-1.5); this intentionally changes the earlier `?lang=es` pins.
+   Rejecting the request with `400` was considered and rejected: ignoring the invalid value adds no
+   new error surface.
 4. **The structural fixes are plain server-rendered HTML.** Every template gets a skip link as
    the first focusable element of `<body>`, targeting an `id` on its existing `<main>`; the
    property tables of both description templates get `scope="row"` on the predicate `<th>` and a
@@ -154,13 +155,14 @@ Feature 089 implemented the remaining scope against the post-084 code, without r
 - **Decision 3 (`?lang=` validation).** Implemented as written in AC-1.4–AC-1.6: ill-formed tags
   are ignored, well-formed tags must resolve against the tenant's offered languages (exact or
   regional fallback `nl-BE` → `nl`), and a tenant without offered languages accepts any well-formed
-  tag. **Deviation to flag:** the pre-existing `?lang=es` pins in the feature 078/084 suites sit on
+  tag. **Central integration decision (AC-1.5):** the pre-existing `?lang=es` pins in the feature 078/084 suites sit on
   tenants that *do* offer languages (`nl,en,fr,de`), so under AC-1.5 they now fall back to the
-  default instead of rendering `es`. The risk table's assumption that "existing es/en/qaa pins keep
+  default instead of rendering `es`. The original risk table's assumption that "existing es/en/qaa pins keep
   passing" holds only for tenants *without* offered languages (AC-1.6), which is unchanged. The
   affected pins were updated deliberately: the base-bundle-fallback intent moved to `en` (offered
-  but shipping no bundle), and explicit AC-1.4/AC-1.5 fallback tests were added. This is the one
-  behaviour change a reviewer should confirm.
+  but shipping no bundle), and explicit AC-1.4/AC-1.5 fallback tests were added. The alternative of preserving the old pins was considered and rejected because it would declare a
+  language the page does not render; it remains isolated to `LanguageNegotiator.resolveOffered` and
+  the updated pins should the product owner reverse this decision.
 - **Decision 4 (structural fixes).** All ten *page* templates gained a skip link as the first
   focusable element of `<body>` targeting `<main id="main-content">`; the property tables of
   `description.html`/`description-compact.html` gained `scope="row"` and a `<caption>`; the six

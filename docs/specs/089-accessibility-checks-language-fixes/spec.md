@@ -251,7 +251,8 @@ and `interface-texts_de.properties` are optional additions, not required.
   landmarks, unscoped table headers, unvalidated `?lang=`).
 - **Unit tests:** `LanguageNegotiator` validation — ill-formed tags ignored, unoffered well-formed
   tags fall back, regional fallback `nl-BE` → `nl`, tenant without languages accepts any
-  well-formed tag, existing pins (`es`, `en`, `qaa`) unchanged; `HtmlErrorPages` — negotiated
+  well-formed tag, tenants without offered languages keeping the existing `es`/`en`/`qaa` pins and
+  unoffered tags on tenants with languages falling back per AC-1.5; `HtmlErrorPages` — negotiated
   language with tenant, default language without tenant, `Content-Language` on the response.
 - **Structural checks (phase 1):** the helper asserts the AC-4.1 rules on the pages rendered by
   the existing MockMvc integration tests — `LanguageNegotiationIntegrationTest`,
@@ -273,7 +274,7 @@ and `interface-texts_de.properties` are optional additions, not required.
 | Error paths without a resolved tenant (for example early 404s) | Medium — negotiation needs the tenant attribute | Fall back to the default language when the tenant attribute is absent; `licenceOf` already handles a null tenant; unit-test both paths |
 | jsoup structural checks create false confidence about WCAG conformance | Medium — legal claim risk | ADR 0117 records the deferral explicitly; no conformance claim in docs; traceability stays "not assessed" until the browser-check follow-up |
 | The inline-script guard fails the build on the two known scripts | Low — build friction | Documented exception list in the helper (AC-4.3); extraction scheduled as follow-up |
-| `?lang=` validation breaks previously accepted values | Low — only garbage values change | Ill-formed/unoffered values were never meaningful; all well-formed offered values byte-identical; existing `es`/`en`/`qaa`/`nl-BE` pins keep passing per AC-1.6 |
+| `?lang=` validation changes unoffered but well-formed tags on tenants with offered languages | Medium — intentional behaviour change (`es` falls back) | AC-1.5 prevails over the old pins; base-bundle fallback pins moved to `en`; AC-1.6 tenants without offered languages are unchanged; the alternative is isolated to `resolveOffered` |
 | Skip link always visible (no stylesheet, inline styles forbidden) | Low — aesthetic | Accepted for phase 1 and recorded in ADR 0117 consequences; styling follows with a stylesheet decision |
 
 ## Implementation Order
@@ -326,18 +327,18 @@ Two scope readings are documented here so they are deliberate rather than silent
   on `events.html`/`sparql.html` (their handlers now carry a `texts` map for it); their remaining
   fixed chrome stays phased per family (ADR 0102, decision 5), as the Non-Goals state.
 
-**Deviation to confirm (AC-1.5).** The spec is internally inconsistent about `?lang=` validation:
+**Central integration decision (AC-1.5).** The original spec was internally inconsistent about `?lang=` validation:
 AC-1.5 says a well-formed but unoffered tag on a tenant *with* offered languages falls back to
-header/default, while decision 3's prose and the risk table assume the existing `?lang=es` pins
+header/default, while the original decision 3 prose and risk table assumed the existing `?lang=es` pins
 "keep passing". Those pins sit on tenants offering `nl,en,fr,de`, so AC-1.5 and the pins cannot
-both hold. This implementation follows **AC-1.5 literally** (the normative criterion, and
+both hold. Central integration follows **AC-1.5 literally** (the normative criterion, and
 consistent with the feature's goal of declaring only the language a page actually renders).
 Consequence: `?lang=es` on such a tenant now falls back to the default instead of rendering `es`.
 The affected pins were updated deliberately — the base-bundle-fallback intent moved to `en`
 (offered but shipping no bundle) and explicit AC-1.4/AC-1.5 fallback tests were added. AC-1.6
-(tenants *without* offered languages keep `es`/`en`/`qaa` byte-identical) is unchanged. If the
-product owner prefers the pins over AC-1.5, the change is isolated to
-`LanguageNegotiator.resolveOffered` plus the updated pins.
+(tenants *without* offered languages keep `es`/`en`/`qaa` byte-identical) is unchanged. The alternative of preserving the old pins was considered and rejected because it would declare a
+language the page does not render; it remains isolated to `LanguageNegotiator.resolveOffered` plus
+the updated pins should the product owner reverse this decision.
 
 **Deliberate pin updates** (all reviewed, suite green after): the `?lang=es`→fallback pins in
 `MultilingualInterfaceTextsIntegrationTest`, `InterfaceTextsPhase2IntegrationTest` and
