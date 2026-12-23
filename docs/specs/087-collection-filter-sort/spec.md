@@ -216,3 +216,60 @@ Per the insertion-position rule (new components at the END of the record):
 - `SparqlEndpointRepositoryTest` (out adapter): datatype-prefixed keys bind the bare name with the right term; the `sort` token is substituted textually before parsing and not as a term; a malicious filter value (`x" . ?s ?p ?o . #`) stays inside one escaped literal and the query still parses; executed against an in-memory ARQ dataset, a filtered and sorted page constructs exactly the matching members, and the has-more marker over the same set.
 - `HydraListPageTest`: `render` preserves the query's member emission order; the shipped-template order is unchanged.
 - The full build stays green: `ListRequest`'s appended components leave every existing call site passing trailing `null`/empty map, and the shipped list templates are byte-identical.
+
+## Implementation note (feature 087)
+
+Implemented on branch `feature/087-collection-filter-sort-implementation` (base
+`integration/089-095` @ `a995f7b`). The spec's own status stays `Draft` per repository convention;
+implementation status is tracked in ADR 0115 (`Accepted`). Verified with
+`mvn -o -s /tmp/maven-settings-central.xml -Dmaven.legacyLocalRepo=true -pl
+spiegel-bootstrap,spiegel-adapter/spiegel-adapter-in/spiegel-adapter-in-rest,spiegel-adapter/spiegel-adapter-out/spiegel-adapter-out-sparqlendpoint -am test`
+on Java 21: **REST adapter 562 tests, sparqlendpoint adapter 56, bootstrap 267 (1 skipped), Model 3,
+Application 28 — all green, 0 failures/errors**. New tests: `ListRequestTest` (21),
+`QueryCollectionFilterSortIntegrationTest` (24), `HydraListPageTest` (3),
+`ApplicationConfigFilterSortTest` (3), +11 in `ConfigurationValidatorTest` and +6 in
+`SparqlEndpointRepositoryTest` (68 new in total).
+
+**Acceptance-criteria status.** AC-1.1–AC-1.5 (filter binding, before the paging window, iri
+expansion with the tenant prefix map and unknown-prefix 400, blank means absent, injection-safe by
+construction), AC-2.1–AC-2.3 and AC-2.5 (sort clause `DESC(?date)`/`ASC(?date)`, default-sort,
+no sort variable without sorts, clause built only from validated configuration), AC-3.1–AC-3.4
+(combined request, canonical query string in the Hydra links/alternates/`Content-Location`/`Link`
+headers, per-combination cache entry and entity tag with 304 revalidation, bare request and
+`_page=1` share one entry), AC-4.1–AC-4.4 (unknown name, lexical mismatch, repeated filter, and
+`_filter.*`/`_sort` without configuration — including a subject-bound collection — answer the 400
+problem before any query runs) and AC-5.1–AC-5.3 (validator rules; an endpoint without
+`filter-sort` behaves as feature 042 left it) are met.
+
+**Open cell — AC-2.4 (emission order) is not implemented.** The criterion asks `HydraListPage.render`
+and the HTML `collectionView` to show members in the order the query emitted them, on the assumption
+that the shipped templates emit IRI order so their answers would not change. That assumption does
+not hold in this stack: the page graph reaches the handler through the description cache's
+`HashSet`-backed Commons RDF `Graph`, and Jena's default model does not iterate in insertion order
+either (verified empirically on the pinned Jena 6.2.0 / commons-rdf 0.5.0). The emission order is
+not available at render time, and removing the IRI sort would replace the deterministic IRI order
+with hash order — changing the shipped templates' answers and the document endpoint's paged lists,
+which the Goals hold unchanged. `render` and `collectionView` therefore keep their IRI/URI sort
+(status quo); the sort is visible in the paged sequence (which members fall on which page follows
+the query's `ORDER BY` window), which is the half of AC-2.4 that is implemented. True emission-order
+rendering needs an order-preserving graph through the repository, cache and mapper chain, outside
+this feature's ownership — a candidate follow-up. See ADR 0115's implementation note.
+
+**Deliberate readings documented here so they are not silent:**
+
+- **Sort-clause rendering.** Configured `asc` renders as the bare variable (`?date`), configured
+  `desc` as `DESC(?date)`, and a leading `-` reverses the configured direction (`ASC(?date)` for a
+  reversed `desc`). This is the unique reading consistent with ADR 0115's example and AC-2.1/AC-2.2.
+- **The applied `default-sort` appears in the canonical query string** (the `sort` component holds
+  the requested name with optional `-`, or the applied default), so a bare request on an endpoint
+  with sorts has the list URI `...?_sort=<default>` and shares one cache entry with the explicit
+  equivalent — the reading of AC-3.3/AC-3.4 that gives every effective combination exactly one
+  entry.
+- **`_search` passes through whenever present** (open point 4 of ADR 0115, as the spec chose), opt-in
+  by the query referencing `?search`.
+- **AC-4.3 strictness on a subject-bound collection** is implemented as the reserved-namespace 400
+  the ADR decides; the collection's own serving is otherwise unchanged, and the document endpoint's
+  paged lists are untouched (`ListRequest.of` is unchanged).
+- **Filter/search optionality** in the tenant's query is the documented contract (ADR 0069 stance):
+  a `FILTER` on an unbound variable rejects every row, and `!BOUND(?variable)` does not survive the
+  parameterized substitution, so the tenant writes the optionality into the query's shape.
