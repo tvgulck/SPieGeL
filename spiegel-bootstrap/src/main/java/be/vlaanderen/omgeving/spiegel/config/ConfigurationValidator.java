@@ -575,6 +575,12 @@ public class ConfigurationValidator {
       Map<String, DataSourceProperties> dataSources,
       List<String> violations) {
     Set<String> pathVariables = template.variableNames();
+    if (endpoint.kind() == Kind.DOCUMENT || endpoint.kind() == Kind.COLLECTION) {
+      // Feature 087 review (LOW-2): only document and collection endpoints bind path variables
+      // into their queries, so only their path-template variable names are checked against the
+      // contract's reserved names and the endpoint's own filter/sort variables.
+      validatePathVariables(ep, endpoint, pathVariables, violations);
+    }
     if (endpoint.query() != null
         && !endpoint.query().isBlank()
         && endpoint.kind() != Kind.COLLECTION) {
@@ -758,6 +764,24 @@ public class ConfigurationValidator {
                         + filter.variable()
                         + "': filter and sort variables may not reuse the query-collection"
                         + " contract's reserved names (AC-5.2)");
+              } else if (filterSort.filters().entrySet().stream()
+                  .anyMatch(
+                      other ->
+                          !other.getKey().equals(name)
+                              && other.getValue() != null
+                              && filter.variable().equals(other.getValue().variable()))) {
+                // Correctness (feature 087 review, LOW-3): two filters declaring the same
+                // variable bind the same SPARQL variable — one value would silently overwrite
+                // the other, and a client that asked for two filters would get one. Mirrors the
+                // filter/sort sharing refusal on the sort side.
+                violations.add(
+                    ep
+                        + "filter '"
+                        + name
+                        + "' uses variable '"
+                        + filter.variable()
+                        + "' that another filter also uses: two filters may not share a variable"
+                        + " name (AC-5.2)");
               }
               if (filter != null
                   && filter.datatype() != null
@@ -844,6 +868,71 @@ public class ConfigurationValidator {
               + defaultSort
               + "' is not one of the endpoint's configured sorts (AC-5.2)");
     }
+  }
+
+  /**
+   * Feature 087 review (LOW-2): a path-template variable of a document or collection endpoint lands
+   * in the request's variable map under its own name, with the client-controlled path segment as
+   * its value, and those variables are bound into the endpoint's queries. Such a name may not reuse
+   * a reserved contract name — under {@code sort} the segment would reach the repository's textual
+   * sort-clause substitution (the route feature 087 introduced; before, the key was bound as an IRI
+   * term through the parameterized substitution), and under any other reserved name it would
+   * overwrite the contract binding the handler or repository sets. Neither may it share a name with
+   * the endpoint's own filter or sort variable: both would bind the same SPARQL variable, one value
+   * silently overwriting the other, and a sort clause's variable would be re-substituted by the
+   * parameterized substitution with the client-controlled segment. Only document and collection
+   * endpoints bind path variables into queries, so the rule scopes to them. No configuration in
+   * this repository — the shipped application.yml and every test configuration — uses a colliding
+   * name, so the rule refuses no currently valid configuration.
+   */
+  private static void validatePathVariables(
+      String ep, EndpointProperties endpoint, Set<String> pathVariables, List<String> violations) {
+    pathVariables.forEach(
+        name -> {
+          if (RESERVED_VARIABLES.contains(name)) {
+            violations.add(
+                ep
+                    + "path variable '{"
+                    + name
+                    + "}' reuses the reserved contract name '"
+                    + name
+                    + "': a path-template variable may not take a reserved name (ADR 0115,"
+                    + " feature 087 review LOW-2)");
+          }
+        });
+    FilterSortProperties filterSort = endpoint.filterSort();
+    if (filterSort == null) {
+      return;
+    }
+    Set<String> configuredVariables = new java.util.TreeSet<>();
+    filterSort
+        .filters()
+        .forEach(
+            (name, filter) -> {
+              if (filter != null && filter.variable() != null && !filter.variable().isBlank()) {
+                configuredVariables.add(filter.variable());
+              }
+            });
+    filterSort
+        .sorts()
+        .forEach(
+            (name, sort) -> {
+              if (sort != null && sort.variable() != null && !sort.variable().isBlank()) {
+                configuredVariables.add(sort.variable());
+              }
+            });
+    pathVariables.forEach(
+        name -> {
+          if (configuredVariables.contains(name)) {
+            violations.add(
+                ep
+                    + "path variable '{"
+                    + name
+                    + "}' shares its name with a configured filter or sort variable: the path"
+                    + " segment and the filter value or sort clause would bind the same SPARQL"
+                    + " variable (ADR 0115, feature 087 review LOW-2)");
+          }
+        });
   }
 
   private static void checkTemplateVariables(

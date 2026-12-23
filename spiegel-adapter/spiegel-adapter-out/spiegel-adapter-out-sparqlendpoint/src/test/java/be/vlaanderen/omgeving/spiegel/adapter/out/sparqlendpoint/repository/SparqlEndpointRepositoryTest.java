@@ -348,8 +348,8 @@ class SparqlEndpointRepositoryTest {
     // Security regression (feature 087 review, HIGH): if a raw client value ever reaches the
     // reserved 'sort' binding — e.g. through a misconfigured filter whose variable collides with
     // the placeholder — it must not be spliced into the query text unescaped. Only a value with
-    // the exact shape of a configuration-built clause is substituted; anything else is left
-    // untouched (and stays out of the query text).
+    // the exact shape of a configuration-built clause is substituted; anything else is not
+    // spliced (the placeholder itself remains in the text, pinned below).
     QuerySolutionMap bindings = new QuerySolutionMap();
     bindings.add("sort", ResourceFactory.createPlainLiteral("x\" . ?s ?p ?o . #"));
     String query = "CONSTRUCT { ?s ?p ?o } WHERE { ?s ?p ?o . FILTER(?o = ?sort) }";
@@ -358,6 +358,43 @@ class SparqlEndpointRepositoryTest {
 
     assertThat(substituted).doesNotContain("x\" . ?s ?p ?o . #");
     assertThat(substituted).doesNotContain("FILTER(?o = x");
+  }
+
+  @Test
+  void aShapeFailingSortValueLeavesThePlaceholderUnboundAndTheQueryParses() {
+    // Honest pin of the guard's shape-failing behaviour (feature 087 review, LOW-1): a value
+    // outside the clause shape is not spliced, but the ?sort placeholder is NOT removed from the
+    // query text either — it remains as an unbound variable, and the query still parses and runs
+    // (unsorted). An earlier javadoc/ADR/spec wording claimed such a value "stays out of the query
+    // text entirely"; that overclaim is corrected there and pinned honestly here.
+    QuerySolutionMap bindings = new QuerySolutionMap();
+    bindings.add("sort", ResourceFactory.createPlainLiteral("?x } DROP ALL"));
+    String query = "CONSTRUCT { ?s ?p ?o } WHERE { ?s ?p ?o } ORDER BY ?sort";
+
+    String substituted = SparqlEndpointRepository.substituteBindings(query, bindings);
+
+    assertThat(substituted).doesNotContain("DROP ALL");
+    assertThat(substituted).contains("ORDER BY ?sort");
+    assertThat(QueryFactory.create(substituted, Syntax.syntaxARQ).isConstructType()).isTrue();
+  }
+
+  @Test
+  void aVariableShapedValueInTheSortBindingIsSpliced() {
+    // Honest pin of the guard's residual (feature 087 review, LOW-1): the shape check is a regex,
+    // not a comparison against the clauses the validated configuration can produce, so a
+    // variable-shaped raw value (?x, ASC(?x), DESC(?x)) still matches and is spliced. The residual
+    // is closed at start-up validation, not by this guard: the validator reserves the 'sort' name
+    // and refuses path-template variables colliding with the reserved names or the endpoint's
+    // filter/sort variables (LOW-2), so no client-controlled value can reach the binding. The
+    // guard's job is keeping arbitrary syntax out of the query text.
+    QuerySolutionMap bindings = new QuerySolutionMap();
+    bindings.add("sort", ResourceFactory.createPlainLiteral("?x"));
+    String query = "CONSTRUCT { ?s ?p ?o } WHERE { ?s ?p ?o } ORDER BY ?sort";
+
+    String substituted = SparqlEndpointRepository.substituteBindings(query, bindings);
+
+    assertThat(substituted).contains("ORDER BY ?x");
+    assertThat(QueryFactory.create(substituted, Syntax.syntaxARQ).isConstructType()).isTrue();
   }
 
   @Test

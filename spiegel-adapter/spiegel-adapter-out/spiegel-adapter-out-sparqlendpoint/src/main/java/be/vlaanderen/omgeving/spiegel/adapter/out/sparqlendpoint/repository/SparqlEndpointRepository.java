@@ -319,8 +319,10 @@ public class SparqlEndpointRepository implements ResourceRepository {
    * client term is in the text yet and the substitution can never rewrite a client string literal
    * (feature 087 correctness review). Only then does the parameterized substitution run, which
    * escapes every literal — so untrusted input such as the {@code _search} keyword or a filter
-   * value cannot inject query syntax. A filter or sort variable may not reuse the reserved names
-   * (the validator refuses them), so the introduced clause's variable is never re-substituted.
+   * value cannot inject query syntax. A filter or sort variable may not reuse the reserved names,
+   * and no path-template variable may reuse a reserved name or share one with the endpoint's
+   * filter/sort variables (the validator refuses all of these, feature 087 review LOW-2), so the
+   * introduced clause's variable is never re-substituted with a client-controlled value.
    */
   static String substituteBindings(String query, QuerySolutionMap bindings) {
     String substituted = substituteWindowVariables(query, bindings);
@@ -359,11 +361,17 @@ public class SparqlEndpointRepository implements ResourceRepository {
    * before the parameterized substitution so that no client term is in the text yet. The word
    * boundary keeps a longer variable name such as {@code ?sortOrder} untouched.
    *
-   * <p>Security (feature 087 review, HIGH): only a value with the exact shape of a
-   * configuration-built clause is spliced. The validator reserves the {@code sort} variable name so
-   * a filter value can never reach this binding; this guard is defense in depth for a configuration
-   * mapped without the validator — a raw client value never matches the clause shape and is left
-   * out of the query text entirely, so it cannot inject query syntax.
+   * <p>Security (feature 087 review, HIGH, LOW-1, LOW-2): only a value matching the clause shape is
+   * spliced; a value outside the shape is not spliced, and the {@code ?sort} placeholder then
+   * <em>remains</em> in the query text as an unbound variable — the query still parses and runs
+   * unsorted. The shape check is a regex, not a comparison against the clauses the validated
+   * configuration can actually produce, so a variable-shaped value ({@code ?x}, {@code ASC(?x)},
+   * {@code DESC(?x)}) still matches and is spliced. That residual is closed at start-up validation,
+   * not by this guard: the validator reserves the {@code sort} name and refuses path-template
+   * variables that collide with the reserved names or the endpoint's filter/sort variables, so no
+   * client-controlled value can reach this binding. This guard is defense in depth for a
+   * configuration mapped without the validator; its job is keeping arbitrary syntax out of the
+   * query text.
    */
   static String substituteSortVariable(String query, QuerySolutionMap bindings) {
     RDFNode sort = bindings.get(SORT_VARIABLE);

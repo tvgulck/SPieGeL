@@ -384,10 +384,27 @@ class QueryCollectionFilterSortIntegrationTest {
   @Test
   void theSearchKeywordPassesThroughWheneverPresent() throws Exception {
     // ADR 0115 open point 4, as the spec chose: _search passes through, opt-in by the query.
+    // The second half pins the deliberate deviation from a strict AC-5.3 reading (documented in
+    // ADR 0115 and spec 087): on a query collection WITHOUT filter-sort, _search now binds where
+    // feature 042 ignored it — pinned here so the deviation stays deliberate, not silent.
     getOk(PATH + "?_search=benzeen");
     assertThat(capturedResource.get().variables()).containsEntry("search", "benzeen");
     getOk(PLAIN_PATH + "?_search=benzeen");
     assertThat(capturedResource.get().variables()).containsEntry("search", "benzeen");
+  }
+
+  @Test
+  void theSearchKeywordGetsItsOwnCacheEntriesOnAnEndpointWithoutFilterSort() throws Exception {
+    // Continuation of the documented AC-5.3 deviation above: on a query collection without
+    // filter-sort the _search keyword takes part in the canonical query string, so keyword
+    // variants get their own cache entry (the ADR 0068 trade-off) — where feature 042 ignored
+    // the keyword entirely.
+    getOk(PLAIN_PATH + "?_search=benzeen");
+    getOk(PLAIN_PATH + "?_search=benzeen");
+    assertThat(calls.get()).isEqualTo(1);
+    getOk(PLAIN_PATH + "?_search=zuurstof");
+    assertThat(calls.get()).isEqualTo(2);
+    assertThat(capturedResource.get().variables()).containsEntry("search", "zuurstof");
   }
 
   @Test
@@ -546,7 +563,14 @@ class QueryCollectionFilterSortIntegrationTest {
 
   @Test
   void theQueryCollectionWithoutFilterSortKeepsWorkingUnchanged() throws Exception {
-    // AC-5.3: an endpoint without filter-sort behaves exactly as feature 042 left it.
+    // AC-5.3, pinned for what this test actually covers: a plain paged request on an endpoint
+    // without filter-sort works as feature 042 left it. The two documented deviations from a
+    // strict AC-5.3 reading are pinned separately: the _search pass-through in
+    // theSearchKeywordPassesThroughWheneverPresent and
+    // theSearchKeywordGetsItsOwnCacheEntriesOnAnEndpointWithoutFilterSort,
+    // and the _filter.*/_sort 400 (mandated by AC-4.3) in
+    // aFilterOnAnEndpointWithoutFilterSortAnswers400WithoutAQuery and
+    // aSortOnAnEndpointWithoutFilterSortAnswers400WithoutAQuery.
     MvcResult result = getOk(PLAIN_PATH + "?_page=2");
     assertThat(capturedResource.get().variables())
         .containsEntry("page", "2")

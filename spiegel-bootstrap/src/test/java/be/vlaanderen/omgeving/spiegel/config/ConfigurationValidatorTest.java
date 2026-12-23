@@ -510,9 +510,14 @@ class ConfigurationValidatorTest {
 
   /** A query collection endpoint carrying the given filter-sort group (feature 087). */
   private static EndpointProperties queryCollection(FilterSortProperties filterSort) {
+    return queryCollection("/collection/all", filterSort);
+  }
+
+  /** A query collection endpoint on the given path carrying the given filter-sort group. */
+  private static EndpointProperties queryCollection(String path, FilterSortProperties filterSort) {
     return new EndpointProperties(
         Kind.COLLECTION,
-        "/collection/all",
+        path,
         null,
         null,
         null,
@@ -726,6 +731,106 @@ class ConfigurationValidatorTest {
     EndpointProperties collection = queryCollection(filterSort(Map.of(), Map.of(), "date"));
     assertThat(ConfigurationValidator.validate(properties(tenant(Map.of("c", collection)))))
         .anyMatch(v -> v.contains("default-sort 'date'"));
+  }
+
+  @Test
+  void aPathVariableNamedSortIsRefused() {
+    // Security (feature 087 review, LOW-2, route a): a path-template variable lands in the
+    // request's variable map under its own name, with the client-controlled path segment as its
+    // value. Named 'sort', that key reaches the repository's textual sort-clause substitution —
+    // the route feature 087 introduced — so a segment shaped like a clause (?x, DESC(?x)) would
+    // be spliced into the query's ORDER BY ?sort placeholder.
+    EndpointProperties collection =
+        queryCollection(
+            "/collection/{sort}",
+            filterSort(Map.of("year", new FilterProperties("year", "integer")), Map.of(), null));
+    assertThat(ConfigurationValidator.validate(properties(tenant(Map.of("c", collection)))))
+        .anyMatch(v -> v.contains("path variable '{sort}'") && v.contains("reserved"));
+  }
+
+  @Test
+  void aPathVariableWithAReservedContractNameIsRefused() {
+    // Security/correctness (feature 087 review, LOW-2): the other contract names are reserved
+    // for path variables too — a path segment under such a name would overwrite the binding the
+    // handler or repository sets (here 'page' on a document endpoint, which binds path variables
+    // into its queries like a collection endpoint does).
+    EndpointProperties document =
+        new EndpointProperties(
+            Kind.DOCUMENT,
+            "/doc/{page}",
+            null,
+            null,
+            "{base}/id/{page}",
+            null,
+            null,
+            null,
+            null,
+            null,
+            null);
+    assertThat(ConfigurationValidator.validate(properties(tenant(Map.of("doc", document)))))
+        .anyMatch(v -> v.contains("path variable '{page}'") && v.contains("reserved"));
+  }
+
+  @Test
+  void aPathVariableSharingASortVariableIsRefused() {
+    // Security (feature 087 review, LOW-2, route b): the spliced sort clause's variable would be
+    // re-substituted by the parameterized substitution with the client-controlled path segment —
+    // ORDER BY DESC(?date) would sort by the segment's constant instead of the members' date.
+    EndpointProperties collection =
+        queryCollection(
+            "/collection/{date}",
+            filterSort(
+                Map.of("year", new FilterProperties("year", "integer")),
+                Map.of("byDate", new SortProperties("date", "desc")),
+                "byDate"));
+    assertThat(ConfigurationValidator.validate(properties(tenant(Map.of("c", collection)))))
+        .anyMatch(v -> v.contains("path variable '{date}'") && v.contains("filter or sort"));
+  }
+
+  @Test
+  void aPathVariableSharingAFilterVariableIsRefused() {
+    // Correctness (feature 087 review, LOW-2): the path segment and the filter value would bind
+    // the same SPARQL variable, one value silently overwriting the other.
+    EndpointProperties collection =
+        queryCollection(
+            "/collection/{year}",
+            filterSort(Map.of("year", new FilterProperties("year", "integer")), Map.of(), null));
+    assertThat(ConfigurationValidator.validate(properties(tenant(Map.of("c", collection)))))
+        .anyMatch(v -> v.contains("path variable '{year}'") && v.contains("filter or sort"));
+  }
+
+  @Test
+  void nonCollidingPathVariablesKeepPassing() {
+    // Compatibility (feature 087 review, LOW-2): path variables that collide with neither the
+    // reserved contract names nor the endpoint's filter/sort variables stay valid — no
+    // configuration in this repository (the shipped application.yml and every test
+    // configuration) uses a colliding name, so the rule refuses no currently valid configuration.
+    EndpointProperties collection =
+        queryCollection(
+            "/collection/{concept}/{id}",
+            filterSort(
+                Map.of("year", new FilterProperties("year", "integer")),
+                Map.of("byDate", new SortProperties("date", "desc")),
+                "byDate"));
+    assertThat(ConfigurationValidator.validate(properties(tenant(Map.of("c", collection)))))
+        .isEmpty();
+  }
+
+  @Test
+  void twoFiltersSharingAVariableNameAreRefused() {
+    // Correctness (feature 087 review, LOW-3): two filters declaring the same variable bind the
+    // same SPARQL variable — one value would silently overwrite the other, and a client that
+    // asked for two filters would get one. Mirrors the filter/sort sharing refusal.
+    EndpointProperties collection =
+        queryCollection(
+            filterSort(
+                Map.of(
+                    "year", new FilterProperties("year", "integer"),
+                    "otherYear", new FilterProperties("year", "integer")),
+                Map.of(),
+                null));
+    assertThat(ConfigurationValidator.validate(properties(tenant(Map.of("c", collection)))))
+        .anyMatch(v -> v.contains("variable 'year'") && v.contains("share a variable name"));
   }
 
   @Test
