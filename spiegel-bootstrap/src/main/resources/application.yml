@@ -205,21 +205,29 @@ spiegel:
     #     borrow-timeout: 30s
     #     idle-timeout: 10m
     #     max-lifetime: 30m
-    # XML file as a read-only Linked Data source (feature 057, FR-DS-02, phase 1). Like the CSV
-    # and JSON sources, the file is read into memory at boot; url is a file path or a classpath:
-    # location. The xml-mapping's rows-xpath is an XPath that selects the record elements, the
-    # subject-template renders the subject IRI of every record — {xpath} placeholders hold the
-    # record's value at that XPath, evaluated relative to the record element — and each XPath
-    # mapping turns a present, non-empty value into a literal triple, optionally with a datatype or
-    # a language tag (never both). The file is parsed with the JDK-builtin parser, hardened: DTDs
-    # and external entities are disabled. Point a tenant's default-data-source at this source to
-    # publish it.
+    # XML file as a read-only Linked Data source (feature 057, FR-DS-02, phase 1; feature 080,
+    # phase 2). Like the CSV and JSON sources, a small file is read into memory at boot; url is a
+    # file path or a classpath: location. The xml-mapping's rows-xpath is an XPath that selects the
+    # record elements, the subject-template renders the subject IRI of every record — {xpath}
+    # placeholders hold the record's value at that XPath, evaluated relative to the record
+    # element — and each XPath mapping turns a present, non-empty value into a triple: a literal,
+    # optionally with a datatype or a language tag (never both), or — with iri: true (feature 080,
+    # mirroring feature 050 for the csv/json mappings) — an IRI resource whose IRI is the value
+    # as-is. When a mapping declares no language, the document's own xml:lang tags the literal
+    # (feature 080). The file is parsed with the JDK-builtin parser, hardened: DTDs and external
+    # entities are disabled. A file with more records than max-in-memory-rows (default 50000,
+    # feature 080, ADR 0108) is not held in memory: queries stream it instead, which requires a
+    # simple absolute rows-xpath of element names and mapping XPaths that stay inside the record.
+    # Point a tenant's default-data-source at this source to publish it.
     # xml-store:
     #   kind: xml
     #   url: classpath:/data/xml-store.xml
     #   xml-mapping:
     #     rows-xpath: /countries/country
     #     subject-template: "https://example.org/id/{code}"
+    #     # Maximum record elements held in memory before queries stream the file (feature 080);
+    #     # omit for the documented default of 50000.
+    #     max-in-memory-rows: 50000
     #     mappings:
     #       - xpath: code
     #         predicate: "https://example.org/ns/code"
@@ -231,6 +239,11 @@ spiegel:
     #         datatype: "http://www.w3.org/2001/XMLSchema#integer"
     #       - xpath: capital/name
     #         predicate: "https://example.org/ns/capital"
+    #       # An IRI-valued mapping (feature 080): a non-blank value becomes a link to another
+    #       # resource instead of a literal; datatype and language are ignored on it.
+    #       - xpath: same-as
+    #         predicate: "http://www.w3.org/2002/07/owl#sameAs"
+    #         iri: true
     # Per-endpoint data-source routing (feature 073, ADR 0101, implementing ADR 0029): SPieGeL
     # builds one repository per configured data source — not only for the tenant's default — and a
     # document or collection endpoint reads from the repository of the data source it names with

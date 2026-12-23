@@ -323,8 +323,10 @@ public class ConfigurationValidator {
 
   /**
    * Validates the XPath-to-predicate mapping of an {@code xml} data source (feature 057, FR-DS-02,
-   * phase 1): a rows XPath, a subject template and at least one XPath mapping, each with an XPath
-   * and a predicate, and a literal that is either typed or language-tagged, never both.
+   * phase 1; feature 080, phase 2): a rows XPath, a subject template and at least one XPath
+   * mapping, each with an XPath and a predicate, and a literal that is either typed or
+   * language-tagged, never both; the in-memory record threshold, when configured, must not be
+   * negative.
    */
   private static void validateXmlMapping(
       String name, DataSourceProperties dataSource, List<String> violations) {
@@ -342,6 +344,9 @@ public class ConfigurationValidator {
     }
     if (mapping.mappings().isEmpty()) {
       violations.add(prefix + "the xml-mapping has no XPath mappings (FR-DS-02)");
+    }
+    if (mapping.maxInMemoryRows() != null && mapping.maxInMemoryRows() < 0) {
+      violations.add(prefix + "the xml-mapping has a negative max-in-memory-rows (FR-DS-02)");
     }
     for (DataSourceProperties.XPathMapping xpath : mapping.mappings()) {
       if (xpath.xpath() == null || xpath.xpath().isBlank()) {

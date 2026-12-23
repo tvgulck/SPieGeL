@@ -246,40 +246,67 @@ public record DataSourceProperties(
       String pointer, String predicate, String datatype, String language, boolean iri) {}
 
   /**
-   * The declarative mapping of an XML file to Linked Data (feature 057, FR-DS-02, phase 1): the
-   * rows XPath selects the elements that hold the records, the subject template renders the subject
-   * IRI of every record, the XPath mappings turn value nodes into triples.
+   * The declarative mapping of an XML file to Linked Data (feature 057, FR-DS-02, phase 1; feature
+   * 080, phase 2): the rows XPath selects the elements that hold the records, the subject template
+   * renders the subject IRI of every record, the XPath mappings turn value nodes into triples.
    *
    * @param rowsXpath the XPath that selects the record elements, e.g. {@code /countries/country}
    * @param subjectTemplate the subject IRI template of a record, with {@code {xpath}} placeholders
    *     replaced by the record's value at that XPath (evaluated relative to the record element),
    *     e.g. {@code https://example.org/id/{code}}
    * @param mappings the XPath-to-predicate mappings; at least one
+   * @param maxInMemoryRows the maximum number of record elements of an {@code xml} data source held
+   *     in memory before queries stream the file instead (feature 080, FR-DS-02, phase 2), exposing
+   *     the module-local {@code XmlTable.DEFAULT_MAX_IN_MEMORY_ROWS} (ADR 0108) as YAML under
+   *     {@code xml-mapping.max-in-memory-rows}; {@code null} when not configured, in which case the
+   *     documented default applies. Appended at the END of the record, per the insertion-position
+   *     rule
    */
-  public record XmlMapping(String rowsXpath, String subjectTemplate, List<XPathMapping> mappings) {
+  public record XmlMapping(
+      String rowsXpath,
+      String subjectTemplate,
+      List<XPathMapping> mappings,
+      Integer maxInMemoryRows) {
 
     public XmlMapping {
       if (mappings == null) {
         mappings = List.of();
       }
     }
+
+    /** Kept so existing callers compile unchanged: a mapping without an explicit threshold. */
+    public XmlMapping(String rowsXpath, String subjectTemplate, List<XPathMapping> mappings) {
+      this(rowsXpath, subjectTemplate, mappings, null);
+    }
   }
 
   /**
-   * One XPath-to-predicate mapping (feature 057, FR-DS-02, phase 1): a present, non-empty value at
-   * the XPath — evaluated relative to the record element, so a nested path such as {@code
-   * capital/name} or an attribute such as {@code @code} works — becomes a literal triple with the
-   * configured predicate.
+   * One XPath-to-predicate mapping (feature 057, FR-DS-02, phase 1; feature 080, phase 2): a
+   * present, non-empty value at the XPath — evaluated relative to the record element, so a nested
+   * path such as {@code capital/name} or an attribute such as {@code @code} works — becomes a
+   * literal triple with the configured predicate, or — when {@code iri} is {@code true} — a triple
+   * whose object is the IRI resource the value names.
    *
    * @param xpath the XPath to the value inside a record, e.g. {@code name}, {@code capital/name} or
    *     {@code @code}
    * @param predicate the predicate IRI of the triple
    * @param datatype the optional datatype IRI of the literal; mutually exclusive with {@code
-   *     language}
+   *     language}; ignored when {@code iri} is {@code true}
    * @param language the optional language tag of the literal; mutually exclusive with {@code
-   *     datatype}
+   *     datatype}; ignored when {@code iri} is {@code true}; when absent, the document's own {@code
+   *     xml:lang} applies (feature 080)
+   * @param iri when {@code true}, a non-blank value becomes the IRI resource of the triple's object
+   *     instead of a literal (feature 080, mirroring feature 050); {@code false} by default.
+   *     Appended at the END of the record, per the insertion-position rule
    */
-  public record XPathMapping(String xpath, String predicate, String datatype, String language) {}
+  public record XPathMapping(
+      String xpath, String predicate, String datatype, String language, boolean iri) {
+
+    /** Kept so existing callers compile unchanged: a literal-only mapping (phase 1 behaviour). */
+    public XPathMapping(String xpath, String predicate, String datatype, String language) {
+      this(xpath, predicate, datatype, language, false);
+    }
+  }
 
   /**
    * The connection-pool settings of a {@code postgresql} data source (feature 071, ADR 0099), bound

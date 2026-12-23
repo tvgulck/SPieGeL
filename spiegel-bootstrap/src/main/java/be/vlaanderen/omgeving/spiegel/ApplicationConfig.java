@@ -25,6 +25,7 @@ import be.vlaanderen.omgeving.spiegel.adapter.out.trino.repository.TrinoColumnMa
 import be.vlaanderen.omgeving.spiegel.adapter.out.trino.repository.TrinoIdColumnCast;
 import be.vlaanderen.omgeving.spiegel.adapter.out.trino.repository.TrinoPoolConfig;
 import be.vlaanderen.omgeving.spiegel.adapter.out.trino.repository.TrinoResourceRepository;
+import be.vlaanderen.omgeving.spiegel.adapter.out.xml.XmlTable;
 import be.vlaanderen.omgeving.spiegel.adapter.out.xml.repository.XmlResourceRepository;
 import be.vlaanderen.omgeving.spiegel.adapter.out.xml.repository.XmlXPathMapping;
 import be.vlaanderen.omgeving.spiegel.application.port.in.GetResourceUseCase;
@@ -1229,11 +1230,16 @@ public class ApplicationConfig {
   }
 
   /**
-   * Maps the YAML mapping of an {@code xml} data source (feature 057, FR-DS-02, phase 1) to the XML
-   * adapter's own configuration type (ADR 0028, decision 4) and builds its repository. The file is
-   * read into memory here, at boot: a missing or unreadable file, an invalid XPath or a rows XPath
-   * that selects no record elements fails the boot. When {@code reload-seconds} is set, the
-   * repository re-reads the file when its modification time changed, like the csv and json sources.
+   * Maps the YAML mapping of an {@code xml} data source (feature 057, FR-DS-02, phase 1; feature
+   * 080, phase 2) to the XML adapter's own configuration type (ADR 0028, decision 4) and builds its
+   * repository. The file is read into memory here, at boot: a missing or unreadable file, an
+   * invalid XPath or a rows XPath that selects no record elements fails the boot. When {@code
+   * reload-seconds} is set, the repository re-reads the file when its modification time changed,
+   * like the csv and json sources. The in-memory record threshold is the configured {@code
+   * xml-mapping.max-in-memory-rows} (feature 080, ADR 0108) or the adapter's documented default
+   * {@link XmlTable#DEFAULT_MAX_IN_MEMORY_ROWS}; a negative value fails the boot here, at the
+   * mapping. An XPath mapping with {@code iri: true} publishes its value as an IRI resource instead
+   * of a literal.
    */
   private static XmlResourceRepository xmlRepository(DataSourceProperties dataSource) {
     DataSourceProperties.XmlMapping mapping = dataSource.xmlMapping();
@@ -1246,10 +1252,23 @@ public class ApplicationConfig {
                 .map(
                     xpath ->
                         new XmlXPathMapping(
-                            xpath.xpath(), xpath.predicate(), xpath.datatype(), xpath.language()))
+                            xpath.xpath(),
+                            xpath.predicate(),
+                            xpath.datatype(),
+                            xpath.language(),
+                            xpath.iri()))
                 .toList();
+    int maxInMemoryRows =
+        mapping != null && mapping.maxInMemoryRows() != null
+            ? mapping.maxInMemoryRows()
+            : XmlTable.DEFAULT_MAX_IN_MEMORY_ROWS;
     return new XmlResourceRepository(
-        dataSource.url(), rowsXpath, subjectTemplate, xpaths, dataSource.reloadSeconds());
+        dataSource.url(),
+        rowsXpath,
+        subjectTemplate,
+        xpaths,
+        dataSource.reloadSeconds(),
+        maxInMemoryRows);
   }
 
   /**

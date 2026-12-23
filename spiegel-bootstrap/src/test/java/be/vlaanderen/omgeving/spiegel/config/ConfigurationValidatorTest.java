@@ -1326,6 +1326,29 @@ class ConfigurationValidatorTest {
   }
 
   @Test
+  void xmlMappingWithANegativeMaxInMemoryRowsIsRefused() {
+    DataSourceProperties.XmlMapping mapping =
+        new DataSourceProperties.XmlMapping(
+            "/countries/country", "https://example.org/id/{code}", xmlMapping().mappings(), -1);
+    assertThat(ConfigurationValidator.validate(propertiesWithDataSource(xmlStore(mapping))))
+        .anyMatch(v -> v.contains("negative max-in-memory-rows"));
+  }
+
+  @Test
+  void xmlMappingWithAnIriMappingAndAMaxInMemoryRowsIsAccepted() {
+    DataSourceProperties.XmlMapping mapping =
+        new DataSourceProperties.XmlMapping(
+            "/countries/country",
+            "https://example.org/id/{code}",
+            List.of(
+                new DataSourceProperties.XPathMapping(
+                    "same-as", "http://www.w3.org/2002/07/owl#sameAs", null, null, true)),
+            1000);
+    assertThat(ConfigurationValidator.validate(propertiesWithDataSource(xmlStore(mapping))))
+        .isEmpty();
+  }
+
+  @Test
   void anUnsupportedKindNamesXmlAmongTheSupportedKinds() {
     DataSourceProperties store =
         new DataSourceProperties(
