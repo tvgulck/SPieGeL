@@ -212,6 +212,7 @@ nav:
       - 0117 Accessibility checks and language fixes, starting with structural MockMvc assertions: adr/0117-accessibility-checks-and-language-fixes.md
       - 0118 Diagnostic and administration endpoints bind to loopback on a separate management port: adr/0118-admin-endpoints-not-public.md
       - 0119 Coordinate-pair geometry literals, with an explicit CRS and no guessing: adr/0119-coordinate-pair-geometry-design.md
+      - 0120 Licence per access level, with the tenant licence as fallback: adr/0120-licence-per-access-level-design.md
       - Template: adr/template.md
   - Specifications:
       - 001 Dereference a resource as RDF:
@@ -398,3 +399,5 @@ nav:
           - Specification: specs/090-admin-endpoints/spec.md
       - 091 Coordinate-pair geometry design (FR-HTML-07, proposed):
           - Specification: specs/091-coordinate-pair-geometry/spec.md
+      - 092 Licence per access level (FR-META-02, proposed):
+          - Specification: specs/092-licence-per-access-level/spec.md
