@@ -3,11 +3,14 @@ package be.vlaanderen.omgeving.spiegel.adapter.in.rest.endpoint;
 import be.vlaanderen.omgeving.spiegel.adapter.in.rest.configuration.DataSourceBinding;
 import be.vlaanderen.omgeving.spiegel.adapter.in.rest.configuration.EndpointConfiguration;
 import be.vlaanderen.omgeving.spiegel.adapter.in.rest.configuration.TenantConfiguration;
+import be.vlaanderen.omgeving.spiegel.adapter.in.rest.metrics.MetricsRecorder;
 import be.vlaanderen.omgeving.spiegel.adapter.in.rest.model.exception.NotAcceptableException;
 import be.vlaanderen.omgeving.spiegel.application.port.out.QueryResult;
 import be.vlaanderen.omgeving.spiegel.model.UserContext;
+import io.micrometer.core.instrument.MeterRegistry;
 import jakarta.servlet.http.HttpServletRequest;
 import java.nio.charset.StandardCharsets;
+import java.time.Clock;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -15,9 +18,14 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.TimeUnit;
 import org.apache.commons.rdf.api.Literal;
 import org.apache.commons.rdf.api.RDFTerm;
 import org.apache.jena.rdf.model.Model;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.util.UriUtils;
@@ -34,19 +42,41 @@ import org.thymeleaf.spring6.SpringTemplateEngine;
  * boot; empty blocks are not shown and a failed block shows a note while the other blocks still
  * render. In an RDF format the page serves the same dataset description as {@code
  * /.well-known/void}. The page language is negotiated like any HTML page (feature 012).
+ *
+ * <p>Since feature 059 (NFR-PERF-02 phase 3, ADR 0087) the block cache gets the same refresh-ahead,
+ * stale-if-error and drop semantics as the description cache (feature 048, ADR 0075) and the
+ * derived dataset statistics (feature 056, ADR 0084), reusing the tenant's {@code cache-refresh}
+ * settings: when the tenant enables {@code cache-refresh}, a background round re-runs a cached
+ * block's query when it comes within {@code refreshAheadSeconds} of its {@code ttlSeconds} expiry,
+ * so a request hits a fresh block. A failed re-run keeps serving the previous outcome
+ * (stale-if-error) and is not retried within the stale window; after {@code maxStaleSeconds} the
+ * block is dropped and the next request re-runs it synchronously, like any cache miss. Failures are
+ * logged and metered on {@link MetricsRecorder#CACHE_REFRESH_FAILURES} tagged by tenant; a
+ * successful refresh starts a new freshness interval and clears the failure. Without {@code
+ * cache-refresh} nothing changes: every block is computed on the first request and lives until the
+ * end of the boot.
  */
-public class PageEndpointHandler {
+public class PageEndpointHandler implements AutoCloseable {
+
+  /** The default interval between two refresh rounds (feature 059): one second. */
+  public static final long DEFAULT_TICK_SECONDS = 1;
+
+  private static final Logger log = LoggerFactory.getLogger(PageEndpointHandler.class);
 
   private final TenantConfiguration tenant;
   private final EndpointConfiguration endpoint;
   private final DataSourceBinding binding;
   private final DatasetStatistics statistics;
+  private final Clock clock;
+  private final MeterRegistry registry;
   private final ContentNegotiator negotiator = new ContentNegotiator();
   private final LanguageNegotiator languageNegotiator = new LanguageNegotiator();
   private final SpringTemplateEngine templateEngine;
 
   /** The block results of this boot, keyed by block name (NFR-OPS-03: served from the cache). */
-  private final Map<String, BlockOutcome> blockCache = new ConcurrentHashMap<>();
+  private final Map<String, BlockEntry> blockCache = new ConcurrentHashMap<>();
+
+  private ScheduledExecutorService scheduler;
 
   public PageEndpointHandler(
       TenantConfiguration tenant,
@@ -62,17 +92,58 @@ public class PageEndpointHandler {
       DataSourceBinding binding,
       SpringTemplateEngine templateEngine,
       DatasetStatistics statistics) {
+    this(tenant, endpoint, binding, templateEngine, statistics, Clock.systemUTC(), null);
+  }
+
+  /**
+   * Creates the handler with the given clock and meter registry (a manual clock and a simple
+   * registry in tests, so the background refresh can be tested without waiting).
+   *
+   * @param tenant the tenant, for the blocks and the cache-refresh settings
+   * @param endpoint the page endpoint
+   * @param binding the endpoint's data source; {@code null} reports every block as failed
+   * @param templateEngine the template engine of the HTML answer
+   * @param statistics the derived dataset statistics shared with the well-known description
+   * @param clock the clock that times the cached blocks and the refresh rounds
+   * @param registry the meter registry for the refresh-failure counter; {@code null} meters nothing
+   */
+  public PageEndpointHandler(
+      TenantConfiguration tenant,
+      EndpointConfiguration endpoint,
+      DataSourceBinding binding,
+      SpringTemplateEngine templateEngine,
+      DatasetStatistics statistics,
+      Clock clock,
+      MeterRegistry registry) {
     this.tenant = tenant;
     this.endpoint = endpoint;
     this.binding = binding;
     this.templateEngine = templateEngine;
     this.statistics = statistics;
+    this.clock = clock;
+    this.registry = registry;
   }
 
   /** The outcome of one front-page block: its entries, or that it failed. */
   private record BlockOutcome(List<Map<String, String>> entries, boolean failed) {
     public static BlockOutcome failure() {
       return new BlockOutcome(List.of(), true);
+    }
+  }
+
+  /**
+   * One cached block outcome with its refresh state (feature 059, ADR 0087): the outcome, the time
+   * it was stored and the time of the first failed refresh of the current stale episode ({@code
+   * null} while no refresh has failed).
+   */
+  private record BlockEntry(BlockOutcome outcome, long storedAtMillis, Long failedAtMillis) {
+
+    /**
+     * The entry after a failed refresh: the first failure of the episode sets the stale bound,
+     * later failures do not move it.
+     */
+    BlockEntry withRefreshFailed(long atMillis) {
+      return failedAtMillis == null ? new BlockEntry(outcome, storedAtMillis, atMillis) : this;
     }
   }
 
@@ -157,13 +228,21 @@ public class PageEndpointHandler {
    * Runs the tenant's front-page blocks (FR-HTML-09) at the public access level on the tenant's
    * data source, bounded by each block's limit and cached for the boot. A block that fails is
    * reported as failed; the others still render. Without a data source every block is empty.
+   * Package-private so a test can drive the serving path directly with a manual clock (feature
+   * 059).
    */
-  private List<Map<String, Object>> blocksOf() {
+  List<Map<String, Object>> blocksOf() {
     List<Map<String, Object>> blocks = new ArrayList<>();
     for (TenantConfiguration.Block block : tenant.blocks()) {
-      BlockOutcome outcome =
+      BlockEntry entry =
           blockCache.computeIfAbsent(
-              block.name(), name -> binding == null ? BlockOutcome.failure() : runBlock(block));
+              block.name(),
+              name ->
+                  new BlockEntry(
+                      binding == null ? BlockOutcome.failure() : runBlock(block),
+                      clock.millis(),
+                      null));
+      BlockOutcome outcome = entry.outcome();
       Map<String, Object> blockView = new LinkedHashMap<>();
       blockView.put("name", block.name());
       blockView.put("failed", outcome.failed());
@@ -176,52 +255,61 @@ public class PageEndpointHandler {
   /** Runs one block's query, policy-checked like any query, at the public access level. */
   private BlockOutcome runBlock(TenantConfiguration.Block block) {
     try {
-      QueryPolicy.check(tenant, block.query());
-      QueryResult result =
-          binding
-              .queryPort()
-              .execute(
-                  UserContext.of("anonymous", Set.of()),
-                  block.query(),
-                  binding.timeout(),
-                  Math.min(block.limit(), binding.maxResults()));
-      if (result.form() != QueryResult.Form.SELECT) {
-        return BlockOutcome.failure();
-      }
-      List<Map<String, RDFTerm>> rows = result.rows();
-      if (rows.isEmpty()) {
-        return new BlockOutcome(List.of(), false);
-      }
-      String subjectVar = rows.get(0).keySet().iterator().next();
-      // Group the rows by subject; the label is chosen by the tenant's language priority.
-      Map<String, List<Literal>> labelsBySubject = new LinkedHashMap<>();
-      Map<String, String> subjects = new LinkedHashMap<>();
-      for (Map<String, RDFTerm> row : rows) {
-        RDFTerm subject = row.get(subjectVar);
-        if (subject == null) {
-          continue;
-        }
-        String uri =
-            subject instanceof org.apache.commons.rdf.api.IRI iri
-                ? iri.getIRIString()
-                : subject.ntriplesString();
-        subjects.putIfAbsent(uri, uri);
-        RDFTerm label = row.get("label");
-        if (label instanceof Literal literal) {
-          labelsBySubject.computeIfAbsent(uri, key -> new ArrayList<>()).add(literal);
-        }
-      }
-      List<Map<String, String>> entries = new ArrayList<>();
-      for (String uri : subjects.keySet()) {
-        Map<String, String> entry = new LinkedHashMap<>();
-        entry.put("uri", uri);
-        entry.put("label", labelOf(labelsBySubject.get(uri), uri));
-        entries.add(entry);
-      }
-      return new BlockOutcome(entries, false);
+      return queryBlock(block);
     } catch (Exception e) {
       return BlockOutcome.failure();
     }
+  }
+
+  /**
+   * Runs one block's query and returns its outcome; throws when the query is rejected or the data
+   * source fails, so the background refresh can apply stale-if-error (feature 059, ADR 0087).
+   */
+  private BlockOutcome queryBlock(TenantConfiguration.Block block) {
+    QueryPolicy.check(tenant, block.query());
+    QueryResult result =
+        binding
+            .queryPort()
+            .execute(
+                UserContext.of("anonymous", Set.of()),
+                block.query(),
+                binding.timeout(),
+                Math.min(block.limit(), binding.maxResults()));
+    if (result.form() != QueryResult.Form.SELECT) {
+      throw new IllegalStateException(
+          "The query of block '" + block.name() + "' did not return a SELECT result");
+    }
+    List<Map<String, RDFTerm>> rows = result.rows();
+    if (rows.isEmpty()) {
+      return new BlockOutcome(List.of(), false);
+    }
+    String subjectVar = rows.get(0).keySet().iterator().next();
+    // Group the rows by subject; the label is chosen by the tenant's language priority.
+    Map<String, List<Literal>> labelsBySubject = new LinkedHashMap<>();
+    Map<String, String> subjects = new LinkedHashMap<>();
+    for (Map<String, RDFTerm> row : rows) {
+      RDFTerm subject = row.get(subjectVar);
+      if (subject == null) {
+        continue;
+      }
+      String uri =
+          subject instanceof org.apache.commons.rdf.api.IRI iri
+              ? iri.getIRIString()
+              : subject.ntriplesString();
+      subjects.putIfAbsent(uri, uri);
+      RDFTerm label = row.get("label");
+      if (label instanceof Literal literal) {
+        labelsBySubject.computeIfAbsent(uri, key -> new ArrayList<>()).add(literal);
+      }
+    }
+    List<Map<String, String>> entries = new ArrayList<>();
+    for (String uri : subjects.keySet()) {
+      Map<String, String> entry = new LinkedHashMap<>();
+      entry.put("uri", uri);
+      entry.put("label", labelOf(labelsBySubject.get(uri), uri));
+      entries.add(entry);
+    }
+    return new BlockOutcome(entries, false);
   }
 
   /** Chooses the label by the tenant's language priority (FR-HTML-10), else the URI. */
@@ -243,6 +331,133 @@ public class PageEndpointHandler {
       }
     }
     return labels.get(0).getLexicalForm();
+  }
+
+  /**
+   * Whether the background refresh runs: a tenant that enables {@code cache-refresh}, with a data
+   * source.
+   */
+  private boolean refreshEnabled() {
+    return binding != null && tenant.cacheRefresh() != null && tenant.cacheRefresh().enabled();
+  }
+
+  /**
+   * Starts the background refresh on a new daemon thread (feature 059, ADR 0087); no-op when the
+   * tenant does not enable {@code cache-refresh} or has no data source, so nothing changes for a
+   * deployment that configures none.
+   */
+  public void start() {
+    if (!refreshEnabled()) {
+      return;
+    }
+    start(
+        Executors.newSingleThreadScheduledExecutor(
+            runnable -> {
+              Thread thread = new Thread(runnable, "spiegel-front-page-blocks-refresh");
+              thread.setDaemon(true);
+              return thread;
+            }));
+  }
+
+  /**
+   * Starts the background refresh on the given scheduler (a fake or manual one in tests, so no real
+   * waiting is needed); no-op when the refresh is not enabled.
+   */
+  public void start(ScheduledExecutorService scheduler) {
+    if (!refreshEnabled()) {
+      return;
+    }
+    this.scheduler = scheduler;
+    scheduler.scheduleWithFixedDelay(
+        this::refreshDueSafely, DEFAULT_TICK_SECONDS, DEFAULT_TICK_SECONDS, TimeUnit.SECONDS);
+  }
+
+  /**
+   * One refresh round (feature 059, ADR 0087): re-runs every cached block of the tenant that comes
+   * within {@code refreshAheadSeconds} of its {@code ttlSeconds} expiry, so a request hits a fresh
+   * block. A failed re-run keeps serving the previous outcome (stale-if-error) and is not retried
+   * within the stale window; after {@code maxStaleSeconds} the block is dropped and the next
+   * request re-runs it synchronously, like any cache miss. Called by the scheduler on each tick;
+   * public so a test can invoke it directly with a manual clock, without waiting. Does nothing when
+   * the refresh is disabled or no block is cached yet (the first request computes them).
+   */
+  public void refreshDue() {
+    if (!refreshEnabled()) {
+      return;
+    }
+    TenantConfiguration.CacheRefresh refresh = tenant.cacheRefresh();
+    long now = clock.millis();
+    for (TenantConfiguration.Block block : tenant.blocks()) {
+      BlockEntry entry = blockCache.get(block.name());
+      if (entry == null) {
+        continue;
+      }
+      Long failedAt = entry.failedAtMillis();
+      if (failedAt != null) {
+        // Stale-if-error: the previous outcome may be served up to maxStaleSeconds after the
+        // failed refresh, then the block is dropped. No retry within the window (phase-1 retry
+        // semantics, as the dataset statistics of feature 056, ADR 0084).
+        if (now >= failedAt + refresh.maxStaleSeconds() * 1000) {
+          blockCache.remove(block.name());
+          log.debug(
+              "Dropped the stale front-page block {} of tenant {} after a failed refresh",
+              block.name(),
+              tenant.id());
+        }
+        continue;
+      }
+      long refreshFrom =
+          entry.storedAtMillis() + (refresh.ttlSeconds() - refresh.refreshAheadSeconds()) * 1000;
+      if (now < refreshFrom) {
+        continue;
+      }
+      reloadBlock(block, now, refresh);
+    }
+  }
+
+  /** Re-runs one due block and stores the fresh outcome back into the cache. */
+  private void reloadBlock(
+      TenantConfiguration.Block block, long now, TenantConfiguration.CacheRefresh refresh) {
+    try {
+      BlockOutcome fresh = queryBlock(block);
+      // A successful refresh starts a new freshness interval and clears a previous failure.
+      blockCache.put(block.name(), new BlockEntry(fresh, now, null));
+      log.debug(
+          "Background refresh of front-page block {} of tenant {} stored a fresh outcome",
+          block.name(),
+          tenant.id());
+    } catch (RuntimeException failure) {
+      // Stale-if-error: keep the previous outcome, mark the first failure (the bound does not
+      // move), log and meter; the next request still sees the previous outcome.
+      blockCache.computeIfPresent(block.name(), (name, entry) -> entry.withRefreshFailed(now));
+      log.warn(
+          "Background refresh of front-page block {} of tenant {} failed; the stale block may be"
+              + " served for at most {} more seconds: {}",
+          block.name(),
+          tenant.id(),
+          refresh.maxStaleSeconds(),
+          failure.toString());
+      if (registry != null) {
+        registry.counter(MetricsRecorder.CACHE_REFRESH_FAILURES, "tenant", tenant.id()).increment();
+      }
+    }
+  }
+
+  /** One refresh round that never throws: a failing round must not suppress the next ticks. */
+  private void refreshDueSafely() {
+    try {
+      refreshDue();
+    } catch (RuntimeException failure) {
+      log.warn("Background front-page blocks refresh round failed: {}", failure.toString());
+    }
+  }
+
+  /** Stops the background refresh. */
+  @Override
+  public void close() {
+    if (scheduler != null) {
+      scheduler.shutdown();
+    }
   }
 
   /**

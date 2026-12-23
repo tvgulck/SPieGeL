@@ -3,16 +3,22 @@ package be.vlaanderen.omgeving.spiegel.adapter.in.rest.endpoint;
 import be.vlaanderen.omgeving.spiegel.adapter.in.rest.configuration.DataSourceBinding;
 import be.vlaanderen.omgeving.spiegel.adapter.in.rest.configuration.EndpointConfiguration;
 import be.vlaanderen.omgeving.spiegel.adapter.in.rest.configuration.TenantConfiguration;
+import be.vlaanderen.omgeving.spiegel.adapter.in.rest.metrics.MetricsRecorder;
 import be.vlaanderen.omgeving.spiegel.adapter.in.rest.model.exception.NotAcceptableException;
 import be.vlaanderen.omgeving.spiegel.application.port.out.QueryResult;
 import be.vlaanderen.omgeving.spiegel.model.UserContext;
+import io.micrometer.core.instrument.MeterRegistry;
 import jakarta.servlet.http.HttpServletRequest;
+import java.time.Clock;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.TimeUnit;
 import org.apache.commons.rdf.api.Literal;
 import org.apache.commons.rdf.api.RDFTerm;
 import org.apache.jena.rdf.model.Model;
@@ -21,6 +27,8 @@ import org.apache.jena.rdf.model.Resource;
 import org.apache.jena.vocabulary.DCAT;
 import org.apache.jena.vocabulary.DCTerms;
 import org.apache.jena.vocabulary.RDF;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.ResponseEntity;
 import org.thymeleaf.context.Context;
@@ -38,8 +46,26 @@ import org.thymeleaf.spring6.SpringTemplateEngine;
  * template; in an RDF format it serves the same list as a {@code dcat:Catalog} whose datasets are
  * the domains. A failing catalogue query falls back to the configured tenants with a note on the
  * page. The page language is negotiated like any HTML page (feature 012).
+ *
+ * <p>Since feature 059 (NFR-PERF-02 phase 3, ADR 0087) the discovery cache gets the same
+ * refresh-ahead, stale-if-error and drop semantics as the description cache (feature 048, ADR 0075)
+ * and the derived dataset statistics (feature 056, ADR 0084), reusing the tenant's {@code
+ * cache-refresh} settings: when the tenant enables {@code cache-refresh}, a background round
+ * re-runs the catalogue query when the cached discovery comes within {@code refreshAheadSeconds} of
+ * its {@code ttlSeconds} expiry, so a request hits a fresh discovery. A failed re-run keeps serving
+ * the previous discovery (stale-if-error) and is not retried within the stale window; after {@code
+ * maxStaleSeconds} the discovery is dropped and the next request re-runs it synchronously, like any
+ * cache miss. Failures are logged and metered on {@link MetricsRecorder#CACHE_REFRESH_FAILURES}
+ * tagged by tenant; a successful refresh starts a new freshness interval and clears the failure.
+ * Without {@code cache-refresh} nothing changes: the discovery is computed on the first request and
+ * lives until the end of the boot.
  */
-public class PortalEndpointHandler {
+public class PortalEndpointHandler implements AutoCloseable {
+
+  /** The default interval between two refresh rounds (feature 059): one second. */
+  public static final long DEFAULT_TICK_SECONDS = 1;
+
+  private static final Logger log = LoggerFactory.getLogger(PortalEndpointHandler.class);
 
   /** The maximum number of domains discovered from the catalogue in one boot. */
   private static final int MAX_DISCOVERED_DOMAINS = 100;
@@ -48,6 +74,8 @@ public class PortalEndpointHandler {
   private final EndpointConfiguration endpoint;
   private final List<TenantConfiguration> allTenants;
   private final DataSourceBinding binding;
+  private final Clock clock;
+  private final MeterRegistry registry;
   private final ContentNegotiator negotiator = new ContentNegotiator();
   private final LanguageNegotiator languageNegotiator = new LanguageNegotiator();
   private final SpringTemplateEngine templateEngine;
@@ -56,6 +84,20 @@ public class PortalEndpointHandler {
   private volatile List<Map<String, String>> discoveredDomains;
 
   private volatile boolean discoveryFailed;
+
+  /**
+   * When the cached discovery was stored (feature 059); only meaningful when {@code
+   * discoveredDomains} is.
+   */
+  private volatile long storedAtMillis;
+
+  /**
+   * The first failed background refresh of the current stale episode (feature 059); {@code null}
+   * while no refresh has failed.
+   */
+  private volatile Long failedAtMillis;
+
+  private ScheduledExecutorService scheduler;
 
   public PortalEndpointHandler(
       TenantConfiguration tenant,
@@ -71,11 +113,36 @@ public class PortalEndpointHandler {
       List<TenantConfiguration> allTenants,
       DataSourceBinding binding,
       SpringTemplateEngine templateEngine) {
+    this(tenant, endpoint, allTenants, binding, templateEngine, Clock.systemUTC(), null);
+  }
+
+  /**
+   * Creates the handler with the given clock and meter registry (a manual clock and a simple
+   * registry in tests, so the background refresh can be tested without waiting).
+   *
+   * @param tenant the umbrella tenant, for the portal source, query and cache-refresh settings
+   * @param endpoint the portal endpoint
+   * @param allTenants every tenant of the deployment, for the configuration source
+   * @param binding the tenant's default data source; {@code null} discovers nothing
+   * @param templateEngine the template engine of the HTML answer
+   * @param clock the clock that times the cached discovery and the refresh rounds
+   * @param registry the meter registry for the refresh-failure counter; {@code null} meters nothing
+   */
+  public PortalEndpointHandler(
+      TenantConfiguration tenant,
+      EndpointConfiguration endpoint,
+      List<TenantConfiguration> allTenants,
+      DataSourceBinding binding,
+      SpringTemplateEngine templateEngine,
+      Clock clock,
+      MeterRegistry registry) {
     this.tenant = tenant;
     this.endpoint = endpoint;
     this.allTenants = allTenants;
     this.binding = binding;
     this.templateEngine = templateEngine;
+    this.clock = clock;
+    this.registry = registry;
   }
 
   /** Handles a request for this portal page. */
@@ -197,18 +264,27 @@ public class PortalEndpointHandler {
    * The domains discovered from the umbrella tenant's catalogue: the {@code portalQuery} run once
    * per boot at the public access level, bounded and cached (NFR-OPS-03). Each row's subject is a
    * domain, labelled by its optional {@code ?title} and {@code ?description}. A failing query
-   * yields an empty list and sets the failure note.
+   * yields an empty list and sets the failure note. Package-private so a test can drive the serving
+   * path directly with a manual clock (feature 059).
    */
-  private List<Map<String, String>> discoveredDomains() {
+  List<Map<String, String>> discoveredDomains() {
     List<Map<String, String>> discovered = discoveredDomains;
     if (discovered == null) {
       discovered = discoverDomains();
       discoveredDomains = discovered;
+      // A fresh computation starts a new freshness interval and clears a previous refresh failure
+      // (feature 059, ADR 0087).
+      storedAtMillis = clock.millis();
+      failedAtMillis = null;
     }
     return discovered;
   }
 
-  private boolean discoveryFailed() {
+  /**
+   * Whether the last discovery failed; triggers the discovery on the first call. Package-private so
+   * a test can observe the serving path directly with a manual clock (feature 059).
+   */
+  boolean discoveryFailed() {
     discoveredDomains();
     return discoveryFailed;
   }
@@ -219,49 +295,179 @@ public class PortalEndpointHandler {
       return List.of();
     }
     try {
-      QueryPolicy.check(tenant, tenant.portalQuery());
-      QueryResult result =
-          binding
-              .queryPort()
-              .execute(
-                  UserContext.of("anonymous", Set.of()),
-                  tenant.portalQuery(),
-                  binding.timeout(),
-                  Math.min(MAX_DISCOVERED_DOMAINS, binding.maxResults()));
-      if (result.form() != QueryResult.Form.SELECT) {
-        discoveryFailed = true;
-        return List.of();
-      }
-      Map<String, Map<String, String>> byUri = new LinkedHashMap<>();
-      for (Map<String, RDFTerm> row : result.rows()) {
-        RDFTerm subject = row.get("s");
-        if (!(subject instanceof org.apache.commons.rdf.api.IRI iri)) {
-          continue;
-        }
-        Map<String, String> domain =
-            byUri.computeIfAbsent(
-                iri.getIRIString(),
-                url -> {
-                  Map<String, String> d = new LinkedHashMap<>();
-                  d.put("url", url);
-                  d.put("name", url);
-                  d.put("description", "");
-                  return d;
-                });
-        RDFTerm title = row.get("title");
-        if (title instanceof Literal literal && !literal.getLexicalForm().isBlank()) {
-          domain.put("name", literal.getLexicalForm());
-        }
-        RDFTerm description = row.get("description");
-        if (description instanceof Literal literal && !literal.getLexicalForm().isBlank()) {
-          domain.put("description", literal.getLexicalForm());
-        }
-      }
+      List<Map<String, String>> domains = queryCatalogue();
       discoveryFailed = false;
-      return new ArrayList<>(byUri.values());
+      return domains;
     } catch (Exception e) {
       discoveryFailed = true;
       return List.of();
+    }
+  }
+
+  /**
+   * Runs the portal query at the public access level, bounded, and returns the discovered domains;
+   * throws when the query is rejected, the data source fails or the result is no SELECT, so the
+   * background refresh can apply stale-if-error (feature 059, ADR 0087).
+   */
+  private List<Map<String, String>> queryCatalogue() {
+    QueryPolicy.check(tenant, tenant.portalQuery());
+    QueryResult result =
+        binding
+            .queryPort()
+            .execute(
+                UserContext.of("anonymous", Set.of()),
+                tenant.portalQuery(),
+                binding.timeout(),
+                Math.min(MAX_DISCOVERED_DOMAINS, binding.maxResults()));
+    if (result.form() != QueryResult.Form.SELECT) {
+      throw new IllegalStateException("The portal query did not return a SELECT result");
+    }
+    Map<String, Map<String, String>> byUri = new LinkedHashMap<>();
+    for (Map<String, RDFTerm> row : result.rows()) {
+      RDFTerm subject = row.get("s");
+      if (!(subject instanceof org.apache.commons.rdf.api.IRI iri)) {
+        continue;
+      }
+      Map<String, String> domain =
+          byUri.computeIfAbsent(
+              iri.getIRIString(),
+              url -> {
+                Map<String, String> d = new LinkedHashMap<>();
+                d.put("url", url);
+                d.put("name", url);
+                d.put("description", "");
+                return d;
+              });
+      RDFTerm title = row.get("title");
+      if (title instanceof Literal literal && !literal.getLexicalForm().isBlank()) {
+        domain.put("name", literal.getLexicalForm());
+      }
+      RDFTerm description = row.get("description");
+      if (description instanceof Literal literal && !literal.getLexicalForm().isBlank()) {
+        domain.put("description", literal.getLexicalForm());
+      }
+    }
+    return new ArrayList<>(byUri.values());
+  }
+
+  /**
+   * Whether the background refresh runs: a tenant that enables {@code cache-refresh}, with a data
+   * source.
+   */
+  private boolean refreshEnabled() {
+    return binding != null && tenant.cacheRefresh() != null && tenant.cacheRefresh().enabled();
+  }
+
+  /**
+   * Starts the background refresh on a new daemon thread (feature 059, ADR 0087); no-op when the
+   * tenant does not enable {@code cache-refresh} or has no data source, so nothing changes for a
+   * deployment that configures none.
+   */
+  public void start() {
+    if (!refreshEnabled()) {
+      return;
+    }
+    start(
+        Executors.newSingleThreadScheduledExecutor(
+            runnable -> {
+              Thread thread = new Thread(runnable, "spiegel-portal-discovery-refresh");
+              thread.setDaemon(true);
+              return thread;
+            }));
+  }
+
+  /**
+   * Starts the background refresh on the given scheduler (a fake or manual one in tests, so no real
+   * waiting is needed); no-op when the refresh is not enabled.
+   */
+  public void start(ScheduledExecutorService scheduler) {
+    if (!refreshEnabled()) {
+      return;
+    }
+    this.scheduler = scheduler;
+    scheduler.scheduleWithFixedDelay(
+        this::refreshDueSafely, DEFAULT_TICK_SECONDS, DEFAULT_TICK_SECONDS, TimeUnit.SECONDS);
+  }
+
+  /**
+   * One refresh round (feature 059, ADR 0087): re-runs the catalogue query when the cached
+   * discovery comes within {@code refreshAheadSeconds} of its {@code ttlSeconds} expiry, so a
+   * request hits a fresh discovery. A failed re-run keeps serving the previous discovery
+   * (stale-if-error) and is not retried within the stale window; after {@code maxStaleSeconds} the
+   * discovery is dropped and the next request re-runs it synchronously, like any cache miss. Called
+   * by the scheduler on each tick; public so a test can invoke it directly with a manual clock,
+   * without waiting. Does nothing when the refresh is disabled or no discovery is cached yet (the
+   * first request computes it).
+   */
+  public void refreshDue() {
+    if (!refreshEnabled()) {
+      return;
+    }
+    TenantConfiguration.CacheRefresh refresh = tenant.cacheRefresh();
+    long now = clock.millis();
+    if (discoveredDomains == null) {
+      return;
+    }
+    Long failedAt = failedAtMillis;
+    if (failedAt != null) {
+      // Stale-if-error: the previous discovery may be served up to maxStaleSeconds after the
+      // failed refresh, then it is dropped. No retry within the window (phase-1 retry semantics,
+      // as the dataset statistics of feature 056, ADR 0084).
+      if (now >= failedAt + refresh.maxStaleSeconds() * 1000) {
+        discoveredDomains = null;
+        failedAtMillis = null;
+        log.debug(
+            "Dropped the stale portal discovery of tenant {} after a failed refresh", tenant.id());
+      }
+      return;
+    }
+    long refreshFrom =
+        storedAtMillis + (refresh.ttlSeconds() - refresh.refreshAheadSeconds()) * 1000;
+    if (now < refreshFrom) {
+      return;
+    }
+    try {
+      List<Map<String, String>> fresh = queryCatalogue();
+      // A successful refresh starts a new freshness interval and clears a previous failure.
+      discoveredDomains = fresh;
+      discoveryFailed = false;
+      storedAtMillis = now;
+      failedAtMillis = null;
+      log.debug(
+          "Background refresh of the portal discovery of tenant {} stored fresh domains",
+          tenant.id());
+    } catch (RuntimeException failure) {
+      // Stale-if-error: keep the previous discovery, mark the first failure (the bound does not
+      // move), log and meter; the next request still sees the previous discovery.
+      if (failedAtMillis == null) {
+        failedAtMillis = now;
+      }
+      log.warn(
+          "Background refresh of the portal discovery of tenant {} failed; the stale discovery may"
+              + " be served for at most {} more seconds: {}",
+          tenant.id(),
+          refresh.maxStaleSeconds(),
+          failure.toString());
+      if (registry != null) {
+        registry.counter(MetricsRecorder.CACHE_REFRESH_FAILURES, "tenant", tenant.id()).increment();
+      }
+    }
+  }
+
+  /** One refresh round that never throws: a failing round must not suppress the next ticks. */
+  private void refreshDueSafely() {
+    try {
+      refreshDue();
+    } catch (RuntimeException failure) {
+      log.warn("Background portal discovery refresh round failed: {}", failure.toString());
+    }
+  }
+
+  /** Stops the background refresh. */
+  @Override
+  public void close() {
+    if (scheduler != null) {
+      scheduler.shutdown();
     }
   }
 

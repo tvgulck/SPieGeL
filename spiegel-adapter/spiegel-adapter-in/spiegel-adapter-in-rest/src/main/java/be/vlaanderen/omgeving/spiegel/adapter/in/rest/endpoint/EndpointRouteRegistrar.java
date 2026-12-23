@@ -11,8 +11,10 @@ import be.vlaanderen.omgeving.spiegel.application.port.in.GetResourceUseCase;
 import be.vlaanderen.omgeving.spiegel.application.port.out.DescriptionCache;
 import be.vlaanderen.omgeving.spiegel.application.port.out.SearchPort;
 import be.vlaanderen.omgeving.spiegel.application.service.CrossSourceSearchService;
+import io.micrometer.core.instrument.MeterRegistry;
 import jakarta.servlet.http.HttpServletRequest;
 import java.lang.reflect.Method;
+import java.time.Clock;
 import java.util.Map;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.SmartInitializingSingleton;
@@ -47,6 +49,7 @@ public class EndpointRouteRegistrar implements SmartInitializingSingleton {
   private final Map<String, DataSourceBinding> dataSources;
   private final Map<String, SearchPort> searchPorts;
   private final Map<String, CrossSourceSearchService> crossSourceSearchServices;
+  private final MeterRegistry meterRegistry;
 
   public EndpointRouteRegistrar(
       @Qualifier("requestMappingHandlerMapping") RequestMappingHandlerMapping handlerMapping,
@@ -58,7 +61,8 @@ public class EndpointRouteRegistrar implements SmartInitializingSingleton {
       MetricsRecorder metricsRecorder,
       ObjectProvider<Map<String, DataSourceBinding>> dataSources,
       ObjectProvider<Map<String, SearchPort>> searchPorts,
-      ObjectProvider<Map<String, CrossSourceSearchService>> crossSourceSearchServices) {
+      ObjectProvider<Map<String, CrossSourceSearchService>> crossSourceSearchServices,
+      ObjectProvider<MeterRegistry> meterRegistry) {
     this.handlerMapping = handlerMapping;
     this.configuration = configuration;
     this.templateEngine = templateEngine;
@@ -69,6 +73,7 @@ public class EndpointRouteRegistrar implements SmartInitializingSingleton {
     this.dataSources = dataSources.getIfAvailable(Map::of);
     this.searchPorts = searchPorts.getIfAvailable(Map::of);
     this.crossSourceSearchServices = crossSourceSearchServices.getIfAvailable(Map::of);
+    this.meterRegistry = meterRegistry.getIfAvailable();
   }
 
   @Override
@@ -147,7 +152,9 @@ public class EndpointRouteRegistrar implements SmartInitializingSingleton {
    * Registers a {@code page} endpoint (FR-HTML-02): the domain's front page, HTML by default, the
    * dataset description in RDF (feature 013). The front page's content blocks (FR-HTML-09, feature
    * 015) run on the endpoint's data source, so the handler gets its binding; without a configured
-   * data source the blocks are reported as failed.
+   * data source the blocks are reported as failed. The background refresh of the blocks (feature
+   * 059, NFR-PERF-02 phase 3, ADR 0087) starts here and runs only when the tenant enables {@code
+   * cache-refresh}.
    */
   private void registerPage(
       TenantConfiguration tenant, EndpointConfiguration endpoint, DatasetStatistics statistics) {
@@ -155,7 +162,15 @@ public class EndpointRouteRegistrar implements SmartInitializingSingleton {
         endpoint.dataSource() != null ? endpoint.dataSource() : tenant.defaultDataSource();
     DataSourceBinding binding = dataSourceName != null ? dataSources.get(dataSourceName) : null;
     PageEndpointHandler handler =
-        new PageEndpointHandler(tenant, endpoint, binding, templateEngine, statistics);
+        new PageEndpointHandler(
+            tenant,
+            endpoint,
+            binding,
+            templateEngine,
+            statistics,
+            Clock.systemUTC(),
+            meterRegistry);
+    handler.start();
     Method method =
         ReflectionUtils.findMethod(PageEndpointHandler.class, "serve", HttpServletRequest.class);
     RequestMappingInfo info =
@@ -236,7 +251,9 @@ public class EndpointRouteRegistrar implements SmartInitializingSingleton {
 
   /**
    * Registers a {@code portal} endpoint (FR-HTML-08): the portal page listing every published
-   * domain of this deployment, from the tenant configuration.
+   * domain of this deployment, from the tenant configuration. The background refresh of the
+   * catalogue discovery (feature 059, NFR-PERF-02 phase 3, ADR 0087) starts here and runs only when
+   * the tenant enables {@code cache-refresh}.
    */
   private void registerPortal(TenantConfiguration tenant, EndpointConfiguration endpoint) {
     // Feature 026 (FR-HTML-08): the portal discovers domains from the umbrella tenant's catalogue
@@ -245,7 +262,14 @@ public class EndpointRouteRegistrar implements SmartInitializingSingleton {
         tenant.defaultDataSource() != null ? dataSources.get(tenant.defaultDataSource()) : null;
     PortalEndpointHandler handler =
         new PortalEndpointHandler(
-            tenant, endpoint, configuration.tenants(), binding, templateEngine);
+            tenant,
+            endpoint,
+            configuration.tenants(),
+            binding,
+            templateEngine,
+            Clock.systemUTC(),
+            meterRegistry);
+    handler.start();
     Method method =
         ReflectionUtils.findMethod(PortalEndpointHandler.class, "serve", HttpServletRequest.class);
     RequestMappingInfo info =

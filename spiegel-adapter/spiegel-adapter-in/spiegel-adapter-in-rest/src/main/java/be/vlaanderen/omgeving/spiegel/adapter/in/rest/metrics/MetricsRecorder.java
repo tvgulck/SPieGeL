@@ -26,6 +26,14 @@ public class MetricsRecorder {
   /** Counter of rate-limited requests (NFR-OPS-08). */
   public static final String RATE_LIMITED = "spiegel.rate_limited";
 
+  /**
+   * Counter of failed background cache refreshes (NFR-PERF-02, features 048 and 059): the same
+   * meter the bootstrap's description refresher increments, tagged by tenant. The web adapter's
+   * refreshed caches — the front-page blocks and the portal discovery (feature 059, ADR 0087) —
+   * increment it through their own meter registry.
+   */
+  public static final String CACHE_REFRESH_FAILURES = "spiegel.cache.refresh.failures";
+
   private final MeterRegistry registry;
 
   public MetricsRecorder(ObjectProvider<MeterRegistry> registry) {
