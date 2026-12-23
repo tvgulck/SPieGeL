@@ -1,6 +1,7 @@
 package be.vlaanderen.omgeving.spiegel.health;
 
 import be.vlaanderen.omgeving.spiegel.adapter.out.csv.CsvTable;
+import be.vlaanderen.omgeving.spiegel.adapter.out.json.JsonReaderSettings;
 import be.vlaanderen.omgeving.spiegel.adapter.out.json.JsonTable;
 import be.vlaanderen.omgeving.spiegel.adapter.out.postgresql.repository.PostgresqlConnections;
 import be.vlaanderen.omgeving.spiegel.adapter.out.trino.repository.TrinoConnections;
@@ -71,7 +72,13 @@ public class DataSourceHealthIndicator implements HealthIndicator {
       DataSourceProperties dataSource = entry.getValue();
       if ("csv".equals(dataSource.kind())) {
         try {
-          CsvTable.load(dataSource.url());
+          // The probe reads with the same in-memory row threshold the repository uses (feature
+          // 071, ADR 0099), so a large file is parsed without being retained here either.
+          CsvTable.load(
+              dataSource.url(),
+              dataSource.csvMaxInMemoryRows() != null
+                  ? dataSource.csvMaxInMemoryRows()
+                  : CsvTable.DEFAULT_MAX_IN_MEMORY_ROWS);
           details.put(name, "UP");
         } catch (Exception exception) {
           up = false;
@@ -84,7 +91,13 @@ public class DataSourceHealthIndicator implements HealthIndicator {
         try {
           String rowsPointer =
               dataSource.jsonMapping() != null ? dataSource.jsonMapping().rowsPointer() : null;
-          JsonTable.load(dataSource.url(), rowsPointer);
+          // The probe reads with the same stream threshold the repository uses (feature 071, ADR
+          // 0099); without a configured threshold the settings resolve as before.
+          JsonReaderSettings settings =
+              dataSource.jsonStreamThresholdBytes() != null
+                  ? new JsonReaderSettings(dataSource.jsonStreamThresholdBytes())
+                  : JsonReaderSettings.resolve();
+          JsonTable.load(dataSource.url(), rowsPointer, settings);
           details.put(name, "UP");
         } catch (Exception exception) {
           up = false;

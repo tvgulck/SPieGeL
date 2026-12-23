@@ -21,6 +21,16 @@
             <version>${project.version}</version>
         </dependency>
 
+        <!-- External: Micrometer, for the pool metrics of feature 071 (ADR 0099) — borrows, wait
+             time, exhaustion and evictions on the registry the bootstrap wires, following the
+             pattern of ADR 0075; without a registry the pool meters nothing. The version comes
+             from the Spring Boot BOM (the same dependency the REST adapter declares), so the
+             enforcer's dependency-convergence rule holds. -->
+        <dependency>
+            <groupId>io.micrometer</groupId>
+            <artifactId>micrometer-core</artifactId>
+        </dependency>
+
         <!-- External: the PostgreSQL JDBC driver, pinned explicitly (no BOM relies on it here).
              checker-qual is excluded: it carries annotations only and is never read at runtime,
              and excluding it keeps the enforcer's dependency-convergence rule safe against any

@@ -125,6 +125,37 @@ public class CacheRefresher implements AutoCloseable {
   }
 
   /**
+   * Creates the refresher with the default tick of {@value #DEFAULT_TICK_SECONDS} second, the
+   * default jitter source and the given parallelism (feature 071, ADR 0099): the overload the
+   * bootstrap wiring uses to pass the configured {@code cache-refresh-parallelism} through.
+   *
+   * @param cache the description cache; the refresher is inert when it is not an {@link
+   *     InMemoryDescriptionCache}
+   * @param settings the refresh settings of the tenants that enable {@code cache-refresh}, by
+   *     tenant id; empty when no tenant enables it
+   * @param clock the clock that times the refresh rounds; the same clock that timestamps the
+   *     cache's entries
+   * @param registry the meter registry for the failure counter; {@code null} meters nothing
+   * @param parallelism the maximum number of due entries reloaded at the same time, at least 1;
+   *     {@value #DEFAULT_PARALLELISM} when not configured
+   */
+  public CacheRefresher(
+      DescriptionCache cache,
+      Map<String, TenantConfiguration.CacheRefresh> settings,
+      Clock clock,
+      MeterRegistry registry,
+      int parallelism) {
+    this(
+        cache,
+        settings,
+        clock,
+        registry,
+        DEFAULT_TICK_SECONDS,
+        new Random()::nextDouble,
+        parallelism);
+  }
+
+  /**
    * Creates the refresher with the given tick and the default parallelism of {@value
    * #DEFAULT_PARALLELISM} reloads.
    *
@@ -210,6 +241,14 @@ public class CacheRefresher implements AutoCloseable {
   /** Whether this refresher has anything to refresh: an in-memory cache and an enabled tenant. */
   public boolean isEnabled() {
     return cache != null && !settings.isEmpty();
+  }
+
+  /**
+   * The maximum number of due entries reloaded at the same time (feature 069, ADR 0097; configured
+   * since feature 071, ADR 0099); exposed for tests and operational wiring.
+   */
+  public int parallelism() {
+    return parallelism;
   }
 
   /**

@@ -7,6 +7,7 @@ import be.vlaanderen.omgeving.spiegel.model.Profile;
 import be.vlaanderen.omgeving.spiegel.model.SpResource;
 import be.vlaanderen.omgeving.spiegel.model.UserContext;
 import be.vlaanderen.omgeving.spiegel.model.exception.SourceException;
+import io.micrometer.core.instrument.MeterRegistry;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
@@ -80,8 +81,10 @@ public class TrinoResourceRepository implements ResourceRepository, AutoCloseabl
 
   /**
    * Validates the mapping against the database and prepares the lookup query, with the {@link
-   * TrinoPoolConfig#defaults() documented default pool settings}. This is the constructor the
-   * bootstrap wires; its signature is unchanged since feature 049.
+   * TrinoPoolConfig#defaults() documented default pool settings} and without metrics. Its signature
+   * is unchanged since feature 049; since feature 071 (ADR 0099) the bootstrap wires the
+   * six-argument constructor below, which also carries the configured pool settings and the meter
+   * registry.
    *
    * @param jdbcUrl the JDBC URL of the data source, e.g. {@code
    *     jdbc:trino://trino.example.org:8080/mycatalog}
@@ -99,7 +102,7 @@ public class TrinoResourceRepository implements ResourceRepository, AutoCloseabl
 
   /**
    * Validates the mapping against the database and prepares the lookup query, with the given
-   * module-local pool settings (feature 064, ADR 0092).
+   * module-local pool settings (feature 064, ADR 0092) and without metrics.
    *
    * @param jdbcUrl the JDBC URL of the data source, e.g. {@code
    *     jdbc:trino://trino.example.org:8080/mycatalog}
@@ -117,6 +120,33 @@ public class TrinoResourceRepository implements ResourceRepository, AutoCloseabl
       String credentialKey,
       SecretStore secretStore,
       TrinoPoolConfig poolConfig) {
+    this(jdbcUrl, mapping, credentialKey, secretStore, poolConfig, null);
+  }
+
+  /**
+   * Validates the mapping against the database and prepares the lookup query, with the given
+   * module-local pool settings (feature 064, ADR 0092) and a meter registry for the pool metrics
+   * (feature 071, ADR 0099); {@code null} meters nothing and the repository behaves exactly as
+   * without one. This is the constructor the bootstrap wires since feature 071.
+   *
+   * @param jdbcUrl the JDBC URL of the data source, e.g. {@code
+   *     jdbc:trino://trino.example.org:8080/mycatalog}
+   * @param mapping the table mapping: table, subject-template and column-to-predicate mappings
+   * @param credentialKey the key of the {@code username:password} secret in the platform's secret
+   *     store; may be {@code null}
+   * @param secretStore the platform's secret store; may be {@code null}
+   * @param poolConfig the connection-pool settings
+   * @param meterRegistry the meter registry for the pool metrics; may be {@code null}
+   * @throws SourceException when the mapping is incomplete or invalid, or when the database cannot
+   *     be reached or does not have the mapped table or columns
+   */
+  public TrinoResourceRepository(
+      String jdbcUrl,
+      TrinoMapping mapping,
+      String credentialKey,
+      SecretStore secretStore,
+      TrinoPoolConfig poolConfig,
+      MeterRegistry meterRegistry) {
     if (jdbcUrl == null || jdbcUrl.isBlank()) {
       throw new SourceException("The trino data source has no JDBC url.", null);
     }
@@ -167,7 +197,8 @@ public class TrinoResourceRepository implements ResourceRepository, AutoCloseabl
     // Fail fast: a probe query proves the table and every referenced column exist. The pool is
     // created lazily, so the probe also opens the first physical connection: an unreachable
     // database or wrong credentials fail here, at boot.
-    this.pool = new TrinoConnectionPool(jdbcUrl, credentialKey, secretStore, poolConfig);
+    this.pool =
+        new TrinoConnectionPool(jdbcUrl, credentialKey, secretStore, poolConfig, meterRegistry);
     String probeSql = "SELECT " + selectCsv + " FROM " + table + " WHERE 1 = 0";
     try (Connection connection = pool.getConnection();
         Statement statement = connection.createStatement();

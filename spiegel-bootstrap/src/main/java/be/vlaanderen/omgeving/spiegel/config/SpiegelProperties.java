@@ -16,13 +16,21 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
  * @param production whether this deployment is production (FR-HTML-16): outside production {@code
  *     robots.txt} excludes everything by default; in production it names the sitemap. False when
  *     not configured
+ * @param cacheRefreshParallelism the maximum number of due cache entries the background refresher
+ *     reloads at the same time (feature 071, ADR 0099), exposing the module-local {@code
+ *     CacheRefresher.DEFAULT_PARALLELISM} (feature 069, ADR 0097) as YAML under {@code
+ *     cache-refresh-parallelism}. A deployment-wide resource knob — it bounds the load one
+ *     deployment puts on its stores — not a per-tenant policy; {@code null} when not configured, in
+ *     which case the documented default applies. Appended at the END of the record, per the
+ *     insertion-position rule
  */
 @ConfigurationProperties(prefix = "spiegel")
 public record SpiegelProperties(
     Map<String, DataSourceProperties> dataSources,
     Map<String, TenantProperties> tenants,
     List<String> trustedProxies,
-    Boolean production) {
+    Boolean production,
+    Integer cacheRefreshParallelism) {
 
   public SpiegelProperties {
     if (trustedProxies == null) {

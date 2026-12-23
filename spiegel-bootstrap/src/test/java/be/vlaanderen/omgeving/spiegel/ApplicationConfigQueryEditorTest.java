@@ -69,7 +69,7 @@ class ApplicationConfigQueryEditorTest {
 
   private static TenantConfiguration.QueryEditor map(TenantProperties tenant) {
     SpiegelProperties properties =
-        new SpiegelProperties(Map.of(), Map.of("example", tenant), List.of(), null);
+        new SpiegelProperties(Map.of(), Map.of("example", tenant), List.of(), null, null);
     WebAdapterConfiguration configuration =
         new ApplicationConfig(properties).webAdapterConfiguration();
     return configuration.tenants().get(0).queryEditor();

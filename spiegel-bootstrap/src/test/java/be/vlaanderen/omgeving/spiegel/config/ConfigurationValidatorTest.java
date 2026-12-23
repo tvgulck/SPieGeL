@@ -24,6 +24,10 @@ class ConfigurationValidatorTest {
           null,
           null,
           null,
+          null,
+          null,
+          null,
+          null,
           null);
 
   private static EndpointProperties redirect(String path, String location) {
@@ -109,7 +113,7 @@ class ConfigurationValidatorTest {
 
   private static SpiegelProperties properties(TenantProperties tenant) {
     return new SpiegelProperties(
-        Map.of("store", SPARQL_STORE), Map.of("example", tenant), List.of(), null);
+        Map.of("store", SPARQL_STORE), Map.of("example", tenant), List.of(), null, null);
   }
 
   @Test
@@ -158,12 +162,17 @@ class ConfigurationValidatorTest {
             null,
             null,
             null,
+            null,
+            null,
+            null,
+            null,
             null);
     SpiegelProperties props =
         new SpiegelProperties(
             Map.of("store", storeWithBadLevel),
             Map.of("example", tenant(Map.of())),
             List.of(),
+            null,
             null);
     assertThat(ConfigurationValidator.validate(props))
         .anyMatch(v -> v.contains("level-credential-key 'NOT_A_LEVEL'") && v.contains("FR-AC-03"));
@@ -183,10 +192,18 @@ class ConfigurationValidatorTest {
             null,
             null,
             null,
+            null,
+            null,
+            null,
+            null,
             null);
     SpiegelProperties props =
         new SpiegelProperties(
-            Map.of("store", storeWithLevel), Map.of("example", tenant(Map.of())), List.of(), null);
+            Map.of("store", storeWithLevel),
+            Map.of("example", tenant(Map.of())),
+            List.of(),
+            null,
+            null);
     assertThat(ConfigurationValidator.validate(props)).isEmpty();
   }
 
@@ -306,6 +323,7 @@ class ConfigurationValidatorTest {
             Map.of("store", SPARQL_STORE),
             Map.of("a", withMatch, "b", withoutMatch),
             List.of(),
+            null,
             null);
     assertThat(ConfigurationValidator.validate(props))
         .anyMatch(v -> v.contains("tenant 'b' has no match") && v.contains("AC-5.9"));
@@ -528,7 +546,7 @@ class ConfigurationValidatorTest {
   @Test
   void missingTenantIsRefused() {
     SpiegelProperties props =
-        new SpiegelProperties(Map.of("store", SPARQL_STORE), Map.of(), List.of(), null);
+        new SpiegelProperties(Map.of("store", SPARQL_STORE), Map.of(), List.of(), null, null);
     assertThat(ConfigurationValidator.validate(props))
         .anyMatch(v -> v.contains("at least one tenant"));
   }
@@ -575,7 +593,7 @@ class ConfigurationValidatorTest {
 
   @Test
   void constructorThrowsNamingAllViolations() {
-    SpiegelProperties props = new SpiegelProperties(null, Map.of(), List.of(), null);
+    SpiegelProperties props = new SpiegelProperties(null, Map.of(), List.of(), null, null);
     assertThatThrownBy(() -> new ConfigurationValidator(props))
         .isInstanceOf(InvalidConfigurationException.class)
         .hasMessageContaining("at least one tenant");
@@ -733,7 +751,7 @@ class ConfigurationValidatorTest {
 
   private static SpiegelProperties propertiesWithDataSource(DataSourceProperties dataSource) {
     return new SpiegelProperties(
-        Map.of("store", dataSource), Map.of("example", tenant(Map.of())), List.of(), null);
+        Map.of("store", dataSource), Map.of("example", tenant(Map.of())), List.of(), null, null);
   }
 
   private static DataSourceProperties csvStore(DataSourceProperties.CsvMapping mapping) {
@@ -744,6 +762,10 @@ class ConfigurationValidatorTest {
         null,
         null,
         mapping,
+        null,
+        null,
+        null,
+        null,
         null,
         null,
         null,
@@ -760,6 +782,10 @@ class ConfigurationValidatorTest {
         null,
         null,
         mapping,
+        null,
+        null,
+        null,
+        null,
         null,
         null,
         null,
@@ -928,6 +954,10 @@ class ConfigurationValidatorTest {
         mapping,
         null,
         null,
+        null,
+        null,
+        null,
+        null,
         null);
   }
 
@@ -1023,6 +1053,10 @@ class ConfigurationValidatorTest {
         null,
         null,
         mapping,
+        null,
+        null,
+        null,
+        null,
         null);
   }
 
@@ -1117,7 +1151,11 @@ class ConfigurationValidatorTest {
         null,
         null,
         null,
-        mapping);
+        mapping,
+        null,
+        null,
+        null,
+        null);
   }
 
   private static DataSourceProperties.XmlMapping xmlMapping() {
@@ -1202,6 +1240,10 @@ class ConfigurationValidatorTest {
         new DataSourceProperties(
             "yaml",
             URI.create("classpath:/store.yaml"),
+            null,
+            null,
+            null,
+            null,
             null,
             null,
             null,

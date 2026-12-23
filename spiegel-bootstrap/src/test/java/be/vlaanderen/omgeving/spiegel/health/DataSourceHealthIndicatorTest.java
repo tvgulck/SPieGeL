@@ -48,9 +48,14 @@ class DataSourceHealthIndicatorTest {
                 null,
                 null,
                 null,
+                null,
+                null,
+                null,
+                null,
                 null)),
         Map.of(),
         java.util.List.of(),
+        null,
         null);
   }
 
@@ -92,9 +97,11 @@ class DataSourceHealthIndicatorTest {
         Map.of(
             "store",
             new DataSourceProperties(
-                "csv", url, null, null, null, null, null, null, null, null, null)),
+                "csv", url, null, null, null, null, null, null, null, null, null, null, null, null,
+                null)),
         Map.of(),
         java.util.List.of(),
+        null,
         null);
   }
 
@@ -127,9 +134,11 @@ class DataSourceHealthIndicatorTest {
         Map.of(
             "store",
             new DataSourceProperties(
-                "json", url, null, null, null, null, mapping, null, null, null, null)),
+                "json", url, null, null, null, null, mapping, null, null, null, null, null, null,
+                null, null)),
         Map.of(),
         java.util.List.of(),
+        null,
         null);
   }
 
@@ -172,9 +181,24 @@ class DataSourceHealthIndicatorTest {
         Map.of(
             "store",
             new DataSourceProperties(
-                "postgresql", url, null, null, null, null, null, null, null, null, null)),
+                "postgresql",
+                url,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null)),
         Map.of(),
         java.util.List.of(),
+        null,
         null);
   }
 
@@ -209,9 +233,11 @@ class DataSourceHealthIndicatorTest {
         Map.of(
             "store",
             new DataSourceProperties(
-                "trino", url, null, null, null, null, null, null, null, null, null)),
+                "trino", url, null, null, null, null, null, null, null, null, null, null, null,
+                null, null)),
         Map.of(),
         java.util.List.of(),
+        null,
         null);
   }
 
@@ -247,9 +273,11 @@ class DataSourceHealthIndicatorTest {
         Map.of(
             "store",
             new DataSourceProperties(
-                "xml", url, null, null, null, null, null, null, null, null, mapping)),
+                "xml", url, null, null, null, null, null, null, null, null, mapping, null, null,
+                null, null)),
         Map.of(),
         java.util.List.of(),
+        null,
         null);
   }
 

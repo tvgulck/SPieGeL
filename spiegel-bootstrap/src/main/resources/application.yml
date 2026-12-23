@@ -41,6 +41,11 @@ spiegel:
   # Number of nodes SPieGeL runs on: every node counts up to a rate limit divided by this number
   # (ADR 0022, decision 7).
   nodes: 1
+  # Cache-refresh parallelism (feature 071, ADR 0099): the maximum number of due cache entries the
+  # background refresher reloads at the same time (feature 069, ADR 0097). A deployment-wide knob
+  # — it bounds the load one deployment puts on its stores — not a per-tenant setting; 4 by
+  # default, at least 1.
+  # cache-refresh-parallelism: 4
   defaults:
     # Ceiling on the number of triples of one description (NFR-OPS-09): a description that reaches
     # it is served, marked as incomplete in the RDF.
@@ -88,6 +93,10 @@ spiegel:
     #       - column: population
     #         predicate: "https://example.org/ns/population"
     #         datatype: "http://www.w3.org/2001/XMLSchema#integer"
+    # In-memory row threshold (feature 071, ADR 0099): a file with at most this many data rows is
+    # indexed in memory; a larger file is streamed per query instead of held in memory (feature
+    # 065, ADR 0093). 50000 by default; 0 always streams.
+    #   csv-max-in-memory-rows: 50000
     # JSON file as a read-only Linked Data source (feature 045, FR-DS-02, phase 1). Like the CSV
     # source, the file is read into memory at boot; url is a file path or a classpath: location.
     # The json-mapping's rows-pointer is a JSONPointer to the array holding the records, the
@@ -112,9 +121,16 @@ spiegel:
     #         datatype: "http://www.w3.org/2001/XMLSchema#integer"
     #       - pointer: /capital/name
     #         predicate: "https://example.org/ns/capital"
+    # Stream threshold (feature 071, ADR 0099): a file-based source larger than this many bytes is
+    # streamed through a byte-offset index instead of read into memory (feature 066, ADR 0094); a
+    # classpath: location is always read into memory. 10485760 (10 MiB) by default; 0 streams every
+    # file-based source. Without this key the threshold resolves from the system property
+    # spiegel.json.stream-threshold-bytes, then the environment variable
+    # SPIEGEL_JSON_STREAM_THRESHOLD_BYTES, then the default.
+    #   json-stream-threshold-bytes: 10485760
     # PostgreSQL table as a read-only Linked Data source (feature 046, FR-DS-02, phase 1).
-    # Single-table, read-only, plain JDBC (no ORM, no connection pooling beyond the DriverManager
-    # default). url is a JDBC URL; credential-key resolves to a username:password secret in the
+    # Single-table, read-only, plain JDBC (no ORM); connections come from the adapter's small
+    # JDK-only pool (feature 063, ADR 0091; eviction feature 070, ADR 0098). url is a JDBC URL; credential-key resolves to a username:password secret in the
     # platform's secret store (SPIEGEL_SECRET_<KEY>) that supplies the JDBC user and password. The
     # subject-template renders the subject IRI of every row — {column} placeholders hold the column
     # values and double as the id columns of the lookup (WHERE <column> = ?) — and each column
@@ -137,9 +153,20 @@ spiegel:
     #       - column: population
     #         predicate: "https://example.org/ns/population"
     #         datatype: "http://www.w3.org/2001/XMLSchema#integer"
+    # Connection-pool settings (feature 071, ADR 0099): every setting is optional and takes the
+    # documented default when omitted — max-size 10, borrow-timeout 30s, validation-timeout 5s,
+    # idle-timeout 10m, max-lifetime 30m (features 063 and 070, ADRs 0091 and 0098). An invalid
+    # value (a max-size below 1, a non-positive time-out) fails the boot.
+    #   postgresql-pool:
+    #     max-size: 10
+    #     borrow-timeout: 30s
+    #     validation-timeout: 5s
+    #     idle-timeout: 10m
+    #     max-lifetime: 30m
     # Trino table as a read-only Linked Data source (feature 049, FR-DS-02, phase 1). Same mapping
     # shape as the PostgreSQL source, over the Trino JDBC driver: single-table, read-only, plain
-    # JDBC (no ORM, no connection pooling beyond the DriverManager default). url is a JDBC URL
+    # JDBC (no ORM); connections come from the adapter's small JDK-only pool (feature 064, ADR
+    # 0092; eviction feature 070, ADR 0098). url is a JDBC URL
     # (jdbc:trino://host:8080/catalog); credential-key resolves to a username:password secret in the
     # platform's secret store (SPIEGEL_SECRET_<KEY>) that supplies the JDBC user and password. The
     # table is usually fully qualified (catalog.schema.table). The subject-template renders the
@@ -164,6 +191,15 @@ spiegel:
     #       - column: population
     #         predicate: "https://example.org/ns/population"
     #         datatype: "http://www.w3.org/2001/XMLSchema#integer"
+    # Connection-pool settings (feature 071, ADR 0099): every setting is optional and takes the
+    # documented default when omitted — maximum-pool-size 4, borrow-timeout 30s, idle-timeout 10m,
+    # max-lifetime 30m (features 064 and 070, ADRs 0092 and 0098). There is no validation-timeout:
+    # the Trino pool has no validation query on borrow (ADR 0092). An invalid value fails the boot.
+    #   trino-pool:
+    #     maximum-pool-size: 4
+    #     borrow-timeout: 30s
+    #     idle-timeout: 10m
+    #     max-lifetime: 30m
     # XML file as a read-only Linked Data source (feature 057, FR-DS-02, phase 1). Like the CSV
     # and JSON sources, the file is read into memory at boot; url is a file path or a classpath:
     # location. The xml-mapping's rows-xpath is an XPath that selects the record elements, the

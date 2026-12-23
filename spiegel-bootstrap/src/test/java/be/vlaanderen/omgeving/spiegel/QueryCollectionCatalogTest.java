@@ -39,6 +39,10 @@ class QueryCollectionCatalogTest {
           null,
           null,
           null,
+          null,
+          null,
+          null,
+          null,
           null);
 
   @Test
@@ -132,7 +136,7 @@ class QueryCollectionCatalogTest {
             null);
     SpiegelProperties properties =
         new SpiegelProperties(
-            Map.of("store", SPARQL_STORE), Map.of("example", tenant), List.of(), null);
+            Map.of("store", SPARQL_STORE), Map.of("example", tenant), List.of(), null, null);
     return new ApplicationConfig(properties).queryCatalog();
   }
 

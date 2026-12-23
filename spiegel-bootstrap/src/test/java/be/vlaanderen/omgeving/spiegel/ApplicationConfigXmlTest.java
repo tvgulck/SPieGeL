@@ -89,14 +89,31 @@ class ApplicationConfigXmlTest {
                 new DataSourceProperties.XPathMapping("name", RDFS_LABEL, null, "nl")));
     DataSourceProperties dataSource =
         new DataSourceProperties(
-            "xml", xml.toUri(), null, null, null, null, null, null, null, null, mapping);
+            "xml",
+            xml.toUri(),
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            mapping,
+            null,
+            null,
+            null,
+            null);
     SpiegelProperties properties =
         new SpiegelProperties(
-            Map.of("store", dataSource), Map.of("example", tenant()), List.of(), null);
+            Map.of("store", dataSource), Map.of("example", tenant()), List.of(), null, null);
 
     ResourceRepository repository =
         new ApplicationConfig(properties)
-            .resourceRepository((resource, profile) -> List.of(), key -> Optional.empty());
+            .resourceRepository(
+                (resource, profile) -> List.of(),
+                key -> Optional.empty(),
+                TestMeterRegistryProviders.providing(null));
 
     assertThat(repository).isInstanceOf(XmlResourceRepository.class);
     Optional<Graph> description =

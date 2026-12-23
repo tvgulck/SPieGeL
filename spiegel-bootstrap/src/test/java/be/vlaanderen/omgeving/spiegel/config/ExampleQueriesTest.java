@@ -113,7 +113,8 @@ class ExampleQueriesTest {
 
   @Test
   void selectIsEmptyWithoutAnyConfiguration() {
-    assertThat(ExampleQueries.select(new SpiegelProperties(null, null, null, null))).isEmpty();
+    assertThat(ExampleQueries.select(new SpiegelProperties(null, null, null, null, null)))
+        .isEmpty();
   }
 
   @Test

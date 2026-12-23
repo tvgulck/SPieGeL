@@ -51,6 +51,28 @@ import java.util.Map;
  *     FR-DS-02, phase 1): the rows XPath that selects the record elements, the subject-template and
  *     the XPath-to-predicate mappings; {@code null} for other kinds. Appended at the END of the
  *     record, per the insertion-position rule
+ * @param postgresqlPool the connection-pool settings of a {@code postgresql} data source (feature
+ *     071, ADR 0099), exposing the module-local defaults of {@code PostgresqlPoolOptions} (feature
+ *     063, ADR 0091; eviction, feature 070, ADR 0098) as YAML under {@code postgresql-pool}; {@code
+ *     null} for other kinds and for a source that configures none, in which case the documented
+ *     defaults apply. Appended at the END of the record, per the insertion-position rule
+ * @param trinoPool the connection-pool settings of a {@code trino} data source (feature 071, ADR
+ *     0099), exposing the module-local defaults of {@code TrinoPoolConfig} (feature 064, ADR 0092;
+ *     eviction, feature 070, ADR 0098) as YAML under {@code trino-pool}; {@code null} for other
+ *     kinds and for a source that configures none, in which case the documented defaults apply.
+ *     Appended at the END of the record, per the insertion-position rule
+ * @param csvMaxInMemoryRows the maximum number of data rows of a {@code csv} data source held in
+ *     memory before queries stream the file instead (feature 071, ADR 0099), exposing the
+ *     module-local {@code CsvTable.DEFAULT_MAX_IN_MEMORY_ROWS} (feature 065, ADR 0093) as YAML
+ *     under {@code csv-max-in-memory-rows}; {@code null} when not configured, in which case the
+ *     documented default applies. Appended at the END of the record, per the insertion-position
+ *     rule
+ * @param jsonStreamThresholdBytes the size in bytes above which a file-based {@code json} data
+ *     source is streamed instead of read into memory (feature 071, ADR 0099), exposing the
+ *     module-local {@code JsonReaderSettings} threshold (feature 066, ADR 0094) as YAML under
+ *     {@code json-stream-threshold-bytes}; {@code null} when not configured, in which case the
+ *     settings resolve as before (system property, environment variable, documented default).
+ *     Appended at the END of the record, per the insertion-position rule
  */
 public record DataSourceProperties(
     String kind,
@@ -63,7 +85,11 @@ public record DataSourceProperties(
     PostgresqlMapping postgresqlMapping,
     Integer reloadSeconds,
     TrinoMapping trinoMapping,
-    XmlMapping xmlMapping) {
+    XmlMapping xmlMapping,
+    PostgresqlPoolProperties postgresqlPool,
+    TrinoPoolProperties trinoPool,
+    Integer csvMaxInMemoryRows,
+    Long jsonStreamThresholdBytes) {
 
   public DataSourceProperties {
     if (timeout == null) {
@@ -230,4 +256,54 @@ public record DataSourceProperties(
    *     datatype}
    */
   public record XPathMapping(String xpath, String predicate, String datatype, String language) {}
+
+  /**
+   * The connection-pool settings of a {@code postgresql} data source (feature 071, ADR 0099), bound
+   * from the YAML group {@code postgresql-pool}. Every setting is optional: a {@code null}
+   * component takes the documented default of the adapter's module-local {@code
+   * PostgresqlPoolOptions} (feature 063, ADR 0091; eviction settings feature 070, ADR 0098), so a
+   * source that configures none of them pools exactly as before. The bootstrap maps the group to
+   * that record in {@code ApplicationConfig}; an invalid value (a max size below 1, a non-positive
+   * time-out) fails the boot at that mapping, like an invalid layout rule.
+   *
+   * @param maxSize the maximum number of physical connections, idle plus borrowed; defaults to 10
+   * @param borrowTimeout how long a borrow waits for a free connection when the pool is exhausted
+   *     before failing; defaults to 30 seconds
+   * @param validationTimeout the time-out of the validation check on borrow; defaults to 5 seconds
+   * @param idleTimeout how long a returned connection may sit idle before it is physically closed
+   *     (feature 070, ADR 0098); defaults to 10 minutes
+   * @param maxLifetime the maximum time a physical connection may live (feature 070, ADR 0098);
+   *     defaults to 30 minutes
+   */
+  public record PostgresqlPoolProperties(
+      Integer maxSize,
+      Duration borrowTimeout,
+      Duration validationTimeout,
+      Duration idleTimeout,
+      Duration maxLifetime) {}
+
+  /**
+   * The connection-pool settings of a {@code trino} data source (feature 071, ADR 0099), bound from
+   * the YAML group {@code trino-pool}. Every setting is optional: a {@code null} component takes
+   * the documented default of the adapter's module-local {@code TrinoPoolConfig} (feature 064, ADR
+   * 0092; eviction settings feature 070, ADR 0098), so a source that configures none of them pools
+   * exactly as before. The bootstrap maps the group to that record in {@code ApplicationConfig}; an
+   * invalid value (a pool size below 1, a non-positive time-out) fails the boot at that mapping,
+   * like an invalid layout rule. There is deliberately no validation time-out: the Trino pool has
+   * no validation query on borrow (ADR 0092), which remains a named later phase.
+   *
+   * @param maximumPoolSize the maximum number of physical connections, idle plus borrowed; defaults
+   *     to 4
+   * @param borrowTimeout how long a borrow waits for a free connection when the pool is exhausted
+   *     before failing; defaults to 30 seconds
+   * @param idleTimeout how long a returned connection may sit idle before it is physically closed
+   *     (feature 070, ADR 0098); defaults to 10 minutes
+   * @param maxLifetime the maximum time a physical connection may live (feature 070, ADR 0098);
+   *     defaults to 30 minutes
+   */
+  public record TrinoPoolProperties(
+      Integer maximumPoolSize,
+      Duration borrowTimeout,
+      Duration idleTimeout,
+      Duration maxLifetime) {}
 }

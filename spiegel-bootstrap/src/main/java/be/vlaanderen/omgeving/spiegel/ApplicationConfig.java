@@ -4,12 +4,15 @@ import be.vlaanderen.omgeving.spiegel.adapter.in.rest.configuration.DeploymentIn
 import be.vlaanderen.omgeving.spiegel.adapter.in.rest.configuration.EndpointConfiguration;
 import be.vlaanderen.omgeving.spiegel.adapter.in.rest.configuration.TenantConfiguration;
 import be.vlaanderen.omgeving.spiegel.adapter.in.rest.configuration.WebAdapterConfiguration;
+import be.vlaanderen.omgeving.spiegel.adapter.out.csv.CsvTable;
 import be.vlaanderen.omgeving.spiegel.adapter.out.csv.repository.CsvColumnMapping;
 import be.vlaanderen.omgeving.spiegel.adapter.out.csv.repository.CsvResourceRepository;
+import be.vlaanderen.omgeving.spiegel.adapter.out.json.JsonReaderSettings;
 import be.vlaanderen.omgeving.spiegel.adapter.out.json.repository.JsonPointerMapping;
 import be.vlaanderen.omgeving.spiegel.adapter.out.json.repository.JsonResourceRepository;
 import be.vlaanderen.omgeving.spiegel.adapter.out.postgresql.PostgresqlMapping;
 import be.vlaanderen.omgeving.spiegel.adapter.out.postgresql.repository.PostgresqlColumnMapping;
+import be.vlaanderen.omgeving.spiegel.adapter.out.postgresql.repository.PostgresqlPoolOptions;
 import be.vlaanderen.omgeving.spiegel.adapter.out.postgresql.repository.PostgresqlResourceRepository;
 import be.vlaanderen.omgeving.spiegel.adapter.out.sparqlendpoint.repository.SparqlEndpointRepository;
 import be.vlaanderen.omgeving.spiegel.adapter.out.sparqlendpoint.repository.SparqlQueryPort;
@@ -19,6 +22,7 @@ import be.vlaanderen.omgeving.spiegel.adapter.out.sparqlendpoint.service.ListQue
 import be.vlaanderen.omgeving.spiegel.adapter.out.sparqlendpoint.service.QueryCatalog;
 import be.vlaanderen.omgeving.spiegel.adapter.out.trino.TrinoMapping;
 import be.vlaanderen.omgeving.spiegel.adapter.out.trino.repository.TrinoColumnMapping;
+import be.vlaanderen.omgeving.spiegel.adapter.out.trino.repository.TrinoPoolConfig;
 import be.vlaanderen.omgeving.spiegel.adapter.out.trino.repository.TrinoResourceRepository;
 import be.vlaanderen.omgeving.spiegel.adapter.out.xml.repository.XmlResourceRepository;
 import be.vlaanderen.omgeving.spiegel.adapter.out.xml.repository.XmlXPathMapping;
@@ -675,22 +679,28 @@ public class ApplicationConfig {
    * descriptions of every tenant that enables {@code cache-refresh} before their time-to-live ends,
    * so a request never waits for the store, and serves a stale entry for at most {@code
    * max-stale-seconds} after a failed reload. Since phase 4 the due entries of a round reload on a
-   * bounded pool of daemon workers — {@link CacheRefresher#DEFAULT_PARALLELISM} at a time, a
-   * module-local default of the bootstrap rather than a tenant setting — most urgent first, so one
-   * slow store no longer delays every other entry; the data-source timeout stays the bound on a
-   * slow reload. The bean is always present so the context stays uniform, but it starts its
-   * scheduler only when at least one tenant enables {@code cache-refresh}; without one it is inert
-   * and nothing changes.
+   * bounded pool of daemon workers, most urgent first, so one slow store no longer delays every
+   * other entry; the data-source timeout stays the bound on a slow reload. The parallelism of that
+   * worker pool is the deployment-wide {@code spiegel.cache-refresh-parallelism} (feature 071, ADR
+   * 0099) — {@link CacheRefresher#DEFAULT_PARALLELISM} when not configured, a module-local default
+   * of the bootstrap rather than a tenant setting. The bean is always present so the context stays
+   * uniform, but it starts its scheduler only when at least one tenant enables {@code
+   * cache-refresh}; without one it is inert and nothing changes.
    */
   @Bean
   CacheRefresher cacheRefresher(
       DescriptionCache descriptionCache, ObjectProvider<MeterRegistry> meterRegistry) {
+    int parallelism =
+        properties.cacheRefreshParallelism() != null
+            ? properties.cacheRefreshParallelism()
+            : CacheRefresher.DEFAULT_PARALLELISM;
     CacheRefresher refresher =
         new CacheRefresher(
             descriptionCache,
             enabledCacheRefreshSettings(),
             Clock.systemUTC(),
-            meterRegistry.getIfAvailable());
+            meterRegistry.getIfAvailable(),
+            parallelism);
     refresher.start();
     return refresher;
   }
@@ -916,7 +926,9 @@ public class ApplicationConfig {
   @Bean
   ResourceRepository resourceRepository(
       QueryCatalog queryCatalog,
-      be.vlaanderen.omgeving.spiegel.application.port.out.SecretStore secretStore) {
+      be.vlaanderen.omgeving.spiegel.application.port.out.SecretStore secretStore,
+      ObjectProvider<MeterRegistry> meterRegistry) {
+    MeterRegistry registry = meterRegistry.getIfAvailable();
     DataSourceProperties dataSource = defaultDataSource();
     if ("csv".equals(dataSource.kind())) {
       return csvRepository(dataSource);
@@ -925,10 +937,10 @@ public class ApplicationConfig {
       return jsonRepository(dataSource);
     }
     if ("postgresql".equals(dataSource.kind())) {
-      return postgresqlRepository(dataSource, secretStore);
+      return postgresqlRepository(dataSource, secretStore, registry);
     }
     if ("trino".equals(dataSource.kind())) {
-      return trinoRepository(dataSource, secretStore);
+      return trinoRepository(dataSource, secretStore, registry);
     }
     if ("xml".equals(dataSource.kind())) {
       return xmlRepository(dataSource);
@@ -947,7 +959,10 @@ public class ApplicationConfig {
    * Maps the YAML mapping of a {@code csv} data source (feature 043, FR-DS-02) to the CSV adapter's
    * own configuration type (ADR 0028, decision 4) and builds its repository. The file is read into
    * memory here, at boot: a missing or unreadable file fails the boot. When {@code reload-seconds}
-   * is set (feature 050), the repository re-reads the file when its modification time changed.
+   * is set (feature 050), the repository re-reads the file when its modification time changed. The
+   * in-memory row threshold is the configured {@code csv-max-in-memory-rows} (feature 071, ADR
+   * 0099) or the adapter's documented default {@link CsvTable#DEFAULT_MAX_IN_MEMORY_ROWS}; a
+   * negative value fails the boot here, at the mapping.
    */
   private static CsvResourceRepository csvRepository(DataSourceProperties dataSource) {
     DataSourceProperties.CsvMapping mapping = dataSource.mapping();
@@ -965,8 +980,12 @@ public class ApplicationConfig {
                             column.language(),
                             column.iri()))
                 .toList();
+    int maxInMemoryRows =
+        dataSource.csvMaxInMemoryRows() != null
+            ? dataSource.csvMaxInMemoryRows()
+            : CsvTable.DEFAULT_MAX_IN_MEMORY_ROWS;
     return new CsvResourceRepository(
-        dataSource.url(), subjectTemplate, columns, dataSource.reloadSeconds());
+        dataSource.url(), subjectTemplate, columns, dataSource.reloadSeconds(), maxInMemoryRows);
   }
 
   /**
@@ -974,7 +993,10 @@ public class ApplicationConfig {
    * adapter's own configuration type (ADR 0028, decision 4) and builds its repository. The file is
    * read into memory here, at boot: a missing or unreadable file, or a rows pointer that does not
    * point to an array, fails the boot. When {@code reload-seconds} is set (feature 050), the
-   * repository re-reads the file when its modification time changed.
+   * repository re-reads the file when its modification time changed. The stream threshold is the
+   * configured {@code json-stream-threshold-bytes} (feature 071, ADR 0099); without one the
+   * settings resolve exactly as before feature 071 — system property, environment variable,
+   * documented default. A negative threshold fails the boot here, at the mapping.
    */
   private static JsonResourceRepository jsonRepository(DataSourceProperties dataSource) {
     DataSourceProperties.JsonMapping mapping = dataSource.jsonMapping();
@@ -993,19 +1015,34 @@ public class ApplicationConfig {
                             pointer.language(),
                             pointer.iri()))
                 .toList();
+    JsonReaderSettings settings =
+        dataSource.jsonStreamThresholdBytes() != null
+            ? new JsonReaderSettings(dataSource.jsonStreamThresholdBytes())
+            : JsonReaderSettings.resolve();
     return new JsonResourceRepository(
-        dataSource.url(), rowsPointer, subjectTemplate, pointers, dataSource.reloadSeconds());
+        dataSource.url(),
+        rowsPointer,
+        subjectTemplate,
+        pointers,
+        dataSource.reloadSeconds(),
+        settings);
   }
 
   /**
    * Maps the YAML mapping of a {@code postgresql} data source (feature 046, FR-DS-02, phase 1) to
    * the PostgreSQL adapter's own configuration types (ADR 0028, decision 4) and builds its
    * repository. The mapping is validated against the database here, at boot: an unreachable
-   * database or an unknown table or column fails the boot.
+   * database or an unknown table or column fails the boot. The pool settings are the configured
+   * {@code postgresql-pool} group (feature 071, ADR 0099) mapped onto the adapter's {@link
+   * PostgresqlPoolOptions} — the documented defaults for every setting the group omits — and the
+   * pool meters its usage on the actuator's meter registry when one is present (feature 071, ADR
+   * 0099); without a registry nothing is metered and the repository behaves exactly as before. An
+   * invalid pool setting fails the boot here, at the mapping, like an invalid layout rule.
    */
   private static PostgresqlResourceRepository postgresqlRepository(
       DataSourceProperties dataSource,
-      be.vlaanderen.omgeving.spiegel.application.port.out.SecretStore secretStore) {
+      be.vlaanderen.omgeving.spiegel.application.port.out.SecretStore secretStore,
+      MeterRegistry meterRegistry) {
     DataSourceProperties.PostgresqlMapping mapping = dataSource.postgresqlMapping();
     String table = mapping != null ? mapping.table() : null;
     String subjectTemplate = mapping != null ? mapping.subjectTemplate() : null;
@@ -1026,18 +1063,47 @@ public class ApplicationConfig {
         dataSource.url() != null ? dataSource.url().toString() : null,
         new PostgresqlMapping(table, subjectTemplate, columns),
         dataSource.credentialKey(),
-        secretStore);
+        secretStore,
+        postgresqlPoolOptionsOf(dataSource),
+        meterRegistry);
+  }
+
+  /**
+   * Maps the {@code postgresql-pool} group of a data source to the adapter's {@link
+   * PostgresqlPoolOptions} (feature 071, ADR 0099): the documented defaults when the group is
+   * absent, the configured values with the defaults for every setting it omits when it is present.
+   * An invalid value (a max size below 1, a non-positive time-out) fails the boot here, at the
+   * mapping, like an invalid layout rule. Package-private so the mapping tests can pin it directly.
+   */
+  static PostgresqlPoolOptions postgresqlPoolOptionsOf(DataSourceProperties dataSource) {
+    DataSourceProperties.PostgresqlPoolProperties pool = dataSource.postgresqlPool();
+    if (pool == null) {
+      return PostgresqlPoolOptions.defaults();
+    }
+    PostgresqlPoolOptions defaults = PostgresqlPoolOptions.defaults();
+    return new PostgresqlPoolOptions(
+        pool.maxSize() != null ? pool.maxSize() : defaults.maxSize(),
+        pool.borrowTimeout() != null ? pool.borrowTimeout() : defaults.borrowTimeout(),
+        pool.validationTimeout() != null ? pool.validationTimeout() : defaults.validationTimeout(),
+        pool.idleTimeout() != null ? pool.idleTimeout() : defaults.idleTimeout(),
+        pool.maxLifetime() != null ? pool.maxLifetime() : defaults.maxLifetime());
   }
 
   /**
    * Maps the YAML mapping of a {@code trino} data source (feature 049, FR-DS-02, phase 1) to the
    * Trino adapter's own configuration types (ADR 0028, decision 4) and builds its repository. The
    * mapping is validated against the database here, at boot: an unreachable database or an unknown
-   * table or column fails the boot.
+   * table or column fails the boot. The pool settings are the configured {@code trino-pool} group
+   * (feature 071, ADR 0099) mapped onto the adapter's {@link TrinoPoolConfig} — the documented
+   * defaults for every setting the group omits — and the pool meters its usage on the actuator's
+   * meter registry when one is present (feature 071, ADR 0099); without a registry nothing is
+   * metered and the repository behaves exactly as before. An invalid pool setting fails the boot
+   * here, at the mapping, like an invalid layout rule.
    */
   private static TrinoResourceRepository trinoRepository(
       DataSourceProperties dataSource,
-      be.vlaanderen.omgeving.spiegel.application.port.out.SecretStore secretStore) {
+      be.vlaanderen.omgeving.spiegel.application.port.out.SecretStore secretStore,
+      MeterRegistry meterRegistry) {
     DataSourceProperties.TrinoMapping mapping = dataSource.trinoMapping();
     String table = mapping != null ? mapping.table() : null;
     String subjectTemplate = mapping != null ? mapping.subjectTemplate() : null;
@@ -1058,7 +1124,29 @@ public class ApplicationConfig {
         dataSource.url() != null ? dataSource.url().toString() : null,
         new TrinoMapping(table, subjectTemplate, columns),
         dataSource.credentialKey(),
-        secretStore);
+        secretStore,
+        trinoPoolConfigOf(dataSource),
+        meterRegistry);
+  }
+
+  /**
+   * Maps the {@code trino-pool} group of a data source to the adapter's {@link TrinoPoolConfig}
+   * (feature 071, ADR 0099): the documented defaults when the group is absent, the configured
+   * values with the defaults for every setting it omits when it is present. An invalid value (a
+   * pool size below 1, a non-positive time-out) fails the boot here, at the mapping, like an
+   * invalid layout rule. Package-private so the mapping tests can pin it directly.
+   */
+  static TrinoPoolConfig trinoPoolConfigOf(DataSourceProperties dataSource) {
+    DataSourceProperties.TrinoPoolProperties pool = dataSource.trinoPool();
+    if (pool == null) {
+      return TrinoPoolConfig.defaults();
+    }
+    TrinoPoolConfig defaults = TrinoPoolConfig.defaults();
+    return new TrinoPoolConfig(
+        pool.maximumPoolSize() != null ? pool.maximumPoolSize() : defaults.maximumPoolSize(),
+        pool.borrowTimeout() != null ? pool.borrowTimeout() : defaults.borrowTimeout(),
+        pool.idleTimeout() != null ? pool.idleTimeout() : defaults.idleTimeout(),
+        pool.maxLifetime() != null ? pool.maxLifetime() : defaults.maxLifetime());
   }
 
   /**

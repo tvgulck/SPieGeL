@@ -1,6 +1,7 @@
 package be.vlaanderen.omgeving.spiegel.adapter.out.trino.repository;
 
 import be.vlaanderen.omgeving.spiegel.application.port.out.SecretStore;
+import io.micrometer.core.instrument.MeterRegistry;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Proxy;
 import java.sql.Connection;
@@ -9,6 +10,7 @@ import java.sql.SQLException;
 import java.util.ArrayDeque;
 import java.util.Deque;
 import java.util.Properties;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.locks.Condition;
 import java.util.concurrent.locks.ReentrantLock;
@@ -50,8 +52,44 @@ import java.util.function.LongSupplier;
  * <p>{@link #close()} closes every idle physical connection and refuses new borrows; a connection
  * still borrowed when the pool closes is physically closed when it is returned, so nothing leaks.
  * The pool is closed through {@link TrinoResourceRepository#close()}.
+ *
+ * <p>Since feature 071 (ADR 0099) the pool meters its usage on a Micrometer registry, following the
+ * pattern of ADR 0075: every successful borrow increments the counter {@value #BORROWS_METER} and
+ * records its acquisition time on the timer {@value #BORROW_WAIT_METER}, a borrow that fails
+ * because no connection became available within the borrow time-out increments {@value
+ * #EXHAUSTIONS_METER}, and a connection physically closed because it was idle too long or past its
+ * maximum lifetime increments {@value #EVICTIONS_METER} — all tagged {@code kind=trino}. The
+ * registry is optional: {@code null} meters nothing and the pool behaves exactly as before.
  */
 public final class TrinoConnectionPool implements AutoCloseable {
+
+  /** The counter of successful borrows, tagged {@code kind=trino} (feature 071, ADR 0099). */
+  public static final String BORROWS_METER = "spiegel.pool.borrows";
+
+  /**
+   * The timer of a borrow's acquisition time — from the call until the logical connection is handed
+   * out; near zero when the pool serves from idle, up to the borrow time-out when it was exhausted
+   * — tagged {@code kind=trino} (feature 071, ADR 0099).
+   */
+  public static final String BORROW_WAIT_METER = "spiegel.pool.borrow.wait";
+
+  /**
+   * The counter of borrows that failed because no connection became available within the borrow
+   * time-out, tagged {@code kind=trino} (feature 071, ADR 0099).
+   */
+  public static final String EXHAUSTIONS_METER = "spiegel.pool.exhaustions";
+
+  /**
+   * The counter of connections physically closed because they were idle too long or past their
+   * maximum lifetime, tagged {@code kind=trino} (feature 071, ADR 0099).
+   */
+  public static final String EVICTIONS_METER = "spiegel.pool.evictions";
+
+  /** The tag that distinguishes this pool's meters from the PostgreSQL pool's. */
+  private static final String KIND_TAG = "kind";
+
+  /** This pool's kind tag value. */
+  private static final String KIND = "trino";
 
   /**
    * Opens a fresh physical connection. Package-private so tests can inject a counting provider; the
@@ -85,6 +123,7 @@ public final class TrinoConnectionPool implements AutoCloseable {
   private final long idleTimeoutNanos;
   private final long maxLifetimeNanos;
   private final LongSupplier nanoTime;
+  private final MeterRegistry registry;
 
   private final ReentrantLock lock = new ReentrantLock();
   private final Condition returned = lock.newCondition();
@@ -118,7 +157,28 @@ public final class TrinoConnectionPool implements AutoCloseable {
    */
   public TrinoConnectionPool(
       String jdbcUrl, String credentialKey, SecretStore secretStore, TrinoPoolConfig config) {
-    this(providerOf(jdbcUrl, credentialKey, secretStore), config);
+    this(jdbcUrl, credentialKey, secretStore, config, null);
+  }
+
+  /**
+   * Creates a pool with the given settings, metering its usage on the given registry (feature 071,
+   * ADR 0099). The credential key is resolved once, here, and every physical connection is opened
+   * with those credentials.
+   *
+   * @param jdbcUrl the JDBC URL, e.g. {@code jdbc:trino://trino.example.org:8080/mycatalog}
+   * @param credentialKey the key of the {@code username:password} secret; may be {@code null}
+   * @param secretStore the platform's secret store; may be {@code null}
+   * @param config the pool settings
+   * @param registry the meter registry for the pool metrics; {@code null} meters nothing and the
+   *     pool behaves exactly as without one
+   */
+  public TrinoConnectionPool(
+      String jdbcUrl,
+      String credentialKey,
+      SecretStore secretStore,
+      TrinoPoolConfig config,
+      MeterRegistry registry) {
+    this(providerOf(jdbcUrl, credentialKey, secretStore), config, System::nanoTime, registry);
   }
 
   /** Creates a pool over an injected provider; package-private for tests. */
@@ -132,12 +192,25 @@ public final class TrinoConnectionPool implements AutoCloseable {
    * tests.
    */
   TrinoConnectionPool(ConnectionProvider provider, TrinoPoolConfig config, LongSupplier nanoTime) {
+    this(provider, config, nanoTime, null);
+  }
+
+  /**
+   * Creates a pool over an injected provider with an injectable ticker and a meter registry;
+   * package-private for tests.
+   */
+  TrinoConnectionPool(
+      ConnectionProvider provider,
+      TrinoPoolConfig config,
+      LongSupplier nanoTime,
+      MeterRegistry registry) {
     this.provider = provider;
     this.maximumPoolSize = config.maximumPoolSize();
     this.borrowTimeoutNanos = config.borrowTimeout().toNanos();
     this.idleTimeoutNanos = config.idleTimeout().toNanos();
     this.maxLifetimeNanos = config.maxLifetime().toNanos();
     this.nanoTime = nanoTime;
+    this.registry = registry;
   }
 
   private static ConnectionProvider providerOf(
@@ -158,7 +231,8 @@ public final class TrinoConnectionPool implements AutoCloseable {
    *     when the driver refuses a fresh connection
    */
   public Connection getConnection() throws SQLException {
-    long deadline = nanoTime.getAsLong() + borrowTimeoutNanos;
+    long startedAt = nanoTime.getAsLong();
+    long deadline = startedAt + borrowTimeoutNanos;
     lock.lock();
     try {
       while (true) {
@@ -169,12 +243,11 @@ public final class TrinoConnectionPool implements AutoCloseable {
         if (pooled != null) {
           if (isExpired(pooled, nanoTime.getAsLong())) {
             // Idle too long or past its maximum lifetime: physically close it, never hand it out.
-            physicalCount--;
-            closeQuietly(pooled.physical);
+            evictLocked(pooled);
             continue;
           }
           if (isUsable(pooled.physical)) {
-            return logical(pooled);
+            return handOut(pooled, startedAt);
           }
           // A physically closed connection is discarded, never handed out again; its slot frees.
           physicalCount--;
@@ -187,6 +260,10 @@ public final class TrinoConnectionPool implements AutoCloseable {
         }
         long remaining = deadline - nanoTime.getAsLong();
         if (remaining <= 0) {
+          if (registry != null) {
+            // The pool was exhausted and no connection became available within the borrow timeout.
+            registry.counter(EXHAUSTIONS_METER, KIND_TAG, KIND).increment();
+          }
           throw new SQLException(
               "The trino connection pool is exhausted: no connection became available within the"
                   + " borrow timeout.");
@@ -223,10 +300,37 @@ public final class TrinoConnectionPool implements AutoCloseable {
         closeQuietly(fresh);
         throw new SQLException("The trino connection pool is closed.");
       }
-      return logical(new PooledConnection(fresh, nanoTime.getAsLong()));
+      return handOut(new PooledConnection(fresh, nanoTime.getAsLong()), startedAt);
     } finally {
       lock.unlock();
     }
+  }
+
+  /**
+   * Hands a pooled connection out as a logical one, metering the borrow and its acquisition time
+   * (feature 071, ADR 0099).
+   */
+  private Connection handOut(PooledConnection pooled, long startedAtNanos) {
+    if (registry != null) {
+      registry.counter(BORROWS_METER, KIND_TAG, KIND).increment();
+      registry
+          .timer(BORROW_WAIT_METER, KIND_TAG, KIND)
+          .record(nanoTime.getAsLong() - startedAtNanos, TimeUnit.NANOSECONDS);
+    }
+    return logical(pooled);
+  }
+
+  /**
+   * Physically closes a connection that expired — idle too long or past its maximum lifetime —
+   * frees its slot and meters the eviction (feature 071, ADR 0099). Used only at the expiry checks,
+   * never for a broken connection or a close drain, which are not evictions. The lock must be held.
+   */
+  private void evictLocked(PooledConnection pooled) {
+    if (registry != null) {
+      registry.counter(EVICTIONS_METER, KIND_TAG, KIND).increment();
+    }
+    physicalCount--;
+    closeQuietly(pooled.physical);
   }
 
   /**
@@ -237,7 +341,13 @@ public final class TrinoConnectionPool implements AutoCloseable {
   private void release(PooledConnection pooled) {
     lock.lock();
     try {
-      if (closed || isLifetimeExpired(pooled, nanoTime.getAsLong()) || !isUsable(pooled.physical)) {
+      if (closed) {
+        physicalCount--;
+        closeQuietly(pooled.physical);
+      } else if (isLifetimeExpired(pooled, nanoTime.getAsLong())) {
+        // Lived too long: physically close it instead of returning it to the pool.
+        evictLocked(pooled);
+      } else if (!isUsable(pooled.physical)) {
         physicalCount--;
         closeQuietly(pooled.physical);
       } else {

@@ -351,10 +351,12 @@ public class CsvResourceRepository implements ResourceRepository {
   }
 
   /**
-   * Whether queries stream the file instead of serving an in-memory index (feature 065); visible
-   * for testing and diagnostics.
+   * Whether queries stream the file instead of serving an in-memory index (feature 065, ADR 0093):
+   * {@code true} when the file exceeded the in-memory row threshold. Public since feature 071 (ADR
+   * 0099) so the bootstrap's wiring tests and operational tooling can observe the mode, mirroring
+   * {@code JsonResourceRepository.isStreaming()}.
    */
-  boolean isStreaming() {
+  public boolean isStreaming() {
     return rowsBySubject == null;
   }
 }

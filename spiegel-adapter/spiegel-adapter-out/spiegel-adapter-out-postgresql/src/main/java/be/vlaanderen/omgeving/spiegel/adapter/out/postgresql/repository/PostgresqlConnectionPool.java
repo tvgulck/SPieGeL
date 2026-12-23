@@ -1,6 +1,7 @@
 package be.vlaanderen.omgeving.spiegel.adapter.out.postgresql.repository;
 
 import be.vlaanderen.omgeving.spiegel.application.port.out.SecretStore;
+import io.micrometer.core.instrument.MeterRegistry;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Proxy;
 import java.sql.Connection;
@@ -42,8 +43,44 @@ import java.util.function.LongSupplier;
  * (also {@code true} once the logical connection is returned). Borrowing after {@link #close()}
  * fails with a {@link SQLException}; connections still borrowed when the pool closes are physically
  * closed when they are returned.
+ *
+ * <p>Since feature 071 (ADR 0099) the pool meters its usage on a Micrometer registry, following the
+ * pattern of ADR 0075: every successful borrow increments the counter {@value #BORROWS_METER} and
+ * records its acquisition time on the timer {@value #BORROW_WAIT_METER}, a borrow that fails
+ * because no connection became available within the borrow time-out increments {@value
+ * #EXHAUSTIONS_METER}, and a connection physically closed because it was idle too long or past its
+ * maximum lifetime increments {@value #EVICTIONS_METER} — all tagged {@code kind=postgresql}. The
+ * registry is optional: {@code null} meters nothing and the pool behaves exactly as before.
  */
 public final class PostgresqlConnectionPool implements AutoCloseable {
+
+  /** The counter of successful borrows, tagged {@code kind=postgresql} (feature 071, ADR 0099). */
+  public static final String BORROWS_METER = "spiegel.pool.borrows";
+
+  /**
+   * The timer of a borrow's acquisition time — from the call until the logical connection is handed
+   * out; near zero when the pool serves from idle, up to the borrow time-out when it was exhausted
+   * — tagged {@code kind=postgresql} (feature 071, ADR 0099).
+   */
+  public static final String BORROW_WAIT_METER = "spiegel.pool.borrow.wait";
+
+  /**
+   * The counter of borrows that failed because no connection became available within the borrow
+   * time-out, tagged {@code kind=postgresql} (feature 071, ADR 0099).
+   */
+  public static final String EXHAUSTIONS_METER = "spiegel.pool.exhaustions";
+
+  /**
+   * The counter of connections physically closed because they were idle too long or past their
+   * maximum lifetime, tagged {@code kind=postgresql} (feature 071, ADR 0099).
+   */
+  public static final String EVICTIONS_METER = "spiegel.pool.evictions";
+
+  /** The tag that distinguishes this pool's meters from the Trino pool's. */
+  private static final String KIND_TAG = "kind";
+
+  /** This pool's kind tag value. */
+  private static final String KIND = "postgresql";
 
   /**
    * A physical connection with the timestamps eviction needs: when it was opened (for the maximum
@@ -67,14 +104,15 @@ public final class PostgresqlConnectionPool implements AutoCloseable {
   private final SecretStore secretStore;
   private final PostgresqlPoolOptions options;
   private final LongSupplier nanoTime;
+  private final MeterRegistry registry;
   private final BlockingQueue<PooledConnection> idle;
   private final AtomicInteger physicalCount = new AtomicInteger();
   private final AtomicInteger totalCreated = new AtomicInteger();
   private final AtomicBoolean closed = new AtomicBoolean();
 
   /**
-   * Creates a pool for the given JDBC URL and credentials. The pool opens no connection until the
-   * first {@link #borrow()}.
+   * Creates a pool for the given JDBC URL and credentials, without metrics. The pool opens no
+   * connection until the first {@link #borrow()}.
    *
    * @param jdbcUrl the JDBC URL, e.g. {@code jdbc:postgresql://db.example.org:5432/mydb}
    * @param credentialKey the key of the {@code username:password} secret; may be {@code null}
@@ -86,12 +124,32 @@ public final class PostgresqlConnectionPool implements AutoCloseable {
       String credentialKey,
       SecretStore secretStore,
       PostgresqlPoolOptions options) {
-    this(jdbcUrl, credentialKey, secretStore, options, System::nanoTime);
+    this(jdbcUrl, credentialKey, secretStore, options, (MeterRegistry) null);
+  }
+
+  /**
+   * Creates a pool for the given JDBC URL and credentials, metering its usage on the given registry
+   * (feature 071, ADR 0099). The pool opens no connection until the first {@link #borrow()}.
+   *
+   * @param jdbcUrl the JDBC URL, e.g. {@code jdbc:postgresql://db.example.org:5432/mydb}
+   * @param credentialKey the key of the {@code username:password} secret; may be {@code null}
+   * @param secretStore the platform's secret store; may be {@code null}
+   * @param options the pool size, time-outs and eviction settings; must not be {@code null}
+   * @param registry the meter registry for the pool metrics; {@code null} meters nothing and the
+   *     pool behaves exactly as without one
+   */
+  public PostgresqlConnectionPool(
+      String jdbcUrl,
+      String credentialKey,
+      SecretStore secretStore,
+      PostgresqlPoolOptions options,
+      MeterRegistry registry) {
+    this(jdbcUrl, credentialKey, secretStore, options, System::nanoTime, registry);
   }
 
   /**
    * Creates a pool with an injectable ticker standing in for {@link System#nanoTime()}, so tests
-   * can advance time by hand instead of sleeping. Package-private: the public constructor uses the
+   * can advance time by hand instead of sleeping. Package-private: the public constructors use the
    * system ticker.
    */
   PostgresqlConnectionPool(
@@ -100,6 +158,17 @@ public final class PostgresqlConnectionPool implements AutoCloseable {
       SecretStore secretStore,
       PostgresqlPoolOptions options,
       LongSupplier nanoTime) {
+    this(jdbcUrl, credentialKey, secretStore, options, nanoTime, null);
+  }
+
+  /** Creates a pool with an injectable ticker and a meter registry; package-private for tests. */
+  PostgresqlConnectionPool(
+      String jdbcUrl,
+      String credentialKey,
+      SecretStore secretStore,
+      PostgresqlPoolOptions options,
+      LongSupplier nanoTime,
+      MeterRegistry registry) {
     if (options == null) {
       throw new IllegalArgumentException("The postgresql pool options must not be null.");
     }
@@ -108,6 +177,7 @@ public final class PostgresqlConnectionPool implements AutoCloseable {
     this.secretStore = secretStore;
     this.options = options;
     this.nanoTime = nanoTime;
+    this.registry = registry;
     // The queue never holds more than maxSize connections (there are never more physical
     // connections than maxSize), so a returning connection always fits.
     this.idle = new ArrayBlockingQueue<>(options.maxSize());
@@ -124,7 +194,8 @@ public final class PostgresqlConnectionPool implements AutoCloseable {
    *     when the driver refuses a new physical connection
    */
   public Connection borrow() throws SQLException {
-    long deadline = nanoTime.getAsLong() + options.borrowTimeout().toNanos();
+    long startedAt = nanoTime.getAsLong();
+    long deadline = startedAt + options.borrowTimeout().toNanos();
     while (true) {
       if (closed.get()) {
         throw new SQLException("The postgresql connection pool is closed.");
@@ -134,7 +205,7 @@ public final class PostgresqlConnectionPool implements AutoCloseable {
         pooled = tryGrow();
         if (pooled != null) {
           // A fresh connection needs no validation and has just been created: not expired.
-          return wrap(pooled);
+          return handOut(pooled, startedAt);
         }
         // The pool is exhausted: wait for a connection to be returned.
         long remaining = deadline - nanoTime.getAsLong();
@@ -155,16 +226,30 @@ public final class PostgresqlConnectionPool implements AutoCloseable {
       if (isExpired(pooled, nanoTime.getAsLong())) {
         // Idle too long or past its maximum lifetime: physically close it, never hand it out;
         // discarding frees room for a fresh one on the next round.
-        discard(pooled.physical);
+        evict(pooled);
         continue;
       }
       if (isUsable(pooled.physical)) {
-        return wrap(pooled);
+        return handOut(pooled, startedAt);
       }
       // A connection the database has meanwhile closed: discard it and try again; discarding
       // frees room for a fresh one on the next round.
       discard(pooled.physical);
     }
+  }
+
+  /**
+   * Hands a pooled connection out as a logical one, metering the borrow and its acquisition time
+   * (feature 071, ADR 0099).
+   */
+  private Connection handOut(PooledConnection pooled, long startedAtNanos) {
+    if (registry != null) {
+      registry.counter(BORROWS_METER, KIND_TAG, KIND).increment();
+      registry
+          .timer(BORROW_WAIT_METER, KIND_TAG, KIND)
+          .record(nanoTime.getAsLong() - startedAtNanos, TimeUnit.NANOSECONDS);
+    }
+    return wrap(pooled);
   }
 
   /**
@@ -228,6 +313,18 @@ public final class PostgresqlConnectionPool implements AutoCloseable {
   }
 
   /**
+   * Physically closes a connection that expired — idle too long or past its maximum lifetime —
+   * frees its slot and meters the eviction (feature 071, ADR 0099). Used only at the expiry checks,
+   * never for a broken connection or a close drain, which are not evictions.
+   */
+  private void evict(PooledConnection pooled) {
+    if (registry != null) {
+      registry.counter(EVICTIONS_METER, KIND_TAG, KIND).increment();
+    }
+    discard(pooled.physical);
+  }
+
+  /**
    * Returns a physical connection to the pool, or physically closes it when the pool has closed,
    * the connection has lived past its maximum lifetime, or the connection is no longer open. Called
    * by the logical connection's {@code close()}.
@@ -239,7 +336,7 @@ public final class PostgresqlConnectionPool implements AutoCloseable {
     }
     if (isLifetimeExpired(pooled, nanoTime.getAsLong())) {
       // Lived too long: physically close it instead of returning it to the pool.
-      discard(pooled.physical);
+      evict(pooled);
       return;
     }
     try {
@@ -289,6 +386,10 @@ public final class PostgresqlConnectionPool implements AutoCloseable {
   }
 
   private SQLException timeoutException() {
+    if (registry != null) {
+      // The pool was exhausted and no connection became available within the borrow time-out.
+      registry.counter(EXHAUSTIONS_METER, KIND_TAG, KIND).increment();
+    }
     Duration timeout = options.borrowTimeout();
     String text =
         timeout.toMillis() % 1000 == 0 ? timeout.getSeconds() + " s" : timeout.toMillis() + " ms";

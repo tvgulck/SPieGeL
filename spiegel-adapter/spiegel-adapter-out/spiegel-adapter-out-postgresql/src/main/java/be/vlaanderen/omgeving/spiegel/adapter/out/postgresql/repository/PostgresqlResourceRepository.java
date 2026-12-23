@@ -7,6 +7,7 @@ import be.vlaanderen.omgeving.spiegel.model.Profile;
 import be.vlaanderen.omgeving.spiegel.model.SpResource;
 import be.vlaanderen.omgeving.spiegel.model.UserContext;
 import be.vlaanderen.omgeving.spiegel.model.exception.SourceException;
+import io.micrometer.core.instrument.MeterRegistry;
 import java.net.URI;
 import java.net.URISyntaxException;
 import java.sql.Connection;
@@ -72,8 +73,9 @@ public class PostgresqlResourceRepository implements ResourceRepository, AutoClo
 
   /**
    * Validates the mapping against the database and prepares the lookup query, with the documented
-   * default pool options (feature 063, ADR 0091). This is the constructor the bootstrap wires (its
-   * signature is unchanged since feature 046).
+   * default pool options (feature 063, ADR 0091) and without metrics. Its signature is unchanged
+   * since feature 046; since feature 071 (ADR 0099) the bootstrap wires the six-argument
+   * constructor below, which also carries the configured pool options and the meter registry.
    *
    * @param jdbcUrl the JDBC URL of the data source, e.g. {@code
    *     jdbc:postgresql://db.example.org:5432/mydb}
@@ -91,8 +93,9 @@ public class PostgresqlResourceRepository implements ResourceRepository, AutoClo
 
   /**
    * Validates the mapping against the database and prepares the lookup query, with explicit pool
-   * options (feature 063, ADR 0091). The pool options are module-local: the bootstrap cannot yet
-   * supply them from {@code application.yml}, so it uses the defaulting constructor above.
+   * options (feature 063, ADR 0091) and without metrics. The pool options are module-local: the
+   * bootstrap cannot yet supply them from {@code application.yml}, so it uses the defaulting
+   * constructor above.
    *
    * @param jdbcUrl the JDBC URL of the data source, e.g. {@code
    *     jdbc:postgresql://db.example.org:5432/mydb}
@@ -110,6 +113,33 @@ public class PostgresqlResourceRepository implements ResourceRepository, AutoClo
       String credentialKey,
       SecretStore secretStore,
       PostgresqlPoolOptions poolOptions) {
+    this(jdbcUrl, mapping, credentialKey, secretStore, poolOptions, null);
+  }
+
+  /**
+   * Validates the mapping against the database and prepares the lookup query, with explicit pool
+   * options (feature 063, ADR 0091) and a meter registry for the pool metrics (feature 071, ADR
+   * 0099); {@code null} meters nothing and the repository behaves exactly as without one. This is
+   * the constructor the bootstrap wires since feature 071.
+   *
+   * @param jdbcUrl the JDBC URL of the data source, e.g. {@code
+   *     jdbc:postgresql://db.example.org:5432/mydb}
+   * @param mapping the table mapping: table, subject-template and column-to-predicate mappings
+   * @param credentialKey the key of the {@code username:password} secret in the platform's secret
+   *     store; may be {@code null}
+   * @param secretStore the platform's secret store; may be {@code null}
+   * @param poolOptions the pool size and time-outs of the connection pool
+   * @param meterRegistry the meter registry for the pool metrics; may be {@code null}
+   * @throws SourceException when the mapping is incomplete or invalid, or when the database cannot
+   *     be reached or does not have the mapped table or columns
+   */
+  public PostgresqlResourceRepository(
+      String jdbcUrl,
+      PostgresqlMapping mapping,
+      String credentialKey,
+      SecretStore secretStore,
+      PostgresqlPoolOptions poolOptions,
+      MeterRegistry meterRegistry) {
     if (jdbcUrl == null || jdbcUrl.isBlank()) {
       throw new SourceException("The postgresql data source has no JDBC url.", null);
     }
@@ -161,7 +191,9 @@ public class PostgresqlResourceRepository implements ResourceRepository, AutoClo
 
     // The pool is created only once the mapping itself is valid, so a mapping error leaks no
     // connections.
-    this.pool = new PostgresqlConnectionPool(jdbcUrl, credentialKey, secretStore, poolOptions);
+    this.pool =
+        new PostgresqlConnectionPool(
+            jdbcUrl, credentialKey, secretStore, poolOptions, meterRegistry);
 
     // Fail fast: a probe query proves the table and every referenced column exist. The probe
     // borrows from the pool and returns the connection, which the first query then reuses.
