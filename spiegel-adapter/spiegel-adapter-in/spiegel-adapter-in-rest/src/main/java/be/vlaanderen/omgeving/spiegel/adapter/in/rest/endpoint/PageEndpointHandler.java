@@ -5,6 +5,7 @@ import be.vlaanderen.omgeving.spiegel.adapter.in.rest.configuration.EndpointConf
 import be.vlaanderen.omgeving.spiegel.adapter.in.rest.configuration.TenantConfiguration;
 import be.vlaanderen.omgeving.spiegel.adapter.in.rest.metrics.MetricsRecorder;
 import be.vlaanderen.omgeving.spiegel.adapter.in.rest.model.exception.NotAcceptableException;
+import be.vlaanderen.omgeving.spiegel.adapter.in.rest.refresh.ParallelRefreshRunner;
 import be.vlaanderen.omgeving.spiegel.application.port.out.QueryResult;
 import be.vlaanderen.omgeving.spiegel.model.UserContext;
 import io.micrometer.core.instrument.MeterRegistry;
@@ -55,11 +56,23 @@ import org.thymeleaf.spring6.SpringTemplateEngine;
  * successful refresh starts a new freshness interval and clears the failure. Without {@code
  * cache-refresh} nothing changes: every block is computed on the first request and lives until the
  * end of the boot.
+ *
+ * <p>Since feature 077 (NFR-PERF-02 phase 5, ADR 0105) a round no longer re-runs its due blocks
+ * serially on the scheduler thread: it collects them, prioritises them by their expiry (ties broken
+ * by the block name) and reloads them on a bounded pool of daemon workers — {@link
+ * ParallelRefreshRunner#DEFAULT_PARALLELISM} by default, a module-local constant rather than a
+ * tenant setting — so one slow block query no longer delays the other due blocks. The round still
+ * returns only when all of its reloads are done, so it waits for its slowest reload, bounded by the
+ * data-source timeout exactly as a serial round was. The tick, the refresh-ahead window, the
+ * stale-if-error bound, the drop and the failure metering are unchanged.
  */
 public class PageEndpointHandler implements AutoCloseable {
 
   /** The default interval between two refresh rounds (feature 059): one second. */
   public static final long DEFAULT_TICK_SECONDS = 1;
+
+  /** The worker-thread name prefix of the block refresh pool (feature 077, ADR 0105). */
+  private static final String REFRESH_WORKER_PREFIX = "spiegel-front-page-blocks-refresh-worker-";
 
   private static final Logger log = LoggerFactory.getLogger(PageEndpointHandler.class);
 
@@ -72,6 +85,7 @@ public class PageEndpointHandler implements AutoCloseable {
   private final ContentNegotiator negotiator = new ContentNegotiator();
   private final LanguageNegotiator languageNegotiator = new LanguageNegotiator();
   private final SpringTemplateEngine templateEngine;
+  private final ParallelRefreshRunner refreshRunner;
 
   /** The block results of this boot, keyed by block name (NFR-OPS-03: served from the cache). */
   private final Map<String, BlockEntry> blockCache = new ConcurrentHashMap<>();
@@ -97,7 +111,8 @@ public class PageEndpointHandler implements AutoCloseable {
 
   /**
    * Creates the handler with the given clock and meter registry (a manual clock and a simple
-   * registry in tests, so the background refresh can be tested without waiting).
+   * registry in tests, so the background refresh can be tested without waiting), and the default
+   * refresh parallelism of {@link ParallelRefreshRunner#DEFAULT_PARALLELISM} due blocks.
    *
    * @param tenant the tenant, for the blocks and the cache-refresh settings
    * @param endpoint the page endpoint
@@ -115,6 +130,40 @@ public class PageEndpointHandler implements AutoCloseable {
       DatasetStatistics statistics,
       Clock clock,
       MeterRegistry registry) {
+    this(
+        tenant,
+        endpoint,
+        binding,
+        templateEngine,
+        statistics,
+        clock,
+        registry,
+        ParallelRefreshRunner.DEFAULT_PARALLELISM);
+  }
+
+  /**
+   * Creates the handler with the given clock, meter registry and refresh parallelism (feature 077,
+   * ADR 0105: the maximum number of due blocks reloaded at the same time; {@link
+   * ParallelRefreshRunner#DEFAULT_PARALLELISM} in the wiring, so no call site changes).
+   *
+   * @param tenant the tenant, for the blocks and the cache-refresh settings
+   * @param endpoint the page endpoint
+   * @param binding the endpoint's data source; {@code null} reports every block as failed
+   * @param templateEngine the template engine of the HTML answer
+   * @param statistics the derived dataset statistics shared with the well-known description
+   * @param clock the clock that times the cached blocks and the refresh rounds
+   * @param registry the meter registry for the refresh-failure counter; {@code null} meters nothing
+   * @param parallelism the maximum number of due blocks reloaded at the same time, at least 1
+   */
+  public PageEndpointHandler(
+      TenantConfiguration tenant,
+      EndpointConfiguration endpoint,
+      DataSourceBinding binding,
+      SpringTemplateEngine templateEngine,
+      DatasetStatistics statistics,
+      Clock clock,
+      MeterRegistry registry,
+      int parallelism) {
     this.tenant = tenant;
     this.endpoint = endpoint;
     this.binding = binding;
@@ -122,6 +171,7 @@ public class PageEndpointHandler implements AutoCloseable {
     this.statistics = statistics;
     this.clock = clock;
     this.registry = registry;
+    this.refreshRunner = new ParallelRefreshRunner(REFRESH_WORKER_PREFIX, parallelism);
   }
 
   /** The outcome of one front-page block: its entries, or that it failed. */
@@ -373,13 +423,21 @@ public class PageEndpointHandler implements AutoCloseable {
   }
 
   /**
-   * One refresh round (feature 059, ADR 0087): re-runs every cached block of the tenant that comes
-   * within {@code refreshAheadSeconds} of its {@code ttlSeconds} expiry, so a request hits a fresh
-   * block. A failed re-run keeps serving the previous outcome (stale-if-error) and is not retried
-   * within the stale window; after {@code maxStaleSeconds} the block is dropped and the next
-   * request re-runs it synchronously, like any cache miss. Called by the scheduler on each tick;
-   * public so a test can invoke it directly with a manual clock, without waiting. Does nothing when
-   * the refresh is disabled or no block is cached yet (the first request computes them).
+   * One refresh round (feature 059, ADR 0087; parallel since feature 077, ADR 0105): re-runs every
+   * cached block of the tenant that comes within {@code refreshAheadSeconds} of its {@code
+   * ttlSeconds} expiry, so a request hits a fresh block. A failed re-run keeps serving the previous
+   * outcome (stale-if-error) and is not retried within the stale window; after {@code
+   * maxStaleSeconds} the block is dropped and the next request re-runs it synchronously, like any
+   * cache miss. Called by the scheduler on each tick; public so a test can invoke it directly with
+   * a manual clock, without waiting. Does nothing when the refresh is disabled or no block is
+   * cached yet (the first request computes them).
+   *
+   * <p>The policy decisions stay on the calling thread and use the round's single clock reading:
+   * the stale blocks whose bound has passed are dropped inline, immediately, and never wait for a
+   * worker. The due blocks are then collected with their expiry as deadline and reloaded on the
+   * bounded worker pool, most urgent first (feature 077, ADR 0105); the round returns when all of
+   * them are done, so it waits for its slowest reload — bounded by the data-source timeout — not
+   * for the sum of them.
    */
   public void refreshDue() {
     if (!refreshEnabled()) {
@@ -387,6 +445,7 @@ public class PageEndpointHandler implements AutoCloseable {
     }
     TenantConfiguration.CacheRefresh refresh = tenant.cacheRefresh();
     long now = clock.millis();
+    List<ParallelRefreshRunner.DueReload> due = new ArrayList<>();
     for (TenantConfiguration.Block block : tenant.blocks()) {
       BlockEntry entry = blockCache.get(block.name());
       if (entry == null) {
@@ -411,8 +470,15 @@ public class PageEndpointHandler implements AutoCloseable {
       if (now < refreshFrom) {
         continue;
       }
-      reloadBlock(block, now, refresh);
+      // Due: prioritised by the block's expiry (feature 077, ADR 0105), ties broken by the block
+      // name so the order is deterministic.
+      due.add(
+          new ParallelRefreshRunner.DueReload(
+              block.name(),
+              entry.storedAtMillis() + refresh.ttlSeconds() * 1000,
+              () -> reloadBlock(block, now, refresh)));
     }
+    refreshRunner.runAll(due);
   }
 
   /** Re-runs one due block and stores the fresh outcome back into the cache. */
@@ -452,12 +518,15 @@ public class PageEndpointHandler implements AutoCloseable {
     }
   }
 
-  /** Stops the background refresh. */
+  /**
+   * Stops the background refresh: the scheduler of the rounds and the worker pool of the reloads.
+   */
   @Override
   public void close() {
     if (scheduler != null) {
       scheduler.shutdown();
     }
+    refreshRunner.close();
   }
 
   /**

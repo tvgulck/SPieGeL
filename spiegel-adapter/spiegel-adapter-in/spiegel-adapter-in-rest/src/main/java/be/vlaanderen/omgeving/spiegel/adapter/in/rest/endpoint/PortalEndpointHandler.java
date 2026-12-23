@@ -5,6 +5,7 @@ import be.vlaanderen.omgeving.spiegel.adapter.in.rest.configuration.EndpointConf
 import be.vlaanderen.omgeving.spiegel.adapter.in.rest.configuration.TenantConfiguration;
 import be.vlaanderen.omgeving.spiegel.adapter.in.rest.metrics.MetricsRecorder;
 import be.vlaanderen.omgeving.spiegel.adapter.in.rest.model.exception.NotAcceptableException;
+import be.vlaanderen.omgeving.spiegel.adapter.in.rest.refresh.ParallelRefreshRunner;
 import be.vlaanderen.omgeving.spiegel.application.port.out.QueryResult;
 import be.vlaanderen.omgeving.spiegel.model.UserContext;
 import io.micrometer.core.instrument.MeterRegistry;
@@ -59,11 +60,21 @@ import org.thymeleaf.spring6.SpringTemplateEngine;
  * tagged by tenant; a successful refresh starts a new freshness interval and clears the failure.
  * Without {@code cache-refresh} nothing changes: the discovery is computed on the first request and
  * lives until the end of the boot.
+ *
+ * <p>Since feature 077 (NFR-PERF-02 phase 5, ADR 0105) the round runs its due reload through the
+ * same bounded, deadline-prioritised worker pool as the other web-adapter refreshes ({@link
+ * ParallelRefreshRunner}): the discovery is this cache's single cached value, so a round has at
+ * most one due reload and the bound and the order apply trivially — the round still returns only
+ * when the reload is done, bounded by the data-source timeout exactly as before. The tick, the
+ * refresh-ahead window, the stale-if-error bound, the drop and the failure metering are unchanged.
  */
 public class PortalEndpointHandler implements AutoCloseable {
 
   /** The default interval between two refresh rounds (feature 059): one second. */
   public static final long DEFAULT_TICK_SECONDS = 1;
+
+  /** The worker-thread name prefix of the discovery refresh pool (feature 077, ADR 0105). */
+  private static final String REFRESH_WORKER_PREFIX = "spiegel-portal-discovery-refresh-worker-";
 
   private static final Logger log = LoggerFactory.getLogger(PortalEndpointHandler.class);
 
@@ -79,6 +90,7 @@ public class PortalEndpointHandler implements AutoCloseable {
   private final ContentNegotiator negotiator = new ContentNegotiator();
   private final LanguageNegotiator languageNegotiator = new LanguageNegotiator();
   private final SpringTemplateEngine templateEngine;
+  private final ParallelRefreshRunner refreshRunner;
 
   /** The domains discovered from the catalogue of this boot; computed once, then cached. */
   private volatile List<Map<String, String>> discoveredDomains;
@@ -118,7 +130,8 @@ public class PortalEndpointHandler implements AutoCloseable {
 
   /**
    * Creates the handler with the given clock and meter registry (a manual clock and a simple
-   * registry in tests, so the background refresh can be tested without waiting).
+   * registry in tests, so the background refresh can be tested without waiting), and the default
+   * refresh parallelism of {@link ParallelRefreshRunner#DEFAULT_PARALLELISM} due reloads.
    *
    * @param tenant the umbrella tenant, for the portal source, query and cache-refresh settings
    * @param endpoint the portal endpoint
@@ -136,6 +149,40 @@ public class PortalEndpointHandler implements AutoCloseable {
       SpringTemplateEngine templateEngine,
       Clock clock,
       MeterRegistry registry) {
+    this(
+        tenant,
+        endpoint,
+        allTenants,
+        binding,
+        templateEngine,
+        clock,
+        registry,
+        ParallelRefreshRunner.DEFAULT_PARALLELISM);
+  }
+
+  /**
+   * Creates the handler with the given clock, meter registry and refresh parallelism (feature 077,
+   * ADR 0105: the maximum number of due reloads executed at the same time; {@link
+   * ParallelRefreshRunner#DEFAULT_PARALLELISM} in the wiring, so no call site changes).
+   *
+   * @param tenant the umbrella tenant, for the portal source, query and cache-refresh settings
+   * @param endpoint the portal endpoint
+   * @param allTenants every tenant of the deployment, for the configuration source
+   * @param binding the tenant's default data source; {@code null} discovers nothing
+   * @param templateEngine the template engine of the HTML answer
+   * @param clock the clock that times the cached discovery and the refresh rounds
+   * @param registry the meter registry for the refresh-failure counter; {@code null} meters nothing
+   * @param parallelism the maximum number of due reloads executed at the same time, at least 1
+   */
+  public PortalEndpointHandler(
+      TenantConfiguration tenant,
+      EndpointConfiguration endpoint,
+      List<TenantConfiguration> allTenants,
+      DataSourceBinding binding,
+      SpringTemplateEngine templateEngine,
+      Clock clock,
+      MeterRegistry registry,
+      int parallelism) {
     this.tenant = tenant;
     this.endpoint = endpoint;
     this.allTenants = allTenants;
@@ -143,6 +190,7 @@ public class PortalEndpointHandler implements AutoCloseable {
     this.templateEngine = templateEngine;
     this.clock = clock;
     this.registry = registry;
+    this.refreshRunner = new ParallelRefreshRunner(REFRESH_WORKER_PREFIX, parallelism);
   }
 
   /** Handles a request for this portal page. */
@@ -390,14 +438,20 @@ public class PortalEndpointHandler implements AutoCloseable {
   }
 
   /**
-   * One refresh round (feature 059, ADR 0087): re-runs the catalogue query when the cached
-   * discovery comes within {@code refreshAheadSeconds} of its {@code ttlSeconds} expiry, so a
-   * request hits a fresh discovery. A failed re-run keeps serving the previous discovery
-   * (stale-if-error) and is not retried within the stale window; after {@code maxStaleSeconds} the
-   * discovery is dropped and the next request re-runs it synchronously, like any cache miss. Called
-   * by the scheduler on each tick; public so a test can invoke it directly with a manual clock,
-   * without waiting. Does nothing when the refresh is disabled or no discovery is cached yet (the
-   * first request computes it).
+   * One refresh round (feature 059, ADR 0087; parallel since feature 077, ADR 0105): re-runs the
+   * catalogue query when the cached discovery comes within {@code refreshAheadSeconds} of its
+   * {@code ttlSeconds} expiry, so a request hits a fresh discovery. A failed re-run keeps serving
+   * the previous discovery (stale-if-error) and is not retried within the stale window; after
+   * {@code maxStaleSeconds} the discovery is dropped and the next request re-runs it synchronously,
+   * like any cache miss. Called by the scheduler on each tick; public so a test can invoke it
+   * directly with a manual clock, without waiting. Does nothing when the refresh is disabled or no
+   * discovery is cached yet (the first request computes it).
+   *
+   * <p>The policy decisions stay on the calling thread and use the round's single clock reading:
+   * the stale discovery whose bound has passed is dropped inline, immediately. The discovery is
+   * this cache's single cached value, so a round has at most one due reload; it is submitted to the
+   * bounded worker pool with its expiry as deadline (feature 077, ADR 0105), and the round returns
+   * when the reload is done — bounded by the data-source timeout exactly as a serial round was.
    */
   public void refreshDue() {
     if (!refreshEnabled()) {
@@ -426,6 +480,18 @@ public class PortalEndpointHandler implements AutoCloseable {
     if (now < refreshFrom) {
       return;
     }
+    // Due: prioritised by the discovery's expiry (feature 077, ADR 0105) and reloaded on the
+    // bounded worker pool like every web-adapter refresh.
+    refreshRunner.runAll(
+        List.of(
+            new ParallelRefreshRunner.DueReload(
+                "discovery",
+                storedAtMillis + refresh.ttlSeconds() * 1000,
+                () -> reloadDiscovery(now, refresh))));
+  }
+
+  /** Re-runs the catalogue query of a due discovery and stores the fresh domains back. */
+  private void reloadDiscovery(long now, TenantConfiguration.CacheRefresh refresh) {
     try {
       List<Map<String, String>> fresh = queryCatalogue();
       // A successful refresh starts a new freshness interval and clears a previous failure.
@@ -463,12 +529,15 @@ public class PortalEndpointHandler implements AutoCloseable {
     }
   }
 
-  /** Stops the background refresh. */
+  /**
+   * Stops the background refresh: the scheduler of the rounds and the worker pool of the reloads.
+   */
   @Override
   public void close() {
     if (scheduler != null) {
       scheduler.shutdown();
     }
+    refreshRunner.close();
   }
 
   /**

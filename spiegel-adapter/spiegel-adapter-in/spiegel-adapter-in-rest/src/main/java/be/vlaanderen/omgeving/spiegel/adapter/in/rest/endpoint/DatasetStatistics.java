@@ -2,6 +2,7 @@ package be.vlaanderen.omgeving.spiegel.adapter.in.rest.endpoint;
 
 import be.vlaanderen.omgeving.spiegel.adapter.in.rest.configuration.DataSourceBinding;
 import be.vlaanderen.omgeving.spiegel.adapter.in.rest.configuration.TenantConfiguration;
+import be.vlaanderen.omgeving.spiegel.adapter.in.rest.refresh.ParallelRefreshRunner;
 import be.vlaanderen.omgeving.spiegel.application.port.out.QueryResult;
 import be.vlaanderen.omgeving.spiegel.model.UserContext;
 import java.time.Clock;
@@ -37,6 +38,13 @@ import org.slf4j.LoggerFactory;
  * the description is served without them, as before this feature — the next request then recomputes
  * them synchronously, like any cache miss. Without {@code cache-refresh} nothing changes: the
  * statistics are computed on the first request and live until the end of the boot.
+ *
+ * <p>Since feature 077 (NFR-PERF-02 phase 5, ADR 0105) the round runs its due reload through the
+ * same bounded, deadline-prioritised worker pool as the other web-adapter refreshes ({@link
+ * ParallelRefreshRunner}): the statistics are this cache's single cached value, so a round has at
+ * most one due reload and the bound and the order apply trivially — the round still returns only
+ * when the reload is done, bounded by the data-source timeout exactly as before. The tick, the
+ * refresh-ahead window, the stale-if-error bound and the drop are unchanged.
  */
 public class DatasetStatistics implements AutoCloseable {
 
@@ -45,6 +53,9 @@ public class DatasetStatistics implements AutoCloseable {
 
   /** The default interval between two refresh rounds (feature 056): one second. */
   public static final long DEFAULT_TICK_SECONDS = 1;
+
+  /** The worker-thread name prefix of the statistics refresh pool (feature 077, ADR 0105). */
+  private static final String REFRESH_WORKER_PREFIX = "spiegel-dataset-statistics-refresh-worker-";
 
   private static final Logger log = LoggerFactory.getLogger(DatasetStatistics.class);
 
@@ -63,6 +74,7 @@ public class DatasetStatistics implements AutoCloseable {
   private final TenantConfiguration tenant;
   private final DataSourceBinding binding;
   private final Clock clock;
+  private final ParallelRefreshRunner refreshRunner;
 
   /** The derived statistics of this boot; computed once, then served from memory. */
   private volatile Stats stats;
@@ -86,16 +98,33 @@ public class DatasetStatistics implements AutoCloseable {
 
   /**
    * Creates the statistics with the given clock (a manual clock in tests, so the background refresh
-   * can be tested without waiting).
+   * can be tested without waiting), and the default refresh parallelism of {@link
+   * ParallelRefreshRunner#DEFAULT_PARALLELISM} due reloads.
    *
    * @param tenant the tenant, for the query policy and the cache-refresh settings
    * @param binding the tenant's data source; {@code null} derives nothing
    * @param clock the clock that times the cached statistics
    */
   public DatasetStatistics(TenantConfiguration tenant, DataSourceBinding binding, Clock clock) {
+    this(tenant, binding, clock, ParallelRefreshRunner.DEFAULT_PARALLELISM);
+  }
+
+  /**
+   * Creates the statistics with the given clock and refresh parallelism (feature 077, ADR 0105: the
+   * maximum number of due reloads executed at the same time; {@link
+   * ParallelRefreshRunner#DEFAULT_PARALLELISM} in the wiring, so no call site changes).
+   *
+   * @param tenant the tenant, for the query policy and the cache-refresh settings
+   * @param binding the tenant's data source; {@code null} derives nothing
+   * @param clock the clock that times the cached statistics
+   * @param parallelism the maximum number of due reloads executed at the same time, at least 1
+   */
+  public DatasetStatistics(
+      TenantConfiguration tenant, DataSourceBinding binding, Clock clock, int parallelism) {
     this.tenant = tenant;
     this.binding = binding;
     this.clock = clock;
+    this.refreshRunner = new ParallelRefreshRunner(REFRESH_WORKER_PREFIX, parallelism);
   }
 
   /** A statistics object that derives nothing (no data source bound). */
@@ -230,14 +259,20 @@ public class DatasetStatistics implements AutoCloseable {
   }
 
   /**
-   * One refresh round (feature 056, ADR 0084): recomputes the cached statistics when they come
-   * within {@code refreshAheadSeconds} of their {@code ttlSeconds} expiry, so a request hits fresh
-   * statistics. A failed recomputation keeps serving the previous statistics (stale-if-error) and
-   * is not retried within the stale window; after {@code maxStaleSeconds} the statistics are
-   * dropped and the description is served without them, as before this feature. Called by the
-   * scheduler on each tick; public so a test can invoke it directly with a manual clock, without
-   * waiting. Does nothing when the refresh is disabled or no statistics are cached yet (the first
-   * request computes them).
+   * One refresh round (feature 056, ADR 0084; parallel since feature 077, ADR 0105): recomputes the
+   * cached statistics when they come within {@code refreshAheadSeconds} of their {@code ttlSeconds}
+   * expiry, so a request hits fresh statistics. A failed recomputation keeps serving the previous
+   * statistics (stale-if-error) and is not retried within the stale window; after {@code
+   * maxStaleSeconds} the statistics are dropped and the description is served without them, as
+   * before this feature. Called by the scheduler on each tick; public so a test can invoke it
+   * directly with a manual clock, without waiting. Does nothing when the refresh is disabled or no
+   * statistics are cached yet (the first request computes them).
+   *
+   * <p>The policy decisions stay on the calling thread and use the round's single clock reading:
+   * the stale statistics whose bound has passed are dropped inline, immediately. The statistics are
+   * this cache's single cached value, so a round has at most one due reload; it is submitted to the
+   * bounded worker pool with its expiry as deadline (feature 077, ADR 0105), and the round returns
+   * when the reload is done — bounded by the data-source timeout exactly as a serial round was.
    */
   public void refreshDue() {
     if (!refreshEnabled()) {
@@ -266,6 +301,18 @@ public class DatasetStatistics implements AutoCloseable {
     if (now < refreshFrom) {
       return;
     }
+    // Due: prioritised by the statistics' expiry (feature 077, ADR 0105) and reloaded on the
+    // bounded worker pool like every web-adapter refresh.
+    refreshRunner.runAll(
+        List.of(
+            new ParallelRefreshRunner.DueReload(
+                "statistics",
+                storedAtMillis + refresh.ttlSeconds() * 1000,
+                () -> reloadStatistics(now, refresh))));
+  }
+
+  /** Recomputes the due statistics and stores the fresh result back into the cache. */
+  private void reloadStatistics(long now, TenantConfiguration.CacheRefresh refresh) {
     try {
       Stats fresh = queryStatistics();
       stats = fresh;
@@ -297,12 +344,15 @@ public class DatasetStatistics implements AutoCloseable {
     }
   }
 
-  /** Stops the background refresh. */
+  /**
+   * Stops the background refresh: the scheduler of the rounds and the worker pool of the reloads.
+   */
   @Override
   public void close() {
     if (scheduler != null) {
       scheduler.shutdown();
     }
+    refreshRunner.close();
   }
 
   /** Runs one policy-checked SELECT at the public access level, bounded by the binding. */
