@@ -13,8 +13,8 @@ import org.junit.jupiter.api.Test;
  * SuccessorDocumentUrlMapper}, unit-tested without Spring. The tenant configures several document
  * endpoints next to the serving one — an alias with the same resource template but another path, a
  * unique pattern, the same resource template twice (configuration order decides), a resource
- * template on another host, an {@code ns} endpoint whose mapping is the identity — and a {@code
- * sparql} endpoint without a resource template, which is never a candidate.
+ * template on another host, an {@code ns} endpoint whose mapping is the identity — a {@code sparql}
+ * endpoint without a resource template and a collection endpoint, neither of which is a candidate.
  *
  * <p>The mapping arithmetic itself is {@link ResourceUriTemplates}' — the same mapping a move's
  * {@code Location} uses (FR-URI-08, ADR 0038); these tests pin the candidate order and the raw-URI
@@ -74,13 +74,18 @@ class SuccessorDocumentUrlMapperTest {
   private static final EndpointConfiguration SPARQL =
       new EndpointConfiguration(EndpointConfiguration.Kind.SPARQL, "/sparql", null, 0, null);
 
+  /** A collection endpoint with a matching template, but not a document-page candidate. */
+  private static final EndpointConfiguration COLLECTION =
+      new EndpointConfiguration(
+          EndpointConfiguration.Kind.COLLECTION, "/lists/{id}", null, 0, "{base}/collection/{id}");
+
   private static final TenantConfiguration TENANT =
       new TenantConfiguration(
           "example",
           URI.create(BASE),
           "data.example.org",
           null,
-          List.of(SERVING, ALIAS, ZAAK, PERSOON, DUBBEL, OTHER_HOST, NS, SPARQL));
+          List.of(SERVING, ALIAS, ZAAK, PERSOON, DUBBEL, OTHER_HOST, NS, COLLECTION, SPARQL));
 
   private static SuccessorDocumentUrlMapper mapperOf(EndpointConfiguration serving) {
     return SuccessorDocumentUrlMapper.of(TENANT, serving);
@@ -145,6 +150,14 @@ class SuccessorDocumentUrlMapperTest {
     // … and the tenant's own endpoints remain candidates after it.
     assertThat(mapperOf(standalone).documentUrlOf(BASE + "/zaak/3"))
         .isEqualTo(BASE + "/doc/zaak/3");
+  }
+
+  @Test
+  void collectionEndpointsAreNotSuccessorDocumentCandidates() {
+    // The collection template matches, but its list page is not the successor's document page:
+    // ADR 0096 scoped this refinement to document endpoints, so the raw URI must remain.
+    assertThat(mapperOf(SERVING).documentUrlOf(BASE + "/collection/9"))
+        .isEqualTo(BASE + "/collection/9");
   }
 
   @Test

@@ -203,6 +203,7 @@ nav:
       - 0108 IRI-valued XPath mappings, the document's xml:lang, and a streaming reader for large XML files: adr/0108-xml-source-phase2.md
       - 0110 The Trino pool gains an optional validation query on borrow (testOnBorrow), off by default: adr/0110-trino-test-on-borrow.md
       - 0111 The event stream declares its TREE collection metadata and member shape, additively: adr/0111-ldes-tree-stream-metadata.md
+      - "0113 Cross-endpoint successor mapping, with document endpoints only": adr/0113-cross-endpoint-successor-mapping.md
       - Template: adr/template.md
   - Specifications:
       - 001 Dereference a resource as RDF:
@@ -371,3 +372,5 @@ nav:
           - Specification: specs/082-trino-test-on-borrow/spec.md
       - 083 TREE/LDES stream metadata — `tree:shape` and the collection description (FR-ES-01 further):
           - Specification: specs/083-ldes-tree-shape/spec.md
+      - 085 Cross-endpoint successor mapping (FR-URI-09):
+          - Specification: specs/085-cross-endpoint-successor/spec.md

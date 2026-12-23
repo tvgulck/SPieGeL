@@ -15,15 +15,15 @@ import java.util.List;
  * 0038) — and a successor that no endpoint matches keeps its raw URI.
  *
  * <p>The candidate order is fixed and deterministic: the <strong>serving endpoint first</strong>,
- * then every other endpoint of the tenant that carries a resource URI template and a path — the
- * endpoints the document-URL arithmetic is defined on (the {@code document} and {@code collection}
- * kinds, the only kinds the bootstrap allows a resource template on) — <strong>in configuration
- * order</strong>. The first candidate whose resource template matches the successor URI wins, so a
- * successor that matches several endpoints maps through the serving endpoint when it is one of
- * them, and otherwise through the first matching endpoint in configuration order. When the resource
- * template and the path template have the same shape (an {@code ns} endpoint whose template is its
- * own URL), the mapping is the identity for matching URIs, so a term's successor that is another
- * term of the same document keeps working as the anchor in the same document.
+ * then every other <strong>document</strong> endpoint of the tenant that carries a resource URI
+ * template and a path, <strong>in configuration order</strong>. Collection endpoints are
+ * deliberately excluded: ADR 0096 named document endpoints, and a collection page is not a
+ * resource's document page. The first candidate whose resource template matches the successor URI
+ * wins, so a successor that matches several endpoints maps through the serving endpoint when it is
+ * one of them, and otherwise through the first matching endpoint in configuration order. When the
+ * resource template and the path template have the same shape (an {@code ns} endpoint whose
+ * template is its own URL), the mapping is the identity for matching URIs, so a term's successor
+ * that is another term of the same document keeps working as the anchor in the same document.
  */
 final class SuccessorDocumentUrlMapper {
 
@@ -37,11 +37,11 @@ final class SuccessorDocumentUrlMapper {
   }
 
   /**
-   * Builds the mapper of a serving endpoint: the serving endpoint first, then every other endpoint
-   * of the tenant with a resource URI template and a path, in configuration order. Endpoints
-   * without a resource template (the {@code sparql}, {@code page}, {@code redirect}, … kinds) can
-   * never map a resource URI and are left out; the serving endpoint is tried first even when it is
-   * also in the tenant's list, and is not tried twice.
+   * Builds the mapper of a serving document endpoint: the serving endpoint first, then every other
+   * document endpoint of the tenant with a resource URI template and a path, in configuration
+   * order. Endpoints without a resource template (the {@code sparql}, {@code page}, {@code
+   * redirect}, … kinds) and collection endpoints are left out; the serving endpoint is tried first
+   * even when it is also in the tenant's list, and is not tried twice.
    */
   static SuccessorDocumentUrlMapper of(
       TenantConfiguration tenant, EndpointConfiguration servingEndpoint) {
@@ -49,6 +49,7 @@ final class SuccessorDocumentUrlMapper {
     candidates.add(servingEndpoint);
     for (EndpointConfiguration candidate : tenant.endpoints()) {
       if (!candidate.equals(servingEndpoint)
+          && candidate.kind() == EndpointConfiguration.Kind.DOCUMENT
           && candidate.resource() != null
           && candidate.path() != null) {
         candidates.add(candidate);

@@ -1139,6 +1139,11 @@ public final class HtmlView {
    * (feature 068, phase 3: the successor's document URL); a mapper that returns {@code null} keeps
    * the raw URI.
    *
+   * <p>Feature 085 (FR-URI-09, ADR 0113) refines that successor mapping: the serving document
+   * endpoint is tried first, then the tenant's other document endpoints in configuration order.
+   * Collection endpoints are not candidates, and a successor no document endpoint matches keeps its
+   * raw URI. The move's {@code Location} mapping is unchanged.
+   *
    * <p>Feature 072 (FR-HTML-12, phase 2, ADR 0100): {@code texts} are the interface texts of the
    * negotiated page language — the boolean renderer's yes/no inside a literal status value, and the
    * banner's own labels, carried on the banner model as {@code statusLabel} and {@code

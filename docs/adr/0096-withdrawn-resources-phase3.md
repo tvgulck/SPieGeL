@@ -32,3 +32,7 @@ Feature 068 implements the three non-goals as ONE feature because they share `Ht
 - **The mapping uses the serving endpoint's templates only**, like ADR 0038's move `Location`: a successor that lives under a different endpoint's pattern, or on another host, is not mapped and keeps its raw URI. A cross-endpoint mapping (e.g. trying every document endpoint of the tenant, as the sitemap's `ResourceToDocumentMapper` does for its own purpose) remains a possible later refinement; it is deliberately not smuggled into this feature.
 - The events endpoint of feature 038 is unchanged, as in phase 2: its configured query still lists resources with `dct:isReplacedBy` as move events, whether or not they keep a description.
 - Central integration must add the navigation entries for ADR 0096 and spec 068 (`mkdocs.yml`, `docs/adr/README.md` — shared files a feature branch must not edit) and may refresh the stale `WithdrawnStatus.EMPTY` javadoc noted above.
+
+## Amendment (2026-12-23, ADR 0113)
+
+Feature 085 implemented the cross-endpoint refinement named above: the serving document endpoint is tried first, then the tenant's other document endpoints in configuration order. Collection endpoints are deliberately excluded; the move's `301` `Location` remains serving-endpoint-only. See [ADR 0113](0113-cross-endpoint-successor-mapping.md).

@@ -116,3 +116,4 @@ Use [`template.md`](template.md) for new records.
 | [0108](0108-xml-source-phase2.md) | IRI-valued XPath mappings, the document's xml:lang, and a streaming reader for large XML files | Accepted |
 | [0110](0110-trino-test-on-borrow.md) | The Trino pool gains an optional validation query on borrow (testOnBorrow), off by default | Accepted |
 | [0111](0111-ldes-tree-stream-metadata.md) | The event stream declares its TREE collection metadata and member shape, additively | Accepted |
+| [0113](0113-cross-endpoint-successor-mapping.md) | Cross-endpoint successor mapping, with document endpoints only | Accepted |
