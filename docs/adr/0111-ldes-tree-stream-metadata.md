@@ -25,3 +25,7 @@ Two things about the profile were implied but never stated. First, the stream **
 - The shape makes the current placeholder vocabulary explicit and machine-readable. When the product owner later replaces that vocabulary (ADR 0078), the shape must be updated in the same change — it describes the vocabulary as it is, which is precisely its purpose.
 - An empty stream declares no shape: a harvester that reads an empty stream learns the collection types but not the member structure until the stream has members. This is deliberate and consistent with the paths rule of ADR 0078.
 - The per-boot cache trade-off of ADR 0065 and the paging of ADR 0078 stand unchanged; this is still not a full LDES server — no ingestion, retention policy or fragmented enumerations beyond simple paging (ADR 0023).
+
+## Product-owner decision (2026-12-23)
+
+The placeholder `spiegel:` event vocabulary is retained. Replacing it with standard LDES/TREE event terms remains a separate design decision; this feature added only additive TREE/LDES metadata.

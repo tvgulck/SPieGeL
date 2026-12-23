@@ -82,3 +82,7 @@ implementation small, reviewable and testable without sleeping.
   metrics on pool usage and evictions, following the pattern of ADR 0075; a validation query on
   borrow for Trino (`testOnBorrow`, named in ADR 0092); an optional background sweeper for eager
   idle reclamation.
+
+## Amendment (2026-12-23, ADR 0110)
+
+Feature 082 implemented the optional validation on borrow (`testOnBorrow`) named above as a later phase, off by default, with a 5-second validation time-out. See [ADR 0110](0110-trino-test-on-borrow.md).

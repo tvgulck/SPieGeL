@@ -4,6 +4,7 @@ import java.net.URI;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
+import org.springframework.boot.context.properties.bind.ConstructorBinding;
 
 /**
  * A read-only data source, declared once under {@code spiegel.data-sources} and shared between
@@ -340,8 +341,8 @@ public record DataSourceProperties(
    * 0092; eviction settings feature 070, ADR 0098), so a source that configures none of them pools
    * exactly as before. The bootstrap maps the group to that record in {@code ApplicationConfig}; an
    * invalid value (a pool size below 1, a non-positive time-out) fails the boot at that mapping,
-   * like an invalid layout rule. There is deliberately no validation time-out: the Trino pool has
-   * no validation query on borrow (ADR 0092), which remains a named later phase.
+   * like an invalid layout rule. Validation on borrow (testOnBorrow) is off by default and was
+   * added in feature 082 (ADR 0110), with a 5-second validation time-out.
    *
    * @param maximumPoolSize the maximum number of physical connections, idle plus borrowed; defaults
    *     to 4
@@ -351,10 +352,29 @@ public record DataSourceProperties(
    *     (feature 070, ADR 0098); defaults to 10 minutes
    * @param maxLifetime the maximum time a physical connection may live (feature 070, ADR 0098);
    *     defaults to 30 minutes
+   * @param testOnBorrow whether an idle connection must answer a validation query before it is
+   *     handed out (feature 082, ADR 0110); {@code false} by default
+   * @param validationTimeout the time-out of that validation query (feature 082, ADR 0110);
+   *     defaults to 5 seconds
    */
   public record TrinoPoolProperties(
       Integer maximumPoolSize,
       Duration borrowTimeout,
       Duration idleTimeout,
-      Duration maxLifetime) {}
+      Duration maxLifetime,
+      Boolean testOnBorrow,
+      Duration validationTimeout) {
+
+    @ConstructorBinding
+    public TrinoPoolProperties {}
+
+    /** Kept so existing callers compile unchanged: validation on borrow off (feature 082). */
+    public TrinoPoolProperties(
+        Integer maximumPoolSize,
+        Duration borrowTimeout,
+        Duration idleTimeout,
+        Duration maxLifetime) {
+      this(maximumPoolSize, borrowTimeout, idleTimeout, maxLifetime, null, null);
+    }
+  }
 }

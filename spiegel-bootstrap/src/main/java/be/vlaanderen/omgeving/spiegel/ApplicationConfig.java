@@ -1226,7 +1226,9 @@ public class ApplicationConfig {
         pool.maximumPoolSize() != null ? pool.maximumPoolSize() : defaults.maximumPoolSize(),
         pool.borrowTimeout() != null ? pool.borrowTimeout() : defaults.borrowTimeout(),
         pool.idleTimeout() != null ? pool.idleTimeout() : defaults.idleTimeout(),
-        pool.maxLifetime() != null ? pool.maxLifetime() : defaults.maxLifetime());
+        pool.maxLifetime() != null ? pool.maxLifetime() : defaults.maxLifetime(),
+        pool.testOnBorrow() != null ? pool.testOnBorrow() : defaults.testOnBorrow(),
+        pool.validationTimeout() != null ? pool.validationTimeout() : defaults.validationTimeout());
   }
 
   /**

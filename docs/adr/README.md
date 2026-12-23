@@ -113,4 +113,6 @@ Use [`template.md`](template.md) for new records.
 | [0105](0105-web-refresh-parallel.md) | Parallel and prioritised web-adapter refreshes, phase 5 of the background refresh | Accepted |
 | [0106](0106-dutch-interface-texts.md) | The default language renders Dutch: the nl bundle of the interface texts ships, and the pages negotiated in nl show Dutch words on purpose | Accepted |
 | [0107](0107-json-on-disk-subject-index.md) | The streaming strategy's subject index lives on disk, so memory no longer grows with the number of distinct subjects | Accepted |
+| [0108](0108-xml-source-phase2.md) | IRI-valued XPath mappings, the document's xml:lang, and a streaming reader for large XML files | Accepted |
+| [0110](0110-trino-test-on-borrow.md) | The Trino pool gains an optional validation query on borrow (testOnBorrow), off by default | Accepted |
 | [0111](0111-ldes-tree-stream-metadata.md) | The event stream declares its TREE collection metadata and member shape, additively | Accepted |

@@ -408,4 +408,28 @@ class ApplicationConfigPoolSettingsTest {
                         new InMemoryDescriptionCache("test-boot"),
                         TestMeterRegistryProviders.providing(null)));
   }
+
+  @Test
+  void aConfiguredTrinoValidationOnBorrowMapsBothSettings() {
+    DataSourceProperties.TrinoPoolProperties pool =
+        new DataSourceProperties.TrinoPoolProperties(
+            8,
+            Duration.ofSeconds(5),
+            Duration.ofMinutes(2),
+            Duration.ofMinutes(10),
+            true,
+            Duration.ofSeconds(9));
+    TrinoPoolConfig config = ApplicationConfig.trinoPoolConfigOf(trinoStore(pool));
+    assertThat(config.testOnBorrow()).isTrue();
+    assertThat(config.validationTimeout()).isEqualTo(Duration.ofSeconds(9));
+  }
+
+  @Test
+  void aPartialTrinoPoolGroupKeepsValidationOffByDefault() {
+    DataSourceProperties.TrinoPoolProperties pool =
+        new DataSourceProperties.TrinoPoolProperties(8, null, null, null);
+    TrinoPoolConfig config = ApplicationConfig.trinoPoolConfigOf(trinoStore(pool));
+    assertThat(config.testOnBorrow()).isFalse();
+    assertThat(config.validationTimeout()).isEqualTo(TrinoPoolConfig.DEFAULT_VALIDATION_TIMEOUT);
+  }
 }

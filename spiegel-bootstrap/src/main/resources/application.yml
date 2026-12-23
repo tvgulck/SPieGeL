@@ -198,13 +198,16 @@ spiegel:
     #         type: bigint
     # Connection-pool settings (feature 071, ADR 0099): every setting is optional and takes the
     # documented default when omitted — maximum-pool-size 4, borrow-timeout 30s, idle-timeout 10m,
-    # max-lifetime 30m (features 064 and 070, ADRs 0092 and 0098). There is no validation-timeout:
-    # the Trino pool has no validation query on borrow (ADR 0092). An invalid value fails the boot.
+    # max-lifetime 30m (features 064 and 070, ADRs 0092 and 0098). Validation on borrow is off by
+    # default (feature 082, ADR 0110): it costs an extra coordinator round trip per borrow.
+    # An invalid value fails the boot.
     #   trino-pool:
     #     maximum-pool-size: 4
     #     borrow-timeout: 30s
     #     idle-timeout: 10m
     #     max-lifetime: 30m
+    #     test-on-borrow: false
+    #     validation-timeout: 5s
     # XML file as a read-only Linked Data source (feature 057, FR-DS-02, phase 1; feature 080,
     # phase 2). Like the CSV and JSON sources, a small file is read into memory at boot; url is a
     # file path or a classpath: location. The xml-mapping's rows-xpath is an XPath that selects the

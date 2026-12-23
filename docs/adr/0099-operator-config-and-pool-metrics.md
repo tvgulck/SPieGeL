@@ -110,3 +110,7 @@ present**.
   0092); an optional background sweeper for eager idle reclamation (ADR 0098); broken-connection
   discards as their own meter; the documentation navigation entries (ADR index, mkdocs nav), which
   central integration adds after this branch merges.
+
+## Amendment (2026-12-23, ADR 0110)
+
+Feature 082 implemented the optional validation on borrow (`testOnBorrow`) named above as a later phase, off by default, with a 5-second validation time-out. See [ADR 0110](0110-trino-test-on-borrow.md).

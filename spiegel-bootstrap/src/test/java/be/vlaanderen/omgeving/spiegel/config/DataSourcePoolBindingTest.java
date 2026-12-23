@@ -48,7 +48,9 @@ class DataSourcePoolBindingTest {
             .withProperty("spiegel.data-sources.store.trino-pool.maximum-pool-size", "8")
             .withProperty("spiegel.data-sources.store.trino-pool.borrow-timeout", "5s")
             .withProperty("spiegel.data-sources.store.trino-pool.idle-timeout", "2m")
-            .withProperty("spiegel.data-sources.store.trino-pool.max-lifetime", "10m");
+            .withProperty("spiegel.data-sources.store.trino-pool.max-lifetime", "10m")
+            .withProperty("spiegel.data-sources.store.trino-pool.test-on-borrow", "true")
+            .withProperty("spiegel.data-sources.store.trino-pool.validation-timeout", "9s");
     SpiegelProperties properties =
         Binder.get(environment).bind("spiegel", SpiegelProperties.class).get();
     DataSourceProperties.TrinoPoolProperties pool =
@@ -58,6 +60,8 @@ class DataSourcePoolBindingTest {
     assertThat(pool.borrowTimeout()).isEqualTo(Duration.ofSeconds(5));
     assertThat(pool.idleTimeout()).isEqualTo(Duration.ofMinutes(2));
     assertThat(pool.maxLifetime()).isEqualTo(Duration.ofMinutes(10));
+    assertThat(pool.testOnBorrow()).isTrue();
+    assertThat(pool.validationTimeout()).isEqualTo(Duration.ofSeconds(9));
   }
 
   @Test

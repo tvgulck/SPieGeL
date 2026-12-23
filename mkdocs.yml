@@ -200,6 +200,8 @@ nav:
       - 0105 Parallel and prioritised web-adapter refreshes, phase 5 of the background refresh: adr/0105-web-refresh-parallel.md
       - "0106 The default language renders Dutch: the nl bundle of the interface texts ships, and the pages negotiated in nl show Dutch words on purpose": adr/0106-dutch-interface-texts.md
       - 0107 The streaming strategy's subject index lives on disk, so memory no longer grows with the number of distinct subjects: adr/0107-json-on-disk-subject-index.md
+      - 0108 IRI-valued XPath mappings, the document's xml:lang, and a streaming reader for large XML files: adr/0108-xml-source-phase2.md
+      - 0110 The Trino pool gains an optional validation query on borrow (testOnBorrow), off by default: adr/0110-trino-test-on-borrow.md
       - 0111 The event stream declares its TREE collection metadata and member shape, additively: adr/0111-ldes-tree-stream-metadata.md
       - Template: adr/template.md
   - Specifications:
@@ -363,5 +365,9 @@ nav:
           - Specification: specs/078-dutch-interface-texts/spec.md
       - 079 An on-disk subject index for large JSON dumps (FR-DS-02, phase 3):
           - Specification: specs/079-json-on-disk-index/spec.md
+      - 080 XML source phase 2 — IRI-valued mappings, xml:lang and large files (FR-DS-02, phase 2):
+          - Specification: specs/080-xml-source-phase2/spec.md
+      - 082 Trino pool validation on borrow — testOnBorrow (ADR 0110):
+          - Specification: specs/082-trino-test-on-borrow/spec.md
       - 083 TREE/LDES stream metadata — `tree:shape` and the collection description (FR-ES-01 further):
           - Specification: specs/083-ldes-tree-shape/spec.md

@@ -88,3 +88,7 @@ implementation small and reviewable.
 - **Later phases (not feature 064):** a YAML-exposed `trino-pool` group (central integration); a
   validation query on borrow (`testOnBorrow`); pool metrics on a Micrometer gauge; applying the
   same pooling to the PostgreSQL adapter of feature 046, which still opens a connection per query.
+
+## Amendment (2026-12-23, ADR 0110)
+
+Feature 082 implemented the optional validation on borrow (`testOnBorrow`) named above as a later phase, off by default, with a 5-second validation time-out. See [ADR 0110](0110-trino-test-on-borrow.md).
