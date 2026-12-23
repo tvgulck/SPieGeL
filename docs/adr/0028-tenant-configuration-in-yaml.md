@@ -87,6 +87,17 @@ Independent review reproduced four failures before the fix, found no high/medium
 `mvn verify` on `integration/yaml-constructor-binding` passed **1,251 tests, 0 failures, 0 errors and
 16 skipped**.
 
-Remaining test limits are explicit: no Binder-level assertion covers `datatype`, and the default for
-a present group with an absent list is not directly asserted. The 16 skips are opt-in container
-tests; no container verification is claimed for this fix.
+Test limits, amended on 2026-12-24: the two limits of the original note — no Binder-level assertion
+covered `datatype`, and the default for a present group with an absent list was not directly
+asserted — are **closed** on branch `test/yaml-binding-coverage-gaps` (independent review of
+`961e615`, §8 findings 1 and 2). Every real-YAML and `MockEnvironment` Trino column and XML XPath
+mapping test in `DataSourceMappingBindingTest` now asserts `datatype` with its lexical IRI
+(`http://www.w3.org/2001/XMLSchema#integer`), the `language` companion and the `iri` flag, and new
+tests pin the compact-constructor empty-list default for a present `trino-mapping` or `xml-mapping`
+group whose list key is absent. The validator consequence of that empty list (the empty-list
+violation, never the misleading missing-mapping violation) is pinned in separate tests on the bound
+properties, so binding and validation stay distinct. The class grows from 7 tests and 31 assertions
+to 11 tests and 53 assertions; the focused run is 11/11 green and the full Java 21 reactor passes
+**1,340 tests, 0 failures, 0 errors and 16 skipped**. The opt-in limitation is retained: the 16
+skips are opt-in tests (15 Testcontainers tests and the opt-in example-query verification), and no
+container or live-endpoint verification is claimed for this change.
