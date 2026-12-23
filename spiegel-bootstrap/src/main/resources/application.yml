@@ -260,6 +260,24 @@ spiegel:
     #       - xpath: same-as
     #         predicate: "http://www.w3.org/2002/07/owl#sameAs"
     #         iri: true
+    # Ontop service over a relational database as a read-only Linked Data source (feature 088,
+    # ADR 0116): an Ontop endpoint is an ordinary kind: sparql data source — there is no kind
+    # ontop and no new adapter. url is the Ontop service's SPARQL endpoint; credential-key
+    # resolves to a username:password secret (SPIEGEL_SECRET_<KEY>) sent as HTTP Basic towards
+    # Ontop, and timeout bounds each query (every query becomes SQL in the source database).
+    # The R2RML mapping, the JDBC connection and the database account are configuration of the
+    # Ontop service, which SPieGeL never sees; the access-level restriction lives in that
+    # database account, so deploy one Ontop endpoint per access level and declare each as its own
+    # data source. The optional compose profile "ontop" starts an example service on
+    # http://localhost:8090/sparql; see docs/how-to/ontop-source.md. Limitations: no full-text
+    # search (name a store for search endpoints), no federation (SERVICE stays refused), and the
+    # SPARQL subset of the compatibility matrix in docs/specs/088-ontop-r2rml-per-request/spec.md
+    # (a tenant whose needs exceed it materialises instead).
+    # ontop-store:
+    #   kind: sparql
+    #   url: http://localhost:8090/sparql
+    #   credential-key: ontop-public
+    #   timeout: 30s
     # Per-endpoint data-source routing (feature 073, ADR 0101, implementing ADR 0029): SPieGeL
     # builds one repository per configured data source — not only for the tenant's default — and a
     # document or collection endpoint reads from the repository of the data source it names with

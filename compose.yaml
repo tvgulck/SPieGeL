@@ -20,6 +20,17 @@
 #
 #   docker compose up fuseki load-dataset
 #
+# Optional Ontop route (feature 088, ADR 0116): an Ontop service that translates SPARQL to SQL
+# over the example PostgreSQL database, reached at http://localhost:8090/sparql. It runs only
+# under the "ontop" compose profile, so the default environment above is untouched:
+#
+#   docker compose --profile ontop up ontop
+#
+# The example R2RML mapping and SQL seed are the same files the opt-in container test uses
+# (spiegel-bootstrap/src/test/resources/ontop/); they live in the test resources because SPieGeL
+# never reads the mapping itself — it is configuration of the Ontop service only — and must not
+# be packaged into the SPieGeL jar. See docs/how-to/ontop-source.md for deploying the route.
+#
 # The admin password is a local placeholder only. This file contains no real
 # credentials and no internal host names, because the repository is public.
 
@@ -66,5 +77,72 @@ services:
           "$$FUSEKI/test?graph=https%3A%2F%2Fdata.omgeving.vlaanderen.be%2Fgraph%2Ftest"
         echo "Done. SPARQL endpoint: $$FUSEKI/test/sparql"
 
+  ontop-db:
+    # Example PostgreSQL database behind the Ontop service (feature 088). Same image as the
+    # feature 046 container test. No host port is published: only the Ontop service reaches it.
+    image: postgres:16-alpine
+    profiles: ["ontop"]
+    environment:
+      # Local development placeholders - override with the ONTOP_DB_* env vars if desired.
+      POSTGRES_USER: ${ONTOP_DB_USER:-spiegel}
+      POSTGRES_PASSWORD: ${ONTOP_DB_PASSWORD:-local-dev-only}
+      POSTGRES_DB: ${ONTOP_DB_NAME:-spiegeldb}
+    volumes:
+      - ./spiegel-bootstrap/src/test/resources/ontop/seed.sql:/docker-entrypoint-initdb.d/seed.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 2s
+      timeout: 2s
+      retries: 30
+
+  ontop-jdbc:
+    # One-shot job: downloads the pinned PostgreSQL JDBC driver into the shared volume, because
+    # the official Ontop image bundles no JDBC driver (verified against ontop/ontop:5.5.0). The
+    # sha256 check pins the exact driver binary (org.postgresql:postgresql:42.7.15, the version
+    # the feature 046 adapter pins).
+    image: curlimages/curl:8.17.0
+    profiles: ["ontop"]
+    # The image runs as a non-root user by default, which cannot write the fresh named volume.
+    user: "0"
+    volumes:
+      - ontop-jdbc:/jdbc
+    command:
+      - sh
+      - -c
+      - |
+        set -e
+        curl -fsSL -o /jdbc/postgresql.jar \
+          https://repo1.maven.org/maven2/org/postgresql/postgresql/42.7.15/postgresql-42.7.15.jar
+        echo "9776fca62dfc84f312d5c1aff9791f6f3cf56d518a8eca4a3a8dca7a95ef8881  /jdbc/postgresql.jar" | sha256sum -c -
+
+  ontop:
+    # Official Ontop image (feature 088, ADR 0116): a SPARQL endpoint that translates every
+    # query to SQL over ontop-db. Pinned at 5.5.0 (verified digest:
+    # sha256:d19a2055b02812c8ecc0a00cca1733c1669c4143dfeb728acbfdff92b45e94d7). The host port is
+    # 8090 because 8080 is SPieGeL's own default port. Declare the source in SPieGeL as an
+    # ordinary kind: sparql data source with url http://localhost:8090/sparql (see the commented
+    # example in spiegel-bootstrap/src/main/resources/application.yml).
+    image: ontop/ontop:5.5.0
+    profiles: ["ontop"]
+    depends_on:
+      ontop-db:
+        condition: service_healthy
+      ontop-jdbc:
+        condition: service_completed_successfully
+    ports:
+      - "8090:8080"
+    environment:
+      ONTOP_MAPPING_FILE: /opt/ontop/input/mapping.ttl
+      ONTOP_DB_URL: jdbc:postgresql://ontop-db:5432/${ONTOP_DB_NAME:-spiegeldb}
+      ONTOP_DB_USER: ${ONTOP_DB_USER:-spiegel}
+      ONTOP_DB_PASSWORD: ${ONTOP_DB_PASSWORD:-local-dev-only}
+      ONTOP_DB_DRIVER: org.postgresql.Driver
+      ONTOP_WAIT_FOR: ontop-db:5432
+      ONTOP_WAIT_TIMEOUT: "90"
+    volumes:
+      - ./spiegel-bootstrap/src/test/resources/ontop/mapping.ttl:/opt/ontop/input/mapping.ttl:ro
+      - ontop-jdbc:/opt/ontop/jdbc:ro
+
 volumes:
   fuseki-data:
+  ontop-jdbc:

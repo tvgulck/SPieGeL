@@ -124,3 +124,18 @@ Forces that shape the design:
   source; an Ontop source adds no full-text index (FR-SRCH-01, ADR 0009 consequences).
 - Open question 28 remains open on which sources need currentness to the second; this feature
   provides the translation route without settling that question.
+
+## Implementation note (feature 088, phase 1, 2026-12-23)
+
+Phase 1 is implemented on branch `feature/088-ontop-implementation` and verified by tests that
+actually ran against the pinned images — `ontop/ontop:5.5.0` (digest
+`sha256:d19a2055b02812c8ecc0a00cca1733c1669c4143dfeb728acbfdff92b45e94d7`) over `postgres:16-alpine`
+and `trinodb/trino:484` — through the existing `SparqlEndpointRepository`, `SparqlQueryPort` and
+`DataSourceHealthIndicator`. The status stays **Proposed**: accepting the design is a governance
+decision, not an implementation act. The verified compatibility matrix, the per-criterion evidence
+and the explicitly open later phases (per-level routing, decision 2; the graph-permissions
+declaration of ADR 0011, decisions 6–7) are recorded in
+[spec 088](../specs/088-ontop-r2rml-per-request/spec.md). The matrix holds no unverified cells:
+the arbitrary-length property paths are a verified **refusal** (materialise-instead), and both
+PostgreSQL and Trino JDBC are verified, the latter with the caveats recorded in the matrix. The
+operator document is `docs/how-to/ontop-source.md`.

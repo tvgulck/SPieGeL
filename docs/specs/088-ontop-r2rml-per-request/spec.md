@@ -1,8 +1,9 @@
 # Feature 088: The Ontop/R2RML per-request route — an Ontop source as a SPARQL data source, verified end to end (ADR 0116)
 
-**Status:** Draft
+**Status:** Draft (phase 1 implemented and verified on 2026-12-23, see the implementation note at
+the end)
 **Created:** 2026-12-23
-**Branch:** `feature/088-ontop-design` (feature 088)
+**Branch:** `feature/088-ontop-design` (design); implemented on `feature/088-ontop-implementation`
 
 ---
 
@@ -89,17 +90,17 @@ adapter or module
 
 **Acceptance criteria:**
 
-- [ ] **AC-1.1** A data source `kind: sparql` whose URL is an Ontop endpoint passes the
+- [x] **AC-1.1** A data source `kind: sparql` whose URL is an Ontop endpoint passes the
   `ConfigurationValidator` unchanged; no new kind exists
-- [ ] **AC-1.2** `ApplicationConfig.repositoryOf` builds a `SparqlEndpointRepository` for it through
+- [x] **AC-1.2** `ApplicationConfig.repositoryOf` builds a `SparqlEndpointRepository` for it through
   the existing fall-through, and `document`/`collection` endpoints route to it per feature 073
   (ADR 0101)
-- [ ] **AC-1.3** A `sparql` endpoint that names the source gets its `DataSourceBinding` and answers
+- [x] **AC-1.3** A `sparql` endpoint that names the source gets its `DataSourceBinding` and answers
   callers' queries through the existing `QueryPolicy` check (ADR 0011): `SELECT`, `CONSTRUCT`,
   `ASK`, `DESCRIBE` pass; `SERVICE` and updates are refused with `400` before anything reaches Ontop
-- [ ] **AC-1.4** When the source is the tenant's `default-data-source`, the dataset metadata
+- [x] **AC-1.4** When the source is the tenant's `default-data-source`, the dataset metadata
   publishes its URL as the access point, exactly as for a store
-- [ ] **AC-1.5** The health indicator's `ASK` probe answers against the Ontop endpoint; the
+- [x] **AC-1.5** The health indicator's `ASK` probe answers against the Ontop endpoint; the
   behaviour when the database behind a live Ontop service is down is verified and documented (see
   Risks)
 
@@ -111,20 +112,20 @@ adapter or module
 
 **Acceptance criteria:**
 
-- [ ] **AC-2.1** The suite starts a pinned Ontop Docker image (Testcontainers) with an example R2RML
+- [x] **AC-2.1** The suite starts a pinned Ontop Docker image (Testcontainers) with an example R2RML
   mapping over a small relational database, both added as new test resources
-- [ ] **AC-2.2** It runs the shipped default description queries (`CONSTRUCT`/`DESCRIBE`), a list
+- [x] **AC-2.2** It runs the shipped default description queries (`CONSTRUCT`/`DESCRIBE`), a list
   query with a hierarchy property path (FR-HTML-05), a named-graph query (`rr:graphMap`), `ASK` and
   a representative `/sparql` pass-through, all through the existing `SparqlEndpointRepository` and
   `SparqlQueryPort`
-- [ ] **AC-2.3** A slow query is stopped at the data source's configured timeout, bounding the SQL
+- [x] **AC-2.3** A slow query is stopped at the data source's configured timeout, bounding the SQL
   generated per request (NFR-OPS-02)
-- [ ] **AC-2.4** An IRI the mapping does not cover yields not found (`Optional.empty()`), like any
+- [x] **AC-2.4** An IRI the mapping does not cover yields not found (`Optional.empty()`), like any
   other source
-- [ ] **AC-2.5** The compatibility matrix in this spec is filled in with the tested Ontop version,
+- [x] **AC-2.5** The compatibility matrix in this spec is filled in with the tested Ontop version,
   per construct: supported, supported with caveats, or not supported — each gap named with the
   guidance that the tenant materialises instead (ADR 0009)
-- [ ] **AC-2.6** The pinned Ontop version's support for PostgreSQL and Trino is verified and
+- [x] **AC-2.6** The pinned Ontop version's support for PostgreSQL and Trino is verified and
   recorded; Trino support is confirmed, not assumed (ADR 0009 names both; open question 28 noted
   the RML tooling gap for Trino)
 
@@ -137,11 +138,11 @@ reverse-engineering the wiring
 
 **Acceptance criteria:**
 
-- [ ] **AC-3.1** `compose.yaml` gains an optional Ontop service with an example R2RML mapping and
+- [x] **AC-3.1** `compose.yaml` gains an optional Ontop service with an example R2RML mapping and
   database, so the route runs locally next to the existing Fuseki service
-- [ ] **AC-3.2** `application.yml` carries a commented example data source pointing at the Ontop
+- [x] **AC-3.2** `application.yml` carries a commented example data source pointing at the Ontop
   endpoint, with `credential-key` and `timeout`
-- [ ] **AC-3.3** A new operator document explains the two credential hops (SPieGeL→Ontop via
+- [x] **AC-3.3** A new operator document explains the two credential hops (SPieGeL→Ontop via
   `credential-key`/`level-credential-keys`; Ontop→database inside the Ontop service, which SPieGeL
   never sees), the one-endpoint-per-level deployment rule (ADR 0009, decision 4; ADR 0116, decision
   2), and the limitations: no full-text search, no federation, the query subset of the matrix, one
@@ -182,13 +183,23 @@ reverse-engineering the wiring
 
   | Construct | Why SPieGeL needs it | Ontop version tested | Verdict |
   |---|---|---|---|
-  | `CONSTRUCT` description templates | default document queries (FR-RA-02) | _to be filled in_ | _unverified_ |
-  | `DESCRIBE` | `/sparql` pass-through, ADR 0011 | _to be filled in_ | _unverified_ |
-  | Property paths (`skos:broader*`) | hierarchies (FR-HTML-05) | _to be filled in_ | _unverified_ |
-  | Named graphs (`rr:graphMap`) | graph-organised mappings | _to be filled in_ | _unverified_ |
-  | `ASK` | health probe, `/sparql` | _to be filled in_ | _unverified_ |
-  | Timeout behaviour | NFR-OPS-02 bound on generated SQL | _to be filled in_ | _unverified_ |
-  | PostgreSQL / Trino JDBC | ADR 0009 names both databases | _to be filled in_ | _unverified_ |
+  | `CONSTRUCT` description templates | default document queries (FR-RA-02) | 5.5.0 | **supported** — the three shipped default queries run through `SparqlEndpointRepository` and yield exactly the four mapped triples (`OntopContainerTest.shippedDefaultDescriptionQueriesReturnTheMappedCountry`) |
+  | `DESCRIBE` | `/sparql` pass-through, ADR 0011 | 5.5.0 | **supported** — answers the concise bounded description of the IRI through `SparqlQueryPort` (`selectAskConstructAndDescribePassThroughTheQueryPort`) |
+  | Property paths (`skos:broader*`) | hierarchies (FR-HTML-05) | 5.5.0 | **supported with caveats** — fixed sequence paths (`skos:broader/skos:prefLabel`) are translated to SQL and answered; arbitrary-length paths (`*`, `+`, `?`) are **refused** (`OntopUnsupportedInputQueryException`, mapped by SPieGeL to `SourceException`) and `{n}` fixed-length repetition is a parse error. Transitive hierarchies therefore need materialisation (`sequencePropertyPathsAnswerWhileArbitraryLengthPathsAreRefused`) |
+  | Named graphs (`rr:graphMap`) | graph-organised mappings | 5.5.0 | **supported** — `GRAPH ?g` returns the mapped named graph and the default graph stays separate (`namedGraphsAreExposedAndKeptOutOfTheDefaultGraph`) |
+  | `ASK` | health probe, `/sparql` | 5.5.0 | **supported** — including the health probe: with the database down behind a live Ontop service the probe fails (HTTP 500, source `DOWN`) and recovers without restarting Ontop (`theHealthProbeDetectsADownDatabaseBehindALiveOntopService`) |
+  | Timeout behaviour | NFR-OPS-02 bound on generated SQL | 5.5.0 | **supported** — a query over a `pg_sleep` view (~4 s) completes with a generous timeout and is stopped at a 500 ms data-source timeout, mapped to `SourceTimeoutException` (`aSlowQueryIsStoppedAtTheDataSourceTimeout`) |
+  | PostgreSQL JDBC | ADR 0009 names both databases | 5.5.0 + `org.postgresql:postgresql:42.7.15` + `postgres:16-alpine` | **supported** — the official image bundles **no** JDBC driver (verified); the pinned driver jar is mounted into `/opt/ontop/jdbc` |
+  | Trino JDBC | ADR 0009 names both databases | 5.5.0 + `io.trino:trino-jdbc:484` + `trinodb/trino:484` | **supported with caveats** — `SELECT` and `ASK` verified through `SparqlQueryPort` (`OntopTrinoContainerTest`); the JDBC URL must name catalog **and** schema (`jdbc:trino://host:8080/tpch/tiny`, otherwise Ontop cannot obtain the default schema) and no password may be set (the Trino JDBC driver requires TLS as soon as a password is set; the default Trino image has no authentication) |
+
+  Verified image: `ontop/ontop:5.5.0` (official), digest
+  `sha256:d19a2055b02812c8ecc0a00cca1733c1669c4143dfeb728acbfdff92b45e94d7`. The suite is opt-in
+  (`-Dspiegel.test.ontop.testcontainers=true`, skipped without Docker) and lives in
+  `spiegel-bootstrap/src/test/java/be/vlaanderen/omgeving/spiegel/ontop/` with the example mapping
+  and seed under `src/test/resources/ontop/`; the wiring pins that need no Docker are in
+  `ApplicationConfigOntopTest`. Every verdict above comes from a test that actually ran against
+  the pinned images on 2026-12-23; a construct Ontop refuses is recorded as refused, never worked
+  around inside SPieGeL (ADR 0011, decision 8).
 
 - **Deployment and documentation.** `compose.yaml` gains an optional Ontop service (example mapping
   and database as new files); `application.yml` gains a commented example; a new operator how-to
@@ -263,3 +274,47 @@ existing. A later implementation agent:
 - `DataSourceProperties` and `TenantProperties` (no new components; ADR 0116, decision 1);
 - `ConfigurationValidator`'s kind list and the existing adapter modules;
 - existing ADRs and specs, except status fields per project convention.
+
+---
+
+## Implementation note (phase 1, 2026-12-23, branch `feature/088-ontop-implementation`)
+
+Phase 1 is implemented and **actually run** against the pinned images (Docker Desktop, server
+29.10.1, Java 21). No reading-side code changed: no new kind, no new module, no port or config
+record change, no validator kind-list change — exactly ADR 0116, decision 1.
+
+**Evidence per acceptance criterion:**
+
+- **AC-1.1, AC-1.2** — `ApplicationConfigOntopTest` (always runs, no Docker): an Ontop URL declared
+  as `kind: sparql` passes `ConfigurationValidator` with no violations, and
+  `ApplicationConfig.repositoryOf` builds a `SparqlEndpointRepository` through the existing
+  fall-through. 3/3 green.
+- **AC-1.3** — the allowed forms (`SELECT`, `CONSTRUCT`, `ASK`, `DESCRIBE`) are verified against a
+  live Ontop through `SparqlQueryPort` (`selectAskConstructAndDescribePassThroughTheQueryPort`).
+  The `QueryPolicy` refusal of `SERVICE` and updates is kind-independent — it runs in the web
+  adapter before any data source is consulted — and stays pinned by the web adapter's own tests;
+  it is not re-executed here against a live Ontop.
+- **AC-1.4** — verified by construction, not separately executed against a live Ontop:
+  `datasetMetadataOf` publishes the URL of any `kind: sparql` default data source as the access
+  point; no kind switch exists on that path.
+- **AC-1.5** — `theHealthProbeDetectsADownDatabaseBehindALiveOntopService`: the `ASK` probe is
+  `UP` against the live Ontop, `DOWN` when the database behind it is stopped (Ontop answers every
+  query with SQL, so the probe really reaches the database), and recovers without restarting
+  Ontop.
+- **AC-2.1–AC-2.6** — the opt-in suite (`-Dspiegel.test.ontop.testcontainers=true`) ran green:
+  `OntopContainerTest` 7/7 over PostgreSQL, `OntopTrinoContainerTest` 1/1 over Trino. The
+  compatibility matrix above is filled in from those runs; the arbitrary-length property paths are
+  a verified **refusal**, recorded with the materialise-instead guidance. An IRI the mapping does
+  not cover yields `Optional.empty()` (AC-2.4).
+- **AC-3.1** — `docker compose --profile ontop up ontop` was started and answered
+  `ASK { <https://example.org/id/BE> ?p ?o }` with `true` on `http://localhost:8090/sparql`; the
+  default compose (no profile) still contains only `fuseki` and `load-dataset`
+  (`docker compose config --services`).
+- **AC-3.2, AC-3.3** — the commented `ontop-store` example in `application.yml` and the operator
+  document `docs/how-to/ontop-source.md` (two credential hops, one endpoint per level,
+  probe/monitoring, limitations).
+
+**Explicitly open (later phases, not cells of this matrix):** per-level data-source routing
+(ADR 0116, decision 2) and the graph-permissions declaration of ADR 0011, decisions 6–7 — both
+named as separate work in the ADR; the single-level rule remains operator convention until then.
+Navigation entries (`mkdocs.yml`, `docs/adr/README.md`) stay with central integration.
