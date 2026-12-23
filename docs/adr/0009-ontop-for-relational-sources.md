@@ -41,3 +41,5 @@ Other forces:
 - Existing R2RML mappings can be used by Ontop as they are. Moving a source from translation to materialisation needs an RML processor that reads R2RML, which RMLMapper and Morph-KGC do.
 
 *Amended on 2026-12-17:* a tenant can have several SPARQL endpoints, each on a data source of its own ([ADR 0031](0031-configure-endpoints-by-kind.md)). Decision 5 therefore holds per SPARQL endpoint: each names one data source, and SPieGeL does not federate a query over several.
+
+*Amended on 2026-12-23:* next to Ontop and RML, SPieGeL can also read file and JDBC sources directly through its own outbound adapters, for resource descriptions and the application's own lookups only ([ADR 0080](0080-direct-file-and-jdbc-sources-in-spiegel.md), features 043, 045, 046 and 049). Decision 3 ("no adapter of their own in SPieGeL") is thereby narrowed; decisions 1, 2 and 5 still hold for full SPARQL and for materialisation.

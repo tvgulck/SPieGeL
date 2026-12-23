@@ -172,6 +172,7 @@ nav:
       - 0077 IRI-valued columns and reload without restart for the file sources: adr/0077-file-iri-reload.md
       - 0078 The events stream is exposed as a Linked Data Event Stream with TREE hypermedia controls, additively: adr/0078-ldes-tree-events.md
       - 0079 A per-tenant Comunica federated query editor, loaded from a pinned CDN URL: adr/0079-comunica-editor.md
+      - 0080 File and JDBC sources are also read directly in SPieGeL, next to Ontop and RML: adr/0080-direct-file-and-jdbc-sources-in-spiegel.md
       - Template: adr/template.md
   - Specifications:
       - 001 Dereference a resource as RDF:
