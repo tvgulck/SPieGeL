@@ -1,6 +1,7 @@
 package be.vlaanderen.omgeving.spiegel.adapter.in.rest.endpoint;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.within;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
@@ -21,8 +22,13 @@ import be.vlaanderen.omgeving.spiegel.adapter.in.rest.tenant.TenantResolver;
 import be.vlaanderen.omgeving.spiegel.application.port.in.GetResourceUseCase;
 import be.vlaanderen.omgeving.spiegel.model.exception.ResourceNotFoundException;
 import java.net.URI;
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import org.apache.commons.rdf.api.Graph;
 import org.apache.commons.rdf.api.IRI;
 import org.apache.commons.rdf.simple.SimpleRDF;
@@ -39,13 +45,16 @@ import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.request.RequestPostProcessor;
 
 /**
- * Feature 053 (FR-HTML-06, phase 1): when the tenant enables the interactive map, the HTML document
- * page of a resource that carries a geometry value shows an interactive map island next to the
- * 'View on map' link of feature 032 — the geometry embedded as GeoJSON derived from the WKT
- * literal, the pinned map library loaded from its configurable URL, and the tile host and library
- * host added to the page's Content-Security-Policy. A resource without a geometry gets nothing; a
- * disabled tenant and an unsupported WKT form keep the page exactly as feature 032 left it. The
- * page stays fully readable without JavaScript (NFR-UI-04): the geometry text and the link remain.
+ * Feature 053 (FR-HTML-06, phase 1) with feature 058 (FR-HTML-07, phase 2): when the tenant enables
+ * the interactive map, the HTML document page of a resource that carries a geometry value shows an
+ * interactive map island next to the 'View on map' link of feature 032 — the geometry embedded as
+ * GeoJSON derived from the WKT literal, the pinned map library loaded from its configurable URL,
+ * and the tile host and library host added to the page's Content-Security-Policy. Phase 2 extends
+ * the embedded geometries to lines and multi-geometries and interprets the CRS: WGS84 passes
+ * through, Belgian Lambert 1972 (EPSG:31370) is converted to WGS84, and an unsupported CRS, an
+ * unsupported WKT form or malformed input degrades to the link only. A resource without a geometry
+ * gets nothing; a disabled tenant keeps the page exactly as feature 032 left it. The page stays
+ * fully readable without JavaScript (NFR-UI-04): the geometry text and the link remain.
  */
 @SpringBootTest(
     classes = InteractiveMapsIntegrationTest.TestApp.class,
@@ -61,11 +70,38 @@ class InteractiveMapsIntegrationTest {
   private static final String PLAIN_BASE = "https://plain.example.org";
   private static final String DOCUMENT = "/doc/organisatie/42";
   private static final String POLYGON_DOCUMENT = "/doc/organisatie/43";
+  private static final String LINE_DOCUMENT = "/doc/organisatie/44";
+  private static final String MULTIPOLYGON_DOCUMENT = "/doc/organisatie/45";
+  private static final String LAMBERT_DOCUMENT = "/doc/organisatie/46";
   private static final String NO_GEOMETRY_DOCUMENT = "/doc/organisatie/7";
-  private static final String LINESTRING_DOCUMENT = "/doc/organisatie/99";
+  private static final String MALFORMED_DOCUMENT = "/doc/organisatie/97";
+  private static final String UNSUPPORTED_CRS_DOCUMENT = "/doc/organisatie/98";
+  private static final String UNSUPPORTED_FORM_DOCUMENT = "/doc/organisatie/99";
   private static final String POINT = "POINT(1 2)";
   private static final String POLYGON = "POLYGON((1 2, 3 4, 5 6, 1 2))";
   private static final String LINESTRING = "LINESTRING(1 2, 3 4)";
+  private static final String MULTIPOLYGON =
+      "MULTIPOLYGON(((1 2, 3 4, 5 6, 1 2)), ((7 8, 9 10, 7 8)))";
+
+  /** Grand Place, Brussels, in Belgian Lambert 1972 (EPSG:31370). */
+  private static final String LAMBERT_POINT =
+      "<http://www.opengis.net/def/crs/EPSG/0/31370> POINT(148799.082 170699.688)";
+
+  /** Belgian Lambert 2008 (EPSG:3812): a CRS phase 2 deliberately does not convert. */
+  private static final String UNSUPPORTED_CRS =
+      "<http://www.opengis.net/def/crs/EPSG/0/3812> POINT(150000 170000)";
+
+  private static final String MALFORMED = "POINT(1 2";
+  private static final String UNSUPPORTED_FORM = "GEOMETRYCOLLECTION(POINT(1 2))";
+
+  /**
+   * The WGS84 reference of the Lambert point above, computed with PROJ 9.8.1 (pyproj 3.8), the
+   * EPSG:31370 → EPSG:4326 pipeline with EPSG:15929 (stated accuracy 1 m); the test verifies within
+   * 0.000001° ≈ 0.1 mm.
+   */
+  private static final double[] GRAND_PLACE_WGS84 = {4.3516999960583185, 50.84670000283664};
+
+  private static final double TOLERANCE_DEGREES = 0.000001;
   private static final String TEMPLATE = "https://viewer.example.org/map?uri={uri}&wkt={wkt}";
   private static final String TILE_HOST = "https://tile.openstreetmap.org";
   private static final String LIBRARY_URL = "https://unpkg.com/leaflet@1.9.4/dist/leaflet.js";
@@ -219,10 +255,34 @@ class InteractiveMapsIntegrationTest {
             graph.add(root, label, rdf.createLiteral("Organisatie 43"));
             graph.add(root, asWkt, rdf.createLiteral(POLYGON, wktLiteral));
           }
+          case "44" -> {
+            graph.add(root, label, rdf.createLiteral("Organisatie 44"));
+            // A wktLiteral LINESTRING: supported since phase 2 (feature 058).
+            graph.add(root, asWkt, rdf.createLiteral(LINESTRING, wktLiteral));
+          }
+          case "45" -> {
+            graph.add(root, label, rdf.createLiteral("Organisatie 45"));
+            graph.add(root, asWkt, rdf.createLiteral(MULTIPOLYGON, wktLiteral));
+          }
+          case "46" -> {
+            graph.add(root, label, rdf.createLiteral("Organisatie 46"));
+            // A wktLiteral in Belgian Lambert 1972: converted to WGS84 since phase 2.
+            graph.add(root, asWkt, rdf.createLiteral(LAMBERT_POINT, wktLiteral));
+          }
+          case "97" -> {
+            graph.add(root, label, rdf.createLiteral("Organisatie 97"));
+            // Malformed WKT: degrades to the map viewer link only.
+            graph.add(root, asWkt, rdf.createLiteral(MALFORMED, wktLiteral));
+          }
+          case "98" -> {
+            graph.add(root, label, rdf.createLiteral("Organisatie 98"));
+            // A CRS phase 2 does not convert (Lambert 2008): degrades to the link only.
+            graph.add(root, asWkt, rdf.createLiteral(UNSUPPORTED_CRS, wktLiteral));
+          }
           case "99" -> {
             graph.add(root, label, rdf.createLiteral("Organisatie 99"));
-            // A wktLiteral LINESTRING: a geometry, but a WKT form phase 1 does not support.
-            graph.add(root, asWkt, rdf.createLiteral(LINESTRING, wktLiteral));
+            // A wktLiteral GEOMETRYCOLLECTION: a geometry, but a WKT form phase 2 does not support.
+            graph.add(root, asWkt, rdf.createLiteral(UNSUPPORTED_FORM, wktLiteral));
           }
           case "7" -> graph.add(root, label, rdf.createLiteral("Organisatie 7"));
           default -> throw new ResourceNotFoundException(spResource);
@@ -237,6 +297,28 @@ class InteractiveMapsIntegrationTest {
       request.setServerName(host);
       return request;
     };
+  }
+
+  /** The URL-encoded lexical form of a geometry literal, as the map viewer link carries it. */
+  private static String encoded(String wkt) {
+    return URLEncoder.encode(wkt, StandardCharsets.UTF_8);
+  }
+
+  /** The positions of the island's embedded GeoJSON data block, as {@code [lon, lat]} pairs. */
+  private static List<double[]> mapPositionsOf(String body) {
+    Matcher block =
+        Pattern.compile("id=\"map-geojson\"[^>]*>(.*?)</script>", Pattern.DOTALL).matcher(body);
+    assertThat(block.find()).as("the map island's GeoJSON data block").isTrue();
+    List<double[]> positions = new ArrayList<>();
+    Matcher position =
+        Pattern.compile("\\[(-?\\d+(?:\\.\\d+)?),(-?\\d+(?:\\.\\d+)?)\\]").matcher(block.group(1));
+    while (position.find()) {
+      positions.add(
+          new double[] {
+            Double.parseDouble(position.group(1)), Double.parseDouble(position.group(2))
+          });
+    }
+    return positions;
   }
 
   @Test
@@ -310,11 +392,118 @@ class InteractiveMapsIntegrationTest {
   }
 
   @Test
+  void lineStringGeometryGetsTheMapIslandWithAGeoJsonLineString() throws Exception {
+    MvcResult result =
+        mockMvc
+            .perform(
+                get(LINE_DOCUMENT)
+                    .with(serverName("maps.example.org"))
+                    .header("Accept", "text/html"))
+            .andExpect(status().isOk())
+            .andReturn();
+    String body = result.getResponse().getContentAsString();
+    assertThat(body)
+        .contains("id=\"map\"")
+        .contains("\"type\":\"LineString\"")
+        .contains("\"coordinates\":[[1,2],[3,4]]");
+  }
+
+  @Test
+  void multiPolygonGeometryGetsTheMapIslandWithAGeoJsonMultiPolygon() throws Exception {
+    MvcResult result =
+        mockMvc
+            .perform(
+                get(MULTIPOLYGON_DOCUMENT)
+                    .with(serverName("maps.example.org"))
+                    .header("Accept", "text/html"))
+            .andExpect(status().isOk())
+            .andReturn();
+    String body = result.getResponse().getContentAsString();
+    assertThat(body)
+        .contains("id=\"map\"")
+        .contains("\"type\":\"MultiPolygon\"")
+        .contains("\"coordinates\":[[[[1,2],[3,4],[5,6],[1,2]]],[[[7,8],[9,10],[7,8]]]]");
+  }
+
+  @Test
+  void lambertPointGetsTheMapIslandWithConvertedWgs84Coordinates() throws Exception {
+    MvcResult result =
+        mockMvc
+            .perform(
+                get(LAMBERT_DOCUMENT)
+                    .with(serverName("maps.example.org"))
+                    .header("Accept", "text/html"))
+            .andExpect(status().isOk())
+            // The island is on the page, so the policy carries the library and tile hosts.
+            .andExpect(
+                header()
+                    .string(
+                        "Content-Security-Policy",
+                        "default-src 'self'; script-src 'unsafe-inline' https://unpkg.com;"
+                            + " img-src 'self' "
+                            + TILE_HOST))
+            .andReturn();
+    String body = result.getResponse().getContentAsString();
+    assertThat(body).contains("id=\"map\"").contains("\"type\":\"Point\"");
+    // The Lambert 72 position is converted to WGS84, within the verification tolerance of the
+    // PROJ reference (the conversion's own stated accuracy is 1 m, EPSG:15929).
+    List<double[]> positions = mapPositionsOf(body);
+    assertThat(positions).hasSize(1);
+    assertThat(positions.get(0)[0]).isCloseTo(GRAND_PLACE_WGS84[0], within(TOLERANCE_DEGREES));
+    assertThat(positions.get(0)[1]).isCloseTo(GRAND_PLACE_WGS84[1], within(TOLERANCE_DEGREES));
+  }
+
+  @Test
+  void unsupportedCrsDegradesToTheMapViewerLinkOnly() throws Exception {
+    MvcResult result =
+        mockMvc
+            .perform(
+                get(UNSUPPORTED_CRS_DOCUMENT)
+                    .with(serverName("maps.example.org"))
+                    .header("Accept", "text/html"))
+            .andExpect(status().isOk())
+            // No island on the page, so the policy keeps the tile host and the library host out.
+            .andExpect(header().string("Content-Security-Policy", PLAIN_CSP))
+            .andReturn();
+    String body = result.getResponse().getContentAsString();
+    // The geometry value still carries the server-written link of feature 032, and nothing more:
+    // an unsupported CRS never produces a wrong map.
+    assertThat(body)
+        .contains("View on map")
+        .contains("wkt=" + encoded(UNSUPPORTED_CRS))
+        .doesNotContain("id=\"map\"")
+        .doesNotContain("map-geojson")
+        .doesNotContain("data-tiles")
+        .doesNotContain(LIBRARY_URL);
+  }
+
+  @Test
+  void malformedWktDegradesToTheMapViewerLinkOnly() throws Exception {
+    MvcResult result =
+        mockMvc
+            .perform(
+                get(MALFORMED_DOCUMENT)
+                    .with(serverName("maps.example.org"))
+                    .header("Accept", "text/html"))
+            .andExpect(status().isOk())
+            .andExpect(header().string("Content-Security-Policy", PLAIN_CSP))
+            .andReturn();
+    String body = result.getResponse().getContentAsString();
+    assertThat(body)
+        .contains("View on map")
+        .contains("wkt=" + encoded(MALFORMED))
+        .doesNotContain("id=\"map\"")
+        .doesNotContain("map-geojson")
+        .doesNotContain("data-tiles")
+        .doesNotContain(LIBRARY_URL);
+  }
+
+  @Test
   void unsupportedWktFormDegradesToTheMapViewerLinkOnly() throws Exception {
     MvcResult result =
         mockMvc
             .perform(
-                get(LINESTRING_DOCUMENT)
+                get(UNSUPPORTED_FORM_DOCUMENT)
                     .with(serverName("maps.example.org"))
                     .header("Accept", "text/html"))
             .andExpect(status().isOk())
@@ -325,7 +514,7 @@ class InteractiveMapsIntegrationTest {
     // The geometry value still carries the server-written link of feature 032, and nothing more.
     assertThat(body)
         .contains("View on map")
-        .contains("wkt=LINESTRING%281+2%2C+3+4%29")
+        .contains("wkt=" + encoded(UNSUPPORTED_FORM))
         .doesNotContain("id=\"map\"")
         .doesNotContain("map-geojson")
         .doesNotContain("data-tiles")

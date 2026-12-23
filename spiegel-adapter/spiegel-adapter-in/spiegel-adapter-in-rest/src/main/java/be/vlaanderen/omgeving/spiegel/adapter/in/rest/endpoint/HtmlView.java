@@ -54,11 +54,12 @@ import org.apache.jena.vocabulary.SKOS;
  * <p>Feature 053 (FR-HTML-06, phase 1): when the tenant enables the interactive map, the HTML
  * document page of a resource that carries a geometry value shows an interactive map island next to
  * the map viewer link of feature 032. The island's geometry is embedded in the page as GeoJSON
- * derived from the WKT literal ({@link WktGeoJson}: {@code POINT} and {@code POLYGON} in phase 1;
- * unsupported forms degrade to the link only), and the map renders with a browser library loaded
- * from the tenant's pinned, configurable URL. The page stays fully readable without JavaScript
- * (NFR-UI-04): the geometry text and the link remain — the island is an addition, not a
- * replacement.
+ * derived from the WKT literal ({@link WktGeoJson}: {@code POINT}, {@code LINESTRING}, {@code
+ * POLYGON} and the {@code MULTI*} forms since phase 2 (feature 058), with the CRS interpreted —
+ * WGS84 passes through, Belgian Lambert 1972 is converted, any other CRS or unsupported form
+ * degrades to the link only), and the map renders with a browser library loaded from the tenant's
+ * pinned, configurable URL. The page stays fully readable without JavaScript (NFR-UI-04): the
+ * geometry text and the link remain — the island is an addition, not a replacement.
  *
  * <p>Feature 036 (FR-HTML-13): the 'Also available as' section holds the matches of the tenant's
  * distribution rules ({@link DistributionLinks}); the document handler puts them in the view, this
@@ -272,13 +273,14 @@ public final class HtmlView {
 
   /**
    * The template model of the description or list page of {@code rootUri}, with the tenant's full
-   * map settings (FR-HTML-07, feature 032, phase 1; FR-HTML-06, feature 053, phase 1) next to the
-   * rendering rules: the map viewer link of feature 032 for every geometry value, and — when the
-   * tenant enables the interactive map — the map island of feature 053 on the first geometry value
-   * whose WKT parses to a supported form. The island's page-level keys {@code mapGeoJson} (the
-   * geometry embedded as a GeoJSON feature collection), {@code mapLibraryUrl} (the pinned library
-   * URL) and {@code mapTileUrl} (the tile URL template) are {@code null} when the page carries no
-   * island, so the page renders exactly as before.
+   * map settings (FR-HTML-07, feature 032, phase 1; FR-HTML-06, feature 053, phase 1; FR-HTML-07,
+   * feature 058, phase 2) next to the rendering rules: the map viewer link of feature 032 for every
+   * geometry value, and — when the tenant enables the interactive map — the map island of feature
+   * 053 on the first geometry value whose WKT parses to a supported form in a supported CRS. The
+   * island's page-level keys {@code mapGeoJson} (the geometry embedded as a GeoJSON feature
+   * collection), {@code mapLibraryUrl} (the pinned library URL) and {@code mapTileUrl} (the tile
+   * URL template) are {@code null} when the page carries no island, so the page renders exactly as
+   * before.
    */
   public static Map<String, Object> of(
       Model model,
