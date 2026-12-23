@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<html th:attr="lang=${pageLang}" xmlns:th="http://www.thymeleaf.org">
+<head>
+  <meta charset="utf-8">
+  <title th:text="${title}">Events</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+</head>
+<body>
+  <vl-page>
+    <main>
+      <h1 th:text="${title}">Events</h1>
+      <p th:if="${failed}">The event stream could not be loaded.</p>
+      <p th:if="${!failed and #lists.isEmpty(events)}">No recent events.</p>
+      <ul th:if="${!#lists.isEmpty(events)}">
+        <li th:each="event : ${events}">
+          <a th:href="${event.uri}" th:text="${event.uri}">resource</a>
+          <span th:text="' — ' + ${event.type}"></span>
+          <span th:if="${!#strings.isEmpty(event.date)}" th:text="' — ' + ${event.date}"></span>
+        </li>
+      </ul>
+    </main>
+  </vl-page>
+</body>
+</html>

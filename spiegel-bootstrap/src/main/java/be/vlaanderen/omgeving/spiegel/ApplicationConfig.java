@@ -103,7 +103,8 @@ public class ApplicationConfig {
         renderRulesOf(tenant),
         mapSettingsOf(tenant),
         portalEntriesOf(tenant),
-        distributionsOf(tenant));
+        distributionsOf(tenant),
+        eventStreamOf(tenant));
   }
 
   /**
@@ -350,6 +351,23 @@ public class ApplicationConfig {
                         rule.type(),
                         rule.pattern()))
             .toList());
+  }
+
+  /**
+   * Maps the tenant's event stream settings (FR-ES-01, feature 038, phase 2) to the web adapter's
+   * type; the shipped defaults when the tenant configures none. An invalid max-events fails the
+   * boot here, at the mapping, like an invalid layout rule.
+   */
+  private static TenantConfiguration.EventStream eventStreamOf(TenantProperties tenant) {
+    TenantProperties.EventStreamProperties eventStream = tenant.eventStream();
+    if (eventStream == null) {
+      return TenantConfiguration.EventStream.DEFAULT;
+    }
+    return new TenantConfiguration.EventStream(
+        eventStream.query(),
+        eventStream.maxEvents() != null
+            ? eventStream.maxEvents()
+            : TenantConfiguration.EventStream.DEFAULT_MAX_EVENTS);
   }
 
   private static Map<String, EndpointProperties> endpointsOf(TenantProperties tenant) {

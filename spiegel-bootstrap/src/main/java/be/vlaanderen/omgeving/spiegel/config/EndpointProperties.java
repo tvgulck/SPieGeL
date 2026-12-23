@@ -45,6 +45,7 @@ public record EndpointProperties(
     PAGE,
     PORTAL,
     STATIC,
-    COLLECTION
+    COLLECTION,
+    EVENTS
   }
 }

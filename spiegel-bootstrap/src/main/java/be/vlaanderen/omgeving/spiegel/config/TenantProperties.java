@@ -160,6 +160,14 @@ import java.util.Map;
  *     portalEntries}</strong> (which feature 033 appended after {@code mapSettings}) as ONE
  *     component (the {@link DistributionsProperties} group record), so every existing positional
  *     argument keeps its meaning.
+ * @param eventStream the tenant's event stream settings (FR-ES-01, feature 038, phase 2): the
+ *     {@code query} that selects the domain's recent events (moves, removals, new versions) for an
+ *     {@code events} endpoint and the {@code max-events} bound (50 when omitted); may be omitted,
+ *     in which case the shipped default query applies
+ *     <p>Insertion position (feature 038): {@code eventStream} is <strong>appended after {@code
+ *     distributions}</strong> (which feature 036 appended after {@code portalEntries}) as ONE
+ *     component (the {@link EventStreamProperties} group record), so every existing positional
+ *     argument keeps its meaning.
  */
 public record TenantProperties(
     URI base,
@@ -195,7 +203,8 @@ public record TenantProperties(
     RenderRulesProperties renderRules,
     MapSettingsProperties mapSettings,
     PortalEntriesProperties portalEntries,
-    DistributionsProperties distributions) {
+    DistributionsProperties distributions,
+    EventStreamProperties eventStream) {
 
   /**
    * The page size of a large property's list when the tenant configures none (ADR 0015, decision
@@ -408,4 +417,15 @@ public record TenantProperties(
    */
   public record DistributionRuleProperties(
       String label, String urlTemplate, String mediaType, String type, String pattern) {}
+
+  /**
+   * The event stream settings of a tenant (FR-ES-01, feature 038, phase 2): the {@code query} that
+   * selects the domain's recent events for an {@code events} endpoint — a SELECT whose first
+   * variable is the affected resource, with optional {@code ?date} and {@code ?type} — and the
+   * {@code maxEvents} bound. Both may be omitted; the bootstrap applies the shipped defaults (the
+   * default query selecting resources with a {@code dct:isReplacedBy} or {@code spiegel:removed}
+   * marker, most recent first, and 50 events). Validated when the bootstrap maps the properties to
+   * the web adapter's configuration.
+   */
+  public record EventStreamProperties(String query, Integer maxEvents) {}
 }

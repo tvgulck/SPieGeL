@@ -78,6 +78,7 @@ public record EndpointConfiguration(
     SPARQL,
     PAGE,
     PORTAL,
-    COLLECTION
+    COLLECTION,
+    EVENTS
   }
 }

@@ -25,9 +25,9 @@ import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandl
  * Registers every configured endpoint as a Spring MVC route at start-up (ADR 0031, decision 8), one
  * handler instance per endpoint. Each kind has its own handler class; features 001 to 003 register
  * the {@code redirect}, {@code document} and {@code static} kinds, feature 022 the {@code
- * collection} kind (FR-HTML-05). A {@code document} or {@code collection} handler gets the {@link
- * DescriptionCache} (feature 002) and an {@link EntityTags} for its tenant, which computes the
- * entity tags of its responses (ADR 0020).
+ * collection} kind (FR-HTML-05), feature 038 the {@code events} kind (FR-ES-01 phase 2). A {@code
+ * document} or {@code collection} handler gets the {@link DescriptionCache} (feature 002) and an
+ * {@link EntityTags} for its tenant, which computes the entity tags of its responses (ADR 0020).
  */
 @Component
 public class EndpointRouteRegistrar implements SmartInitializingSingleton {
@@ -78,6 +78,8 @@ public class EndpointRouteRegistrar implements SmartInitializingSingleton {
           registerPortal(tenant, endpoint);
         } else if (endpoint.kind() == EndpointConfiguration.Kind.COLLECTION) {
           registerCollection(tenant, endpoint);
+        } else if (endpoint.kind() == EndpointConfiguration.Kind.EVENTS) {
+          registerEvents(tenant, endpoint);
         }
       }
       // Feature 006 (FR-META-01): every tenant also serves its dataset description at the fixed
@@ -253,6 +255,29 @@ public class EndpointRouteRegistrar implements SmartInitializingSingleton {
     // No produces condition: the handler negotiates the format itself, like the document handler,
     // so a request with an Accept header that matches no offered format is answered with 406, not
     // with the 404 of the fallback.
+    RequestMappingInfo info =
+        RequestMappingInfo.paths(endpoint.path())
+            .methods(RequestMethod.GET, RequestMethod.HEAD)
+            .customCondition(new TenantRequestCondition(tenant))
+            .build();
+    handlerMapping.registerMapping(info, handler, method);
+  }
+
+  /**
+   * Registers an {@code events} endpoint (FR-ES-01 phase 2, feature 038): the domain's event stream
+   * as a stream page — HTML by default, the events as an RDF graph for RDF Accept headers. The
+   * tenant's configured event query runs on the endpoint's data source at the public access level,
+   * bounded and cached per boot, like the front-page blocks; without a configured data source the
+   * stream reads as empty.
+   */
+  private void registerEvents(TenantConfiguration tenant, EndpointConfiguration endpoint) {
+    String dataSourceName =
+        endpoint.dataSource() != null ? endpoint.dataSource() : tenant.defaultDataSource();
+    DataSourceBinding binding = dataSourceName != null ? dataSources.get(dataSourceName) : null;
+    EventsEndpointHandler handler =
+        new EventsEndpointHandler(tenant, endpoint, binding, templateEngine);
+    Method method =
+        ReflectionUtils.findMethod(EventsEndpointHandler.class, "serve", HttpServletRequest.class);
     RequestMappingInfo info =
         RequestMappingInfo.paths(endpoint.path())
             .methods(RequestMethod.GET, RequestMethod.HEAD)

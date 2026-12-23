@@ -148,6 +148,14 @@ import java.util.List;
  *     portalEntries}</strong> (which feature 033 appended after {@code mapSettings}) as ONE
  *     component (the {@link Distributions} group record), so every existing positional argument
  *     keeps its meaning.
+ * @param eventStream the tenant's event stream settings (FR-ES-01, feature 038, phase 2): the
+ *     configured query that selects the domain's recent events (moves, removals, new versions) for
+ *     an {@code events} endpoint, and the maximum number of events listed; {@link
+ *     EventStream#DEFAULT} when the tenant configures none
+ *     <p>Insertion position (feature 038): {@code eventStream} is <strong>appended after {@code
+ *     distributions}</strong> (which feature 036 appended after {@code portalEntries}) as ONE
+ *     component (the {@link EventStream} group record), so every existing positional argument keeps
+ *     its meaning.
  */
 public record TenantConfiguration(
     String id,
@@ -178,7 +186,8 @@ public record TenantConfiguration(
     RenderRules renderRules,
     MapSettings mapSettings,
     PortalEntries portalEntries,
-    Distributions distributions) {
+    Distributions distributions,
+    EventStream eventStream) {
 
   /**
    * The dataset metadata of a tenant: the fixed facts of its dataset description at {@code
@@ -569,6 +578,60 @@ public record TenantConfiguration(
     }
   }
 
+  /**
+   * The event stream settings of a tenant (FR-ES-01, feature 038, phase 2, ADR 0023): the query
+   * that selects the domain's recent events — moves, removals, new versions — for an {@code events}
+   * endpoint, and the maximum number of events listed. The query runs at the public access level on
+   * the endpoint's data source, policy-checked like any query, bounded by {@code maxEvents} and
+   * cached per boot.
+   *
+   * <p>The query is a SELECT whose first variable is the affected resource; the optional {@code
+   * ?date} is the event's date and the optional {@code ?type} its type (a literal such as {@code
+   * "move"}, {@code "removal"} or {@code "new-version"}). The shipped default selects the resources
+   * that carry a move marker ({@code dct:isReplacedBy}) or a removal marker ({@code
+   * spiegel:removed}, FR-URI-11), most recent first; a tenant extends it with a branch for new
+   * versions, e.g. through {@code dct:isVersionOf}.
+   *
+   * @param query the SPARQL SELECT query that selects the recent events; {@link #DEFAULT_QUERY}
+   *     when {@code null} or blank
+   * @param maxEvents the maximum number of events listed, between 1 and 10000; {@link
+   *     #DEFAULT_MAX_EVENTS} when the tenant configures none
+   */
+  public record EventStream(String query, int maxEvents) {
+
+    /** The default maximum number of events listed (feature 038). */
+    public static final int DEFAULT_MAX_EVENTS = 50;
+
+    /** The largest number of events a tenant may configure (feature 038). */
+    public static final int MAX_EVENTS_LIMIT = 10000;
+
+    /**
+     * The shipped default event query (FR-URI-11, feature 038): the resources with a move marker
+     * ({@code dct:isReplacedBy}, dated by their {@code dct:modified}) or a removal marker ({@code
+     * spiegel:removed}, which carries its own timestamp), most recent first.
+     */
+    public static final String DEFAULT_QUERY =
+        "SELECT ?s ?date ?type WHERE {"
+            + " { ?s <http://purl.org/dc/terms/isReplacedBy> ?replacement ."
+            + " BIND(\"move\" AS ?type)"
+            + " OPTIONAL { ?s <http://purl.org/dc/terms/modified> ?date } }"
+            + " UNION"
+            + " { ?s <https://w3id.org/spiegel/ns/removed> ?date ."
+            + " BIND(\"removal\" AS ?type) } }"
+            + " ORDER BY DESC(?date)";
+
+    /** The event stream settings of a tenant that configures none. */
+    public static final EventStream DEFAULT = new EventStream(DEFAULT_QUERY, DEFAULT_MAX_EVENTS);
+
+    public EventStream {
+      query = query == null || query.isBlank() ? DEFAULT_QUERY : query;
+      if (maxEvents < 1 || maxEvents > MAX_EVENTS_LIMIT) {
+        throw new IllegalArgumentException(
+            "eventStream maxEvents must be between 1 and " + MAX_EVENTS_LIMIT + ": " + maxEvents);
+      }
+    }
+  }
+
   /** The default front-page blocks (FR-HTML-09): DCAT catalogues, SKOS concept schemes, classes. */
   public static final List<Block> DEFAULT_BLOCKS =
       List.of(
@@ -690,6 +753,7 @@ public record TenantConfiguration(
     mapSettings = mapSettings == null ? MapSettings.EMPTY : mapSettings;
     portalEntries = portalEntries == null ? PortalEntries.EMPTY : portalEntries;
     distributions = distributions == null ? Distributions.EMPTY : distributions;
+    eventStream = eventStream == null ? EventStream.DEFAULT : eventStream;
   }
 
   /** Constructor without a JSON-LD context, large properties or page size. */
@@ -739,6 +803,7 @@ public record TenantConfiguration(
         null,
         null,
         null,
+        null,
         null);
   }
 
@@ -775,6 +840,7 @@ public record TenantConfiguration(
         List.of(),
         null,
         List.of(),
+        null,
         null,
         null,
         null,
@@ -824,6 +890,7 @@ public record TenantConfiguration(
         null,
         null,
         null,
+        null,
         null);
   }
 
@@ -859,6 +926,7 @@ public record TenantConfiguration(
         List.of(),
         null,
         List.of(),
+        null,
         null,
         null,
         null,
@@ -906,6 +974,7 @@ public record TenantConfiguration(
         List.of(),
         null,
         List.of(),
+        null,
         null,
         null,
         null,
@@ -965,6 +1034,7 @@ public record TenantConfiguration(
         null,
         null,
         null,
+        null,
         null);
   }
 
@@ -1012,6 +1082,7 @@ public record TenantConfiguration(
         null,
         List.of(),
         labelSources,
+        null,
         null,
         null,
         null,

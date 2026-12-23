@@ -138,7 +138,8 @@ class DistributionLinksIntegrationTest {
                           VIEWER_TEMPLATE,
                           null,
                           null,
-                          "https://data\\.example\\.org/id/organisatie/.*"))));
+                          "https://data\\.example\\.org/id/organisatie/.*"))),
+              null);
       return new WebAdapterConfiguration(List.of(example), List.of());
     }
 

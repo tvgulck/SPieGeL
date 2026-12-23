@@ -181,6 +181,16 @@ spiegel:
       #     - name: "Record page domain"
       #       description: "Records published by another service"
       #       url: "https://records.example.org/"
+      # Event stream settings (feature 038, FR-ES-01 phase 2): the query that selects this
+      # domain's recent events — moves, removals, new versions — for an 'events' endpoint, and
+      # the maximum number of events listed (50 by default, at most 10000). The query is a
+      # SELECT whose first variable is the affected resource, with optional ?date and ?type;
+      # it runs at the public access level, bounded and cached per boot. The shipped default
+      # selects the resources with a dct:isReplacedBy or spiegel:removed marker, most recent
+      # first. Both settings may be omitted.
+      # event-stream:
+      #   query: "SELECT ?s ?date ?type WHERE { { ?s <http://purl.org/dc/terms/isReplacedBy> ?r . BIND(\"move\" AS ?type) OPTIONAL { ?s <http://purl.org/dc/terms/modified> ?date } } UNION { ?s <https://w3id.org/spiegel/ns/removed> ?date . BIND(\"removal\" AS ?type) } } ORDER BY DESC(?date)"
+      #   max-events: 50
       endpoints:
         # The default redirect /id/{concept}/{id} -> /doc/{concept}/{id} (ADR 0031, decision 13),
         # spelled out so the static endpoint below can be added next to it.
@@ -227,6 +237,14 @@ spiegel:
         #   kind: collection
         #   path: "/collection/{concept}/{id}"
         #   resource: "{base}/id/{concept}/{id}"
+        # Event stream (feature 038, FR-ES-01 phase 2): the domain's events — moves, removals,
+        # new versions — as a stream page, HTML by default and as an RDF graph (a
+        # hydra:Collection of the events) for RDF Accept headers. The tenant's event-stream
+        # query runs on this endpoint's data source at the public access level, bounded by
+        # max-events and cached per boot. Not part of the default endpoint set.
+        # events:
+        #   kind: events
+        #   path: "/events"
         # Vocabulary (ns) page (feature 009, FR-URI-03): the document describes itself together
         # with every term whose URI is a fragment of it (FR-URI-12, describes: document-and-
         # fragments).
