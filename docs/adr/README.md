@@ -86,6 +86,7 @@ Use [`template.md`](template.md) for new records.
 | [0078](0078-ldes-tree-events.md) | The events stream is exposed as a Linked Data Event Stream with TREE hypermedia controls, additively | Accepted |
 | [0079](0079-comunica-editor.md) | A per-tenant Comunica federated query editor, loaded from a pinned CDN URL | Accepted |
 | [0080](0080-direct-file-and-jdbc-sources-in-spiegel.md) | File and JDBC sources are also read directly in SPieGeL, next to Ontop and RML | Accepted (amends [0009](0009-ontop-for-relational-sources.md)) |
+| [0081](0081-interactive-maps.md) | An interactive map island next to the map viewer link, loaded from a pinned library URL | Accepted |
 | [0082](0082-cross-source-search.md) | Cross-source search merges several configured data sources in one request | Accepted |
 | [0083](0083-comunica-phase4.md) | The Comunica editor lists configured example queries and allows self-hosting the pinned build | Accepted |
 | [0084](0084-cache-refresh-phase2.md) | Cache refresh phase 2: retry with backoff and jitter, and refresh-ahead for the derived dataset statistics | Accepted |
