@@ -204,11 +204,14 @@ spiegel:
     #       - column: population
     #         predicate: "https://example.org/ns/population"
     #         datatype: "http://www.w3.org/2001/XMLSchema#integer"
-    #     # Explicit casts for numeric id columns (feature 076, ADR 0104): without a cast the id is
-    #     # bound as varchar, which Trino cannot compare to a numeric column.
+    #     # Explicit casts for id columns (features 076 and 097, ADRs 0104 and 0125): without a cast
+    #     # the id is bound as varchar, which Trino cannot compare to a numeric, temporal or uuid
+    #     # column. Supported types include the numeric types plus date, time and uuid; invalid or
+    #     # unsupported declarations fail the boot.
     #     id-column-casts:
     #       - column: code
     #         type: bigint
+    #     # For a temporal or uuid id column, use type: date, time or uuid on that id column.
     # Connection-pool settings (feature 071, ADR 0099): every setting is optional and takes the
     # documented default when omitted — maximum-pool-size 4, borrow-timeout 30s, idle-timeout 10m,
     # max-lifetime 30m (features 064 and 070, ADRs 0092 and 0098). Validation on borrow is off by

@@ -41,9 +41,10 @@ the real trino-jdbc 484 driver, why `timestamp` and the timezone variants are **
 
 ## Non-Goals
 
-- **No bootstrap wiring**: `DataSourceProperties`, `ApplicationConfig`, `ConfigurationValidator`
-  and `application.yml` are centrally owned and untouched; mapping a YAML `id-column-casts` group
-  onto the adapter's records is central integration (ADR 0104's consequence stands).
+- **No new bootstrap wiring**: the generic `id-column-casts` binding and mapping introduced by
+  feature 076 already pass the declared type string to the adapter. This feature adds no configuration
+  records or production mappings; central integration only updates documentation, navigation and
+  verification evidence.
 - **No `timestamp` cast**: Trino's cast accepts only the space-separated form of a timestamp, a
   space is illegal in the resource IRI the lookup matches against, and the ISO `T` form Trino
   rejects — no IRI representation reaches the cast intact (ADR 0125, decision 5; the evidence

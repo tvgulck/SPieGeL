@@ -109,12 +109,12 @@ the Trino source — plus two forces that only the real database and the real dr
   — no export step, no triple store.
 - **Existing mappings are untouched**: the same generated SQL, probe and binding for `varchar` ids
   and for the numeric casts of feature 076, pinned by the pre-existing tests, which all stay green.
-- **The bootstrap does not map the new types yet.** `DataSourceProperties.TrinoMapping` is
-  centrally owned and has no `id-column-casts` group, so a deployment configured through YAML
-  cannot declare any cast until central integration appends the group and maps it (ADR 0104's
-  consequence stands); the new types are available to direct users of the adapter only. Navigation
-  for this ADR and spec 097 in `mkdocs.yml` and `docs/adr/README.md` is the same central
-  follow-up.
+- **The existing generic bootstrap wiring carries the new types.** `DataSourceProperties.TrinoMapping.idColumnCasts`
+  and `ApplicationConfig.trinoRepository` already map the `id-column-casts` group without restricting
+  type names to the numeric types of feature 076 (central integration commit `c7cadd2`). A YAML
+  deployment can therefore declare `date`, `time` and `uuid`; the adapter validates the supported
+  type at boot. No additional production wiring was needed for this feature. Navigation for this ADR
+  and spec 097 is added by central integration.
 - **Verification was executed against a real Trino 484**, not only designed: the opt-in
   `TrinoContainerTest` ran with `-Dspiegel.test.trino.testcontainers=true` against the pinned
   image `trinodb/trino:484` (digest `sha256:0d22d9d4333a…`) on 2026-12-23 — 6 of 6 container tests

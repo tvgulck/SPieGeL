@@ -222,6 +222,7 @@ nav:
       - 0122 Cross-domain resource labels, starting with configured label extracts: adr/0122-cross-domain-resource-labels-design.md
       - 0123 A phased performance-baseline measurement plan, with results explicitly unmeasured: adr/0123-performance-baseline-plan.md
       - 0124 A self-built SPARQL editor island on a pinned, self-hosted library: adr/0124-sparql-editor-island-design.md
+      - 0125 Temporal and uuid Trino id columns declare explicit casts and use validated string binding: adr/0125-trino-temporal-uuid-casts.md
       - Template: adr/template.md
   - Specifications:
       - 001 Dereference a resource as RDF:
@@ -418,3 +419,5 @@ nav:
           - Specification: specs/095-performance-baseline/spec.md
       - 096 SPARQL editor island (FR-SPARQL-03, proposed):
           - Specification: specs/096-sparql-editor-island/spec.md
+      - 097 Temporal and uuid Trino id casts (FR-DS-02):
+          - Specification: specs/097-trino-temporal-uuid-casts/spec.md

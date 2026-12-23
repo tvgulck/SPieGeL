@@ -67,11 +67,11 @@ and the other later phases of ADR 0076 are not reopened.
   triple store.
 - **Existing `varchar` mappings are untouched**: the same generated SQL, the same probe, the same
   `setString` binding, pinned by a test that asserts the exact phase-1 SQL.
-- **The bootstrap does not map the new component yet.** `DataSourceProperties.TrinoMapping` is
-  centrally owned and has no `id-column-casts` group, so a deployment configured through YAML
-  cannot declare a cast until central integration appends the group (insertion-position rule), maps
-  it in `ApplicationConfig.trinoRepository` and validates it in `ConfigurationValidator`; until then
-  the cast is available to direct users of the adapter only.
+- **Central integration subsequently added the bootstrap mapping.** The original module-local
+  decision did not include YAML wiring. Commit `c7cadd2` added `DataSourceProperties.TrinoMapping.idColumnCasts`,
+  its mapping in `ApplicationConfig.trinoRepository`, validation and `ApplicationConfigTrinoCastTest`.
+  The generic type string is passed to the adapter, which validates the supported types at boot;
+  ADR 0125 extends the same path to `date`, `time` and `uuid`.
 - **Numeric comparison aliases forms that denote the same number**: `…/id/01` and `…/id/+1` answer
   the row of `1`, with the requested IRI as the subject of the description (verified against a real
   Trino 484). Templates should use the canonical form of the id; a canonical-form check is a later
