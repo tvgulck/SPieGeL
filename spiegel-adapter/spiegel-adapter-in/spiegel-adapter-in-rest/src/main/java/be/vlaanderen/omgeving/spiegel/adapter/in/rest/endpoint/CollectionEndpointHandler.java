@@ -1,12 +1,16 @@
 package be.vlaanderen.omgeving.spiegel.adapter.in.rest.endpoint;
 
 import be.vlaanderen.omgeving.spiegel.adapter.in.rest.configuration.EndpointConfiguration;
+import be.vlaanderen.omgeving.spiegel.adapter.in.rest.configuration.FilterConfiguration;
+import be.vlaanderen.omgeving.spiegel.adapter.in.rest.configuration.FilterSortConfiguration;
+import be.vlaanderen.omgeving.spiegel.adapter.in.rest.configuration.SortConfiguration;
 import be.vlaanderen.omgeving.spiegel.adapter.in.rest.configuration.TenantConfiguration;
 import be.vlaanderen.omgeving.spiegel.adapter.in.rest.mapper.FramedJsonLdWriter;
 import be.vlaanderen.omgeving.spiegel.adapter.in.rest.mapper.RdfGraphToJenaMapper;
 import be.vlaanderen.omgeving.spiegel.adapter.in.rest.mapper.Skolemizer;
 import be.vlaanderen.omgeving.spiegel.adapter.in.rest.metrics.MetricsRecorder;
 import be.vlaanderen.omgeving.spiegel.adapter.in.rest.model.exception.HtmlErrorPages;
+import be.vlaanderen.omgeving.spiegel.adapter.in.rest.model.exception.InvalidRequestException;
 import be.vlaanderen.omgeving.spiegel.adapter.in.rest.model.exception.NotAcceptableException;
 import be.vlaanderen.omgeving.spiegel.adapter.in.rest.request.AuthenticationFilter;
 import be.vlaanderen.omgeving.spiegel.adapter.in.rest.request.RequestIdFilter;
@@ -199,6 +203,10 @@ public class CollectionEndpointHandler {
       // template.
       return doServeQueryCollection(pathVariables, request, negotiation);
     }
+    // Feature 087 (AC-4.3): the reserved _filter.* and _sort namespace is strict. A subject-bound
+    // collection configures no filter-sort, so these parameters answer the 400 problem before
+    // anything is queried, like a bad _page today.
+    rejectFilterSortParameters(request);
     String resourceUri = ResourceUriTemplates.fillResourceUri(tenant, endpoint, pathVariables);
     String documentUri = tenant.base() + request.getRequestURI();
     SpResource spResource = toSpResource(resourceUri, pathVariables, documentUri);
@@ -350,7 +358,9 @@ public class CollectionEndpointHandler {
       Map<String, String> pathVariables,
       HttpServletRequest request,
       ContentNegotiator.Negotiation negotiation) {
-    ListRequest list = ListRequest.ofPage(request);
+    // Feature 087 (ADR 0115): the list request carries the endpoint's configured _filter.* and
+    // _sort parameters next to _page and _search; invalid ones answer 400 here, before any query.
+    ListRequest list = ListRequest.ofQueryCollection(request, endpoint);
     String documentUri = tenant.base() + request.getRequestURI();
     String collectionUri = list.uri(documentUri);
     SpResource spResource = queryResource(pathVariables, list, documentUri, collectionUri);
@@ -477,6 +487,18 @@ public class CollectionEndpointHandler {
    * the resource IRI the SPARQL side binds as {@code ?resource} is the request URI. The variables
    * carry the SPARQL-side contract of a paged list (ADR 0015, decision 3): {@code collection} is
    * the list URI, {@code page} and {@code pageSize} the paging window.
+   *
+   * <p>Feature 087 (ADR 0115) grows the contract with the endpoint's configured filter-sort group:
+   * each filter value travels under its configured variable name with a datatype prefix ({@code
+   * integer:year} → {@code 2024}), which the SPARQL side binds as the matching RDF term; an {@code
+   * iri} value is first expanded with the tenant's prefix map, like a {@code _property} value; the
+   * {@code _search} keyword travels as the existing {@code search} variable whenever present,
+   * opt-in by the query; and the effective sort travels as the reserved {@code sort} variable,
+   * holding the clause text ({@code ?date}, {@code DESC(?date)}) that the SPARQL side substitutes
+   * textually into the query's {@code ORDER BY ?sort} placeholder. Client input never reaches query
+   * text: filter values are substituted as escaped terms through the existing parameterized
+   * substitution, and the sort clause is assembled only from the validated configuration and the
+   * closed direction keyword.
    */
   private SpResource queryResource(
       Map<String, String> pathVariables,
@@ -494,18 +516,126 @@ public class CollectionEndpointHandler {
     variables.put("collection", collectionUri);
     variables.put("page", String.valueOf(list.page()));
     variables.put("pageSize", String.valueOf(tenant.pageSize()));
+    FilterSortConfiguration filterSort = endpoint.filterSort();
+    if (filterSort != null) {
+      list.filters()
+          .forEach(
+              (name, value) -> {
+                FilterConfiguration filter = filterSort.filters().get(name);
+                if (filter == null) {
+                  // ofQueryCollection already refused the unknown name; this guard keeps the
+                  // encoding total if the record was built another way.
+                  throw new InvalidRequestException(
+                      "Unknown filter '" + name + "': this endpoint does not configure it");
+                }
+                variables.put(
+                    filter.datatype() + ":" + filter.variable(),
+                    "iri".equals(filter.datatype()) ? expandIriFilterValue(value) : value);
+              });
+    }
+    if (list.search() != null) {
+      // Feature 087: _search passes through whenever present, opt-in by the query referencing
+      // ?search; the SPARQL side binds it as a plain literal, so it cannot inject query syntax.
+      variables.put("search", list.search());
+    }
+    if (list.sort() != null && filterSort != null) {
+      variables.put("sort", sortClause(filterSort, list.sort()));
+    }
     return new SpResource(
         namespace, pad, localid, "collection", variables, tenant.id() + ":" + endpoint.path());
   }
 
   /**
+   * The sort clause substituted into the query's {@code ORDER BY ?sort} placeholder (feature 087,
+   * ADR 0115), built only from the validated configuration and the closed direction keyword: the
+   * configured {@code asc} renders as the bare variable ({@code ?date}), the configured {@code
+   * desc} as {@code DESC(?date)}, and a leading {@code -} on the requested sort reverses the
+   * configured direction ({@code ASC(?date)} for a reversed {@code desc}).
+   */
+  private static String sortClause(FilterSortConfiguration filterSort, String sort) {
+    boolean reversed = sort.startsWith("-");
+    String name = reversed ? sort.substring(1) : sort;
+    SortConfiguration sortConfiguration = filterSort.sorts().get(name);
+    if (sortConfiguration == null) {
+      // ofQueryCollection already refused the unknown name; this guard keeps the clause total.
+      throw new InvalidRequestException(
+          "Unknown sort '" + name + "': this endpoint does not configure it");
+    }
+    boolean desc = "desc".equals(sortConfiguration.direction());
+    if (!reversed) {
+      return desc
+          ? "DESC(?" + sortConfiguration.variable() + ")"
+          : "?" + sortConfiguration.variable();
+    }
+    return desc
+        ? "ASC(?" + sortConfiguration.variable() + ")"
+        : "DESC(?" + sortConfiguration.variable() + ")";
+  }
+
+  /**
+   * Expands an {@code iri} filter value to a full IRI (feature 087, AC-1.3): a prefixed name is
+   * expanded with the tenant's prefix map, like a {@code _property} value; any other value must
+   * already be an absolute IRI.
+   *
+   * @throws InvalidRequestException when the prefix is not configured or the value is not an
+   *     absolute IRI after expansion
+   */
+  private String expandIriFilterValue(String value) {
+    String expanded = value;
+    if (ListRequest.PREFIXED_NAME.matcher(value).matches()) {
+      int colon = value.indexOf(':');
+      String namespace = tenant.prefixes().get(value.substring(0, colon));
+      if (namespace == null) {
+        throw new InvalidRequestException("Unknown prefix in '" + value + "'");
+      }
+      expanded = namespace + value.substring(colon + 1);
+    }
+    try {
+      if (!URI.create(expanded).isAbsolute()) {
+        throw new InvalidRequestException(
+            "The iri filter value must be an absolute IRI after expansion: " + value);
+      }
+    } catch (IllegalArgumentException exception) {
+      throw new InvalidRequestException(
+          "The iri filter value must be an absolute IRI after expansion: " + value);
+    }
+    return expanded;
+  }
+
+  /**
+   * Refuses the reserved {@code _filter.*} and {@code _sort} parameters on an endpoint that
+   * configures no {@code filter-sort} group (feature 087, AC-4.3): the namespace is strict, so a
+   * silently dropped filter cannot mislead the client about what the list contains.
+   *
+   * @throws InvalidRequestException when the request carries any of these parameters
+   */
+  private static void rejectFilterSortParameters(HttpServletRequest request) {
+    if (request.getParameter("_sort") != null) {
+      throw new InvalidRequestException(
+          "The _sort parameter requires a query collection with a filter-sort configuration");
+    }
+    java.util.Enumeration<String> parameterNames = request.getParameterNames();
+    while (parameterNames.hasMoreElements()) {
+      String name = parameterNames.nextElement();
+      if (name.startsWith(ListRequest.FILTER_PREFIX)) {
+        throw new InvalidRequestException(
+            "The "
+                + name
+                + " parameter requires a query collection with a filter-sort configuration");
+      }
+    }
+  }
+
+  /**
    * The profile string of the cache key of a query collection's page: the profile name {@code list}
-   * followed by the page, so that the key — and with it the entity tag — differs per page, like the
-   * list keys of a document endpoint. The profile passed to the use case itself stays plain {@code
-   * list}.
+   * followed by the list's canonical query string (feature 087, AC-3.2/3.3), so that the key — and
+   * with it the entity tag — differs per filter, sort, keyword and page combination, like the list
+   * keys of a document endpoint. A bare request and an explicit {@code _page=1} share one entry,
+   * because the canonical query string omits the page on page 1 (AC-3.4). The profile passed to the
+   * use case itself stays plain {@code list}.
    */
   private static String listProfileKey(ListRequest list) {
-    return LIST_PROFILE.name() + ":_page=" + list.page();
+    return LIST_PROFILE.name() + ":" + list.query();
   }
 
   /** The members of a rendered page: the objects of its {@code hydra:member} triples. */

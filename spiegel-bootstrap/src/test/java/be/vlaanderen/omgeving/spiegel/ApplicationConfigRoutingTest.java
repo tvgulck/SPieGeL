@@ -98,6 +98,7 @@ class ApplicationConfigRoutingTest {
         null,
         null,
         null,
+        null,
         null);
   }
 
@@ -232,6 +233,7 @@ class ApplicationConfigRoutingTest {
             null,
             "{base}/id/{concept}/{id}",
             "json-store",
+            null,
             null,
             null,
             null,

@@ -69,6 +69,7 @@ class QueryCollectionCatalogTest {
                     null,
                     null,
                     null,
+                    null,
                     null)));
     // No configured queries for the endpoint: the catalog falls back to the shipped list
     // templates, chosen from the variables of the resource (ADR 0015).
@@ -88,6 +89,7 @@ class QueryCollectionCatalogTest {
         null,
         null,
         QUERY,
+        null,
         null);
   }
 

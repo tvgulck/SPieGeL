@@ -585,7 +585,45 @@ public class ApplicationConfig {
         defaultProfile,
         endpoint.dataSource(),
         endpoint.query(),
-        endpoint.describes() != null ? endpoint.describes() : "resource");
+        endpoint.describes() != null ? endpoint.describes() : "resource",
+        filterSortOf(endpoint));
+  }
+
+  /**
+   * Maps the optional {@code filter-sort} group of a query collection endpoint (FR-EP-06, feature
+   * 087, ADR 0115) to the web adapter's type; {@code null} when the endpoint configures none. The
+   * validator has already refused the group on any endpoint that is not a query collection, so the
+   * mapping here is a plain translation.
+   */
+  private static be.vlaanderen.omgeving.spiegel.adapter.in.rest.configuration
+          .FilterSortConfiguration
+      filterSortOf(EndpointProperties endpoint) {
+    be.vlaanderen.omgeving.spiegel.config.FilterSortProperties filterSort = endpoint.filterSort();
+    if (filterSort == null) {
+      return null;
+    }
+    Map<String, be.vlaanderen.omgeving.spiegel.adapter.in.rest.configuration.FilterConfiguration>
+        filters = new HashMap<>();
+    filterSort
+        .filters()
+        .forEach(
+            (name, filter) ->
+                filters.put(
+                    name,
+                    new be.vlaanderen.omgeving.spiegel.adapter.in.rest.configuration
+                        .FilterConfiguration(filter.variable(), filter.datatype())));
+    Map<String, be.vlaanderen.omgeving.spiegel.adapter.in.rest.configuration.SortConfiguration>
+        sorts = new HashMap<>();
+    filterSort
+        .sorts()
+        .forEach(
+            (name, sort) ->
+                sorts.put(
+                    name,
+                    new be.vlaanderen.omgeving.spiegel.adapter.in.rest.configuration
+                        .SortConfiguration(sort.variable(), sort.direction())));
+    return new be.vlaanderen.omgeving.spiegel.adapter.in.rest.configuration.FilterSortConfiguration(
+        filters, sorts, filterSort.defaultSort());
   }
 
   @Bean

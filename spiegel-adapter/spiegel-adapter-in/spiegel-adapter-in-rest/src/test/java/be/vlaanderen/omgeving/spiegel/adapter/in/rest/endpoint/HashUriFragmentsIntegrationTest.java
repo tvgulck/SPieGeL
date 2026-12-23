@@ -114,7 +114,8 @@ class HashUriFragmentsIntegrationTest {
                       "default",
                       null,
                       null,
-                      EndpointConfiguration.DESCRIBES_DOCUMENT_AND_FRAGMENTS),
+                      EndpointConfiguration.DESCRIBES_DOCUMENT_AND_FRAGMENTS,
+                      null),
                   // The default mode next to it: one resource, unchanged.
                   new EndpointConfiguration(
                       EndpointConfiguration.Kind.DOCUMENT, "/doc/{id}", null, 0, "{base}/id/{id}")),

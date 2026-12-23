@@ -133,7 +133,8 @@ class WithdrawnPhase3IntegrationTest {
                       "default",
                       null,
                       null,
-                      EndpointConfiguration.DESCRIBES_DOCUMENT_AND_FRAGMENTS),
+                      EndpointConfiguration.DESCRIBES_DOCUMENT_AND_FRAGMENTS,
+                      null),
                   // The SPARQL endpoint, whose CONSTRUCT/DESCRIBE result pages render through
                   // HtmlView like the dataset description does.
                   new EndpointConfiguration(

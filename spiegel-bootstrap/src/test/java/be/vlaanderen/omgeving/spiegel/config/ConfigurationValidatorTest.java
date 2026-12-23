@@ -32,17 +32,17 @@ class ConfigurationValidatorTest {
 
   private static EndpointProperties redirect(String path, String location) {
     return new EndpointProperties(
-        Kind.REDIRECT, path, location, 303, null, null, null, null, null, null);
+        Kind.REDIRECT, path, location, 303, null, null, null, null, null, null, null);
   }
 
   private static EndpointProperties document(String path, String resource) {
     return new EndpointProperties(
-        Kind.DOCUMENT, path, null, null, resource, null, null, null, null, null);
+        Kind.DOCUMENT, path, null, null, resource, null, null, null, null, null, null);
   }
 
   private static EndpointProperties staticEndpoint(String path, String location) {
     return new EndpointProperties(
-        Kind.STATIC, path, location, null, null, null, null, null, null, null);
+        Kind.STATIC, path, location, null, null, null, null, null, null, null, null);
   }
 
   private static TenantProperties tenant(Map<String, EndpointProperties> endpoints) {
@@ -314,6 +314,7 @@ class ConfigurationValidatorTest {
             null,
             null,
             null,
+            null,
             null);
     assertThat(ConfigurationValidator.validate(properties(tenant(Map.of("doc", doc)))))
         .anyMatch(v -> v.contains("data source 'missing'") && v.contains("AC-5.7"));
@@ -341,6 +342,7 @@ class ConfigurationValidatorTest {
             null,
             null,
             "{base}/id/{id}",
+            null,
             null,
             null,
             null,
@@ -440,6 +442,7 @@ class ConfigurationValidatorTest {
             null,
             null,
             null,
+            null,
             null);
     assertThat(ConfigurationValidator.validate(properties(tenant(Map.of("c", collection)))))
         .anyMatch(v -> v.contains("a collection endpoint requires a resource URI template"));
@@ -454,6 +457,7 @@ class ConfigurationValidatorTest {
             null,
             null,
             "{base}/id/{concept}/{id}",
+            null,
             null,
             null,
             null,
@@ -478,6 +482,7 @@ class ConfigurationValidatorTest {
             null,
             null,
             "CONSTRUCT { ?collection ?p ?o } WHERE { ?s ?p ?o }",
+            null,
             null);
     assertThat(ConfigurationValidator.validate(properties(tenant(Map.of("c", collection)))))
         .isEmpty();
@@ -497,9 +502,172 @@ class ConfigurationValidatorTest {
             null,
             null,
             "CONSTRUCT { ?resource ?p ?o } WHERE { ?resource ?p ?o }",
+            null,
             null);
     assertThat(ConfigurationValidator.validate(properties(tenant(Map.of("doc", document)))))
         .anyMatch(v -> v.contains("only a collection endpoint takes a query"));
+  }
+
+  /** A query collection endpoint carrying the given filter-sort group (feature 087). */
+  private static EndpointProperties queryCollection(FilterSortProperties filterSort) {
+    return new EndpointProperties(
+        Kind.COLLECTION,
+        "/collection/all",
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        "CONSTRUCT { ?collection ?p ?o } WHERE { ?s ?p ?o }",
+        null,
+        filterSort);
+  }
+
+  private static FilterSortProperties filterSort(
+      Map<String, FilterProperties> filters,
+      Map<String, SortProperties> sorts,
+      String defaultSort) {
+    return new FilterSortProperties(filters, sorts, defaultSort);
+  }
+
+  @Test
+  void filterSortOnAQueryCollectionPasses() {
+    // FR-EP-06 (feature 087, AC-5.1/5.2): a query collection may declare its filters and sorts.
+    EndpointProperties collection =
+        queryCollection(
+            filterSort(
+                Map.of(
+                    "year", new FilterProperties("year", "integer"),
+                    "substance", new FilterProperties("substance", "iri")),
+                Map.of("date", new SortProperties("date", "desc")),
+                "date"));
+    assertThat(ConfigurationValidator.validate(properties(tenant(Map.of("c", collection)))))
+        .isEmpty();
+  }
+
+  @Test
+  void filterSortOnADocumentEndpointIsRefused() {
+    // AC-5.1: the group is valid only on a collection endpoint with a non-blank query.
+    EndpointProperties document =
+        new EndpointProperties(
+            Kind.DOCUMENT,
+            "/doc/{id}",
+            null,
+            null,
+            "{base}/id/{id}",
+            null,
+            null,
+            null,
+            null,
+            null,
+            filterSort(Map.of("year", new FilterProperties("year", "integer")), Map.of(), null));
+    assertThat(ConfigurationValidator.validate(properties(tenant(Map.of("doc", document)))))
+        .anyMatch(v -> v.contains("filter-sort") && v.contains("AC-5.1"));
+  }
+
+  @Test
+  void filterSortOnASubjectBoundCollectionIsRefused() {
+    // AC-5.1: a subject-bound collection has no query, so the group is refused there too.
+    EndpointProperties collection =
+        new EndpointProperties(
+            Kind.COLLECTION,
+            "/collection/{concept}/{id}",
+            null,
+            null,
+            "{base}/id/{concept}/{id}",
+            null,
+            null,
+            null,
+            null,
+            null,
+            filterSort(Map.of("year", new FilterProperties("year", "integer")), Map.of(), null));
+    assertThat(ConfigurationValidator.validate(properties(tenant(Map.of("c", collection)))))
+        .anyMatch(v -> v.contains("filter-sort") && v.contains("AC-5.1"));
+  }
+
+  @Test
+  void aFilterWithoutVariableIsRefused() {
+    // AC-5.2: every filter declares the query variable its value binds to.
+    EndpointProperties collection =
+        queryCollection(
+            filterSort(Map.of("year", new FilterProperties(null, "integer")), Map.of(), null));
+    assertThat(ConfigurationValidator.validate(properties(tenant(Map.of("c", collection)))))
+        .anyMatch(v -> v.contains("filter 'year'") && v.contains("no variable"));
+  }
+
+  @Test
+  void aFilterWithABadDatatypeIsRefused() {
+    // AC-5.2: datatype is one of string, integer, date, iri.
+    EndpointProperties collection =
+        queryCollection(
+            filterSort(Map.of("year", new FilterProperties("year", "decimal")), Map.of(), null));
+    assertThat(ConfigurationValidator.validate(properties(tenant(Map.of("c", collection)))))
+        .anyMatch(v -> v.contains("filter 'year'") && v.contains("datatype"));
+  }
+
+  @Test
+  void aSortWithABadDirectionIsRefused() {
+    // AC-5.2: direction is one of asc, desc.
+    EndpointProperties collection =
+        queryCollection(
+            filterSort(Map.of(), Map.of("date", new SortProperties("date", "sideways")), "date"));
+    assertThat(ConfigurationValidator.validate(properties(tenant(Map.of("c", collection)))))
+        .anyMatch(v -> v.contains("sort 'date'") && v.contains("direction"));
+  }
+
+  @Test
+  void sortsWithoutDefaultSortAreRefused() {
+    // AC-5.2: default-sort is required when sorts are configured, so an effective sort always
+    // exists for the ?sort placeholder.
+    EndpointProperties collection =
+        queryCollection(
+            filterSort(Map.of(), Map.of("date", new SortProperties("date", "desc")), null));
+    assertThat(ConfigurationValidator.validate(properties(tenant(Map.of("c", collection)))))
+        .anyMatch(v -> v.contains("default-sort"));
+  }
+
+  @Test
+  void anUnknownDefaultSortIsRefused() {
+    // AC-5.2: default-sort names a configured sort.
+    EndpointProperties collection =
+        queryCollection(
+            filterSort(Map.of(), Map.of("date", new SortProperties("date", "desc")), "label"));
+    assertThat(ConfigurationValidator.validate(properties(tenant(Map.of("c", collection)))))
+        .anyMatch(v -> v.contains("default-sort 'label'"));
+  }
+
+  @Test
+  void aFilterWithAnInvalidVariableNameIsRefused() {
+    // AC-5.2: the variable matches a conservative SPARQL variable-name pattern (no ':').
+    EndpointProperties collection =
+        queryCollection(
+            filterSort(Map.of("year", new FilterProperties("year:x", "integer")), Map.of(), null));
+    assertThat(ConfigurationValidator.validate(properties(tenant(Map.of("c", collection)))))
+        .anyMatch(v -> v.contains("filter 'year'") && v.contains("invalid variable"));
+  }
+
+  @Test
+  void aFilterWithAnInvalidParameterNameIsRefused() {
+    // AC-5.2: filter and sort names match [A-Za-z][A-Za-z0-9_-]*.
+    EndpointProperties collection =
+        queryCollection(
+            filterSort(Map.of("1year", new FilterProperties("year", "integer")), Map.of(), null));
+    assertThat(ConfigurationValidator.validate(properties(tenant(Map.of("c", collection)))))
+        .anyMatch(v -> v.contains("filter name '1year'"));
+  }
+
+  @Test
+  void aNameCollidingBetweenFilterAndSortIsRefused() {
+    // AC-5.2: filter and sort names do not collide.
+    EndpointProperties collection =
+        queryCollection(
+            filterSort(
+                Map.of("date", new FilterProperties("date", "date")),
+                Map.of("date", new SortProperties("date", "desc")),
+                "date"));
+    assertThat(ConfigurationValidator.validate(properties(tenant(Map.of("c", collection)))))
+        .anyMatch(v -> v.contains("both a filter and a sort name"));
   }
 
   @Test
@@ -511,6 +679,7 @@ class ConfigurationValidatorTest {
             null,
             null,
             "{base}/id/{concept}/{other}",
+            null,
             null,
             null,
             null,
@@ -539,6 +708,7 @@ class ConfigurationValidatorTest {
                     new ProfileProperties(
                         List.of("CONSTRUCT { ?s ?p ?resource } WHERE { ?s ?p ?resource }"))),
             null,
+            null,
             null);
     assertThat(ConfigurationValidator.validate(properties(tenant(Map.of("doc", doc)))))
         .anyMatch(v -> v.contains("default-profile") && v.contains("AC-5.11"));
@@ -559,6 +729,7 @@ class ConfigurationValidatorTest {
                 "summary", new ProfileProperties(List.of()),
                 "full", new ProfileProperties(List.of())),
             null,
+            null,
             null);
     assertThat(ConfigurationValidator.validate(properties(tenant(Map.of("doc", doc)))))
         .anyMatch(v -> v.contains("default-profile 'other'") && v.contains("AC-5.11"));
@@ -576,6 +747,7 @@ class ConfigurationValidatorTest {
             null,
             null,
             Map.of("full", new ProfileProperties(List.of())),
+            null,
             null,
             null);
     assertThat(ConfigurationValidator.validate(properties(tenant(Map.of("doc", doc))))).isEmpty();
@@ -613,7 +785,7 @@ class ConfigurationValidatorTest {
   void redirectRequiresLocation() {
     EndpointProperties redirect =
         new EndpointProperties(
-            Kind.REDIRECT, "/id/{id}", null, 303, null, null, null, null, null, null);
+            Kind.REDIRECT, "/id/{id}", null, 303, null, null, null, null, null, null, null);
     assertThat(ConfigurationValidator.validate(properties(tenant(Map.of("id", redirect)))))
         .anyMatch(v -> v.contains("requires a location template"));
   }
@@ -622,7 +794,7 @@ class ConfigurationValidatorTest {
   void documentRequiresResourceTemplate() {
     EndpointProperties doc =
         new EndpointProperties(
-            Kind.DOCUMENT, "/doc/{id}", null, null, null, null, null, null, null, null);
+            Kind.DOCUMENT, "/doc/{id}", null, null, null, null, null, null, null, null, null);
     assertThat(ConfigurationValidator.validate(properties(tenant(Map.of("doc", doc)))))
         .anyMatch(v -> v.contains("requires a resource URI template"));
   }

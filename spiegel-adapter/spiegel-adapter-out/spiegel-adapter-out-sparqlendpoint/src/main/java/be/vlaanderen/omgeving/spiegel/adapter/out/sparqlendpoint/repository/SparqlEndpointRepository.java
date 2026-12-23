@@ -19,6 +19,7 @@ import java.util.Optional;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import org.apache.commons.rdf.api.Graph;
+import org.apache.jena.datatypes.TypeMapper;
 import org.apache.jena.query.ParameterizedSparqlString;
 import org.apache.jena.query.Query;
 import org.apache.jena.query.QueryExecution;
@@ -31,6 +32,7 @@ import org.apache.jena.rdf.model.RDFNode;
 import org.apache.jena.rdf.model.ResourceFactory;
 import org.apache.jena.sparql.exec.http.QueryExecutionHTTP;
 import org.apache.jena.sparql.exec.http.QueryExecutionHTTPBuilder;
+import org.apache.jena.vocabulary.XSD;
 
 /**
  * ResourceRepository that reads resources from a generic SPARQL endpoint using the standard SPARQL
@@ -149,6 +151,17 @@ public class SparqlEndpointRepository implements ResourceRepository {
    * {@code search} variable of feature 041 holds the {@code _search} keyword as a plain string
    * literal.
    *
+   * <p>Feature 087 (ADR 0115) adds two kinds of variable keys for a query collection's configured
+   * filter-sort group. A key that starts with a reserved datatype prefix — {@code string:}, {@code
+   * integer:}, {@code date:} or {@code iri:} — binds the bare name after the prefix with the
+   * matching term: a plain literal, an {@code xsd:integer} or {@code xsd:date} typed literal, or an
+   * IRI resource. The prefix is written by the web adapter from the validated configuration, never
+   * from raw client input, and the validator's conservative variable-name pattern keeps configured
+   * names free of {@code :}, so the encoding cannot collide with an existing key. The reserved
+   * {@code sort} key holds the sort clause text ({@code ?date}, {@code DESC(?date)}), which {@link
+   * #executeConstructQuery} substitutes textually into the query's {@code ORDER BY ?sort}
+   * placeholder; it is never bound as a term.
+   *
    * <p>The paging window of the list templates (ADR 0015, decision 7) is derived from {@code page}
    * and {@code pageSize} and bound as {@code ?listLimit} ({@code pageSize + 1}, the rows the page
    * query fetches), {@code ?listOffset} ({@code (page - 1) * pageSize}), {@code ?pageSizeLimit}
@@ -164,7 +177,23 @@ public class SparqlEndpointRepository implements ResourceRepository {
     bindings.add("resource", ResourceFactory.createResource(toUri(spResource)));
     Map<String, String> variables =
         spResource.variables() != null ? spResource.variables() : Map.of();
-    variables.forEach((name, value) -> bindings.add(name, variableTerm(name, value)));
+    variables.forEach(
+        (key, value) -> {
+          if (SORT_VARIABLE.equals(key)) {
+            // Feature 087: the sort clause travels as a plain literal holding the clause text and
+            // is substituted textually into the query text, never bound as a term.
+            bindings.add(key, ResourceFactory.createPlainLiteral(value));
+            return;
+          }
+          String name = key;
+          String datatype = null;
+          int colon = key.indexOf(':');
+          if (colon > 0 && DATATYPE_PREFIXES.contains(key.substring(0, colon))) {
+            datatype = key.substring(0, colon);
+            name = key.substring(colon + 1);
+          }
+          bindings.add(name, variableTerm(name, value, datatype));
+        });
     if (bindings.get(ListQueries.COLLECTION_VARIABLE) == null) {
       // A list request that carries no collection variable: the document URI stands in, and the
       // web side re-roots the page's triples at the list URI (doc URI plus query string).
@@ -184,6 +213,16 @@ public class SparqlEndpointRepository implements ResourceRepository {
     return bindings;
   }
 
+  /** The reserved variable holding the sort clause text of a query collection (feature 087). */
+  static final String SORT_VARIABLE = "sort";
+
+  /**
+   * The reserved datatype prefixes of a filter variable key (feature 087, ADR 0115); the bare
+   * variable name follows the prefix after a {@code :}.
+   */
+  private static final java.util.Set<String> DATATYPE_PREFIXES =
+      java.util.Set.of("string", "integer", "date", "iri");
+
   /**
    * Turns a variable of the resource into an RDF term: an integer typed literal for {@code page}
    * and {@code pageSize}, a plain string literal for the {@code search} keyword of feature 041
@@ -191,8 +230,38 @@ public class SparqlEndpointRepository implements ResourceRepository {
    * and a keyword cannot inject query syntax — and an IRI resource for every other variable (a
    * plain literal when the value is not a number, so that a malformed request fails as a refused
    * query instead of silently binding the wrong term).
+   *
+   * <p>Feature 087: when the variable key carried a reserved datatype prefix, the value binds as
+   * the matching term instead — a plain literal ({@code string}), an {@code xsd:integer} or {@code
+   * xsd:date} typed literal, or an IRI resource ({@code iri}). The value was lexically validated
+   * against the datatype at request time; the typed literals are still built defensively, so a
+   * malformed value fails as a plain literal rather than corrupting the query.
    */
-  private static RDFNode variableTerm(String name, String value) {
+  private static RDFNode variableTerm(String name, String value, String datatype) {
+    if (datatype != null) {
+      switch (datatype) {
+        case "string":
+          return ResourceFactory.createPlainLiteral(value);
+        case "integer":
+          try {
+            return ResourceFactory.createTypedLiteral(
+                value, TypeMapper.getInstance().getSafeTypeByName(XSD.integer.getURI()));
+          } catch (RuntimeException e) {
+            return ResourceFactory.createPlainLiteral(value);
+          }
+        case "date":
+          try {
+            return ResourceFactory.createTypedLiteral(
+                value, TypeMapper.getInstance().getSafeTypeByName(XSD.date.getURI()));
+          } catch (RuntimeException e) {
+            return ResourceFactory.createPlainLiteral(value);
+          }
+        case "iri":
+          return ResourceFactory.createResource(value);
+        default:
+          break;
+      }
+    }
     if (ListQueries.PAGE_VARIABLE.equals(name) || ListQueries.PAGE_SIZE_VARIABLE.equals(name)) {
       try {
         return ResourceFactory.createTypedLiteral(Long.parseLong(value.trim()));
@@ -235,13 +304,60 @@ public class SparqlEndpointRepository implements ResourceRepository {
   private Model executeConstructQuery(String query, QuerySolutionMap bindings, String accessLevel) {
     // The bindings are substituted into the template text before it is parsed, so that a bound
     // variable may also stand where the SPARQL grammar does not allow a variable, such as the
-    // LIMIT and OFFSET of the list templates (ADR 0015, decision 7). The numeric window variables
-    // are substituted as bare integers, because the grammar requires an INTEGER token there, not
-    // a literal.
-    String substituted = substituteWindowVariables(query, bindings);
-    substituted = new ParameterizedSparqlString(substituted, bindings).toString();
+    // LIMIT and OFFSET of the list templates (ADR 0015, decision 7).
+    String substituted = substituteBindings(query, bindings);
     Query parsedQuery = QueryFactory.create(substituted, Syntax.syntaxARQ);
     return executeConstructQuery(parsedQuery, new QuerySolutionMap(), accessLevel);
+  }
+
+  /**
+   * Substitutes the bindings into the query text, in three steps. The numeric window variables are
+   * substituted as bare integers, because the grammar requires an INTEGER token in {@code LIMIT}
+   * and {@code OFFSET} (ADR 0015, decision 7). The remaining bindings go through the parameterized
+   * substitution, which escapes every literal — so untrusted input such as the {@code _search}
+   * keyword or a filter value cannot inject query syntax. Finally the reserved {@code ?sort}
+   * placeholder of a query collection (feature 087, ADR 0115) is substituted textually with the
+   * clause text built from the validated configuration — after the parameterized substitution, so
+   * that a filter variable sharing the sort variable's name cannot reach inside the introduced
+   * clause, and never as a term binding.
+   */
+  static String substituteBindings(String query, QuerySolutionMap bindings) {
+    String substituted = substituteWindowVariables(query, bindings);
+    substituted = new ParameterizedSparqlString(substituted, termBindingsOf(bindings)).toString();
+    return substituteSortVariable(substituted, bindings);
+  }
+
+  /**
+   * The bindings for the parameterized substitution: every binding except the reserved {@code sort}
+   * clause of feature 087, which is substituted textually instead of as a term.
+   */
+  private static QuerySolutionMap termBindingsOf(QuerySolutionMap bindings) {
+    QuerySolutionMap terms = new QuerySolutionMap();
+    java.util.Iterator<String> names = bindings.varNames();
+    while (names.hasNext()) {
+      String name = names.next();
+      if (!SORT_VARIABLE.equals(name)) {
+        terms.add(name, bindings.get(name));
+      }
+    }
+    return terms;
+  }
+
+  /**
+   * Replaces the reserved {@code ?sort} placeholder in the query text by the sort clause text
+   * (feature 087, ADR 0115) — the same textual mechanism as the bare-integer paging window, but
+   * applied after the parameterized substitution. The clause reaches the repository only as the web
+   * adapter built it from the validated configuration; the word boundary keeps a longer variable
+   * name such as {@code ?sortOrder} untouched.
+   */
+  static String substituteSortVariable(String query, QuerySolutionMap bindings) {
+    RDFNode sort = bindings.get(SORT_VARIABLE);
+    if (sort == null || !sort.isLiteral()) {
+      return query;
+    }
+    return query.replaceAll(
+        "\\?" + SORT_VARIABLE + "\\b",
+        java.util.regex.Matcher.quoteReplacement(sort.asLiteral().getLexicalForm()));
   }
 
   public Model executeConstructQuery(Query query, QuerySolutionMap bindings) {

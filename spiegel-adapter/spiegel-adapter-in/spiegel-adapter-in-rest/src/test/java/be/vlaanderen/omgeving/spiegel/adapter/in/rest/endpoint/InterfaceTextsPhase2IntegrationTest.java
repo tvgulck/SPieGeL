@@ -147,7 +147,8 @@ class InterfaceTextsPhase2IntegrationTest {
                       "default",
                       null,
                       null,
-                      EndpointConfiguration.DESCRIBES_DOCUMENT_AND_FRAGMENTS)),
+                      EndpointConfiguration.DESCRIBES_DOCUMENT_AND_FRAGMENTS,
+                      null)),
               null,
               // One large property, so the document page links to its list and the list page
               // renders the collection heading and the search form.

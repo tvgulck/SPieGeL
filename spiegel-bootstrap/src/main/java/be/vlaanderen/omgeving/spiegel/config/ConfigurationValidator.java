@@ -32,6 +32,7 @@ public class ConfigurationValidator {
           null,
           null,
           null,
+          null,
           null);
 
   public static final EndpointProperties DEFAULT_DOCUMENT =
@@ -45,16 +46,17 @@ public class ConfigurationValidator {
           null,
           null,
           null,
+          null,
           null);
 
   /** The default SPARQL endpoint of a tenant that configures none (ADR 0031, decision 13). */
   public static final EndpointProperties DEFAULT_SPARQL =
       new EndpointProperties(
-          Kind.SPARQL, "/sparql", null, null, null, null, null, null, null, null);
+          Kind.SPARQL, "/sparql", null, null, null, null, null, null, null, null, null);
 
   /** The default front page of a tenant that configures none (ADR 0031, decision 13). */
   public static final EndpointProperties DEFAULT_PAGE =
-      new EndpointProperties(Kind.PAGE, "/", null, null, null, null, null, null, null, null);
+      new EndpointProperties(Kind.PAGE, "/", null, null, null, null, null, null, null, null, null);
 
   public ConfigurationValidator(SpiegelProperties properties) {
     List<String> violations = validate(properties);
@@ -579,6 +581,7 @@ public class ConfigurationValidator {
       // FR-EP-06 (feature 042): only a collection endpoint lists a configured query's results.
       violations.add(ep + "only a collection endpoint takes a query (FR-EP-06)");
     }
+    validateFilterSort(ep, endpoint, violations);
     if (endpoint.kind() == Kind.REDIRECT) {
       if (endpoint.location() == null || endpoint.location().isBlank()) {
         violations.add(ep + "a redirect endpoint requires a location template");
@@ -644,6 +647,137 @@ public class ConfigurationValidator {
               + (endpoint.kind() == Kind.DOCUMENT ? "document" : "collection")
               + " endpoint requires a data source: name one with data-source or set the tenant's"
               + " default-data-source (ADR 0029, decision 5)");
+    }
+  }
+
+  /**
+   * The pattern of a filter or sort parameter name (AC-5.2): a letter, then letters, digits, {@code
+   * _} or {@code -}.
+   */
+  private static final java.util.regex.Pattern FILTER_SORT_NAME =
+      java.util.regex.Pattern.compile("[A-Za-z][A-Za-z0-9_-]*");
+
+  /**
+   * The conservative SPARQL variable-name pattern of a configured filter or sort {@code variable}
+   * (AC-5.2): a letter or {@code _}, then letters, digits or {@code _}. The pattern keeps
+   * configured names free of {@code :}, so the datatype-prefixed variable keys of feature 087
+   * cannot collide with an existing variable key.
+   */
+  private static final java.util.regex.Pattern FILTER_SORT_VARIABLE =
+      java.util.regex.Pattern.compile("[A-Za-z_][A-Za-z0-9_]*");
+
+  /** The closed set of filter datatypes (ADR 0115). */
+  private static final Set<String> FILTER_DATATYPES = Set.of("string", "integer", "date", "iri");
+
+  /** The closed set of sort directions (ADR 0115). */
+  private static final Set<String> SORT_DIRECTIONS = Set.of("asc", "desc");
+
+  /**
+   * Validates the optional {@code filter-sort} group of an endpoint (FR-EP-06, feature 087, ADR
+   * 0115). The group is accepted only on a {@code collection} endpoint with a non-blank {@code
+   * query} — on any other kind, and on a subject-bound collection, the configuration is refused
+   * (AC-5.1). Filter and sort names match {@code [A-Za-z][A-Za-z0-9_-]*} and do not collide; every
+   * filter and sort declares a {@code variable} matching a conservative SPARQL variable-name
+   * pattern; {@code datatype} is one of {@code string}, {@code integer}, {@code date} or {@code
+   * iri}; {@code direction} is {@code asc} or {@code desc}; and {@code default-sort} is required
+   * when {@code sorts} is configured, naming a configured sort (AC-5.2).
+   */
+  private static void validateFilterSort(
+      String ep, EndpointProperties endpoint, List<String> violations) {
+    FilterSortProperties filterSort = endpoint.filterSort();
+    if (filterSort == null) {
+      return;
+    }
+    boolean queryCollection =
+        endpoint.kind() == Kind.COLLECTION
+            && endpoint.query() != null
+            && !endpoint.query().isBlank();
+    if (!queryCollection) {
+      violations.add(
+          ep
+              + "filter-sort is only allowed on a collection endpoint with a non-blank query"
+              + " (FR-EP-06, AC-5.1)");
+      return;
+    }
+    filterSort
+        .filters()
+        .forEach(
+            (name, filter) -> {
+              if (name == null || !FILTER_SORT_NAME.matcher(name).matches()) {
+                violations.add(
+                    ep
+                        + "filter name '"
+                        + name
+                        + "' does not match [A-Za-z][A-Za-z0-9_-]* (AC-5.2)");
+              }
+              if (filter == null || filter.variable() == null || filter.variable().isBlank()) {
+                violations.add(ep + "filter '" + name + "' has no variable (AC-5.2)");
+              } else if (!FILTER_SORT_VARIABLE.matcher(filter.variable()).matches()) {
+                violations.add(
+                    ep
+                        + "filter '"
+                        + name
+                        + "' has an invalid variable '"
+                        + filter.variable()
+                        + "' (AC-5.2)");
+              }
+              if (filter != null
+                  && filter.datatype() != null
+                  && !FILTER_DATATYPES.contains(filter.datatype())) {
+                violations.add(
+                    ep
+                        + "filter '"
+                        + name
+                        + "' has unsupported datatype '"
+                        + filter.datatype()
+                        + "': only string, integer, date and iri are supported (AC-5.2)");
+              }
+            });
+    filterSort
+        .sorts()
+        .forEach(
+            (name, sort) -> {
+              if (name == null || !FILTER_SORT_NAME.matcher(name).matches()) {
+                violations.add(
+                    ep + "sort name '" + name + "' does not match [A-Za-z][A-Za-z0-9_-]* (AC-5.2)");
+              }
+              if (filterSort.filters().containsKey(name)) {
+                violations.add(
+                    ep + "name '" + name + "' is both a filter and a sort name (AC-5.2)");
+              }
+              if (sort == null || sort.variable() == null || sort.variable().isBlank()) {
+                violations.add(ep + "sort '" + name + "' has no variable (AC-5.2)");
+              } else if (!FILTER_SORT_VARIABLE.matcher(sort.variable()).matches()) {
+                violations.add(
+                    ep
+                        + "sort '"
+                        + name
+                        + "' has an invalid variable '"
+                        + sort.variable()
+                        + "' (AC-5.2)");
+              }
+              if (sort != null
+                  && sort.direction() != null
+                  && !SORT_DIRECTIONS.contains(sort.direction())) {
+                violations.add(
+                    ep
+                        + "sort '"
+                        + name
+                        + "' has unsupported direction '"
+                        + sort.direction()
+                        + "': only asc and desc are supported (AC-5.2)");
+              }
+            });
+    if (!filterSort.sorts().isEmpty()) {
+      if (filterSort.defaultSort() == null || filterSort.defaultSort().isBlank()) {
+        violations.add(ep + "sorts are configured but default-sort is required (AC-5.2)");
+      } else if (!filterSort.sorts().containsKey(filterSort.defaultSort())) {
+        violations.add(
+            ep
+                + "default-sort '"
+                + filterSort.defaultSort()
+                + "' is not one of the endpoint's configured sorts (AC-5.2)");
+      }
     }
   }
 

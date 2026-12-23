@@ -502,7 +502,8 @@ public class DocumentEndpointHandler {
         model.add(
             document,
             view,
-            model.createResource(new ListRequest(largeProperty, null, 1, null).uri(documentUri)));
+            model.createResource(
+                new ListRequest(largeProperty, null, 1, null, null, Map.of()).uri(documentUri)));
       }
     }
   }
@@ -689,7 +690,7 @@ public class DocumentEndpointHandler {
    */
   private List<Map<String, Object>> inverseRelationsOf(
       SpResource spResource, String documentUri, String accessLevel, UserContext userContext) {
-    ListRequest overview = new ListRequest(null, "", 1, null);
+    ListRequest overview = new ListRequest(null, "", 1, null, null, Map.of());
     Map<String, String> variables = new LinkedHashMap<>(spResource.variables());
     variables.put("collection", overview.uri(documentUri));
     variables.put("page", String.valueOf(overview.page()));

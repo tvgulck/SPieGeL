@@ -33,6 +33,11 @@ import java.util.Map;
  *     template may end in a fixed fragment (phase 1); {@code document-and-fragments} describes the
  *     document together with every resource whose URI starts with the document URI plus {@code #}
  *     (phase 2, FR-URI-03)
+ * @param filterSort the optional {@code filter-sort} group of a query collection endpoint
+ *     (FR-EP-06, feature 087, ADR 0115): the filters and sort fields a client may use on the
+ *     endpoint's paged list, bound into the configured query as variables; {@code null} for a
+ *     subject-bound collection and for every other kind. Appended at the END of the record, per the
+ *     insertion-position rule
  */
 public record EndpointProperties(
     Kind kind,
@@ -44,7 +49,8 @@ public record EndpointProperties(
     String defaultProfile,
     Map<String, ProfileProperties> profiles,
     String query,
-    String describes) {
+    String describes,
+    FilterSortProperties filterSort) {
 
   /** The kinds of endpoints (ADR 0031, decision 2). */
   public enum Kind {

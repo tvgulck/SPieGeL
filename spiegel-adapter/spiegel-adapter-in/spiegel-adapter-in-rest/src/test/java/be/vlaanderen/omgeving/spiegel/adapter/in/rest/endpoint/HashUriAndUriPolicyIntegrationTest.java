@@ -94,7 +94,8 @@ class HashUriAndUriPolicyIntegrationTest {
                       "default",
                       null,
                       null,
-                      EndpointConfiguration.DESCRIBES_DOCUMENT_AND_FRAGMENTS),
+                      EndpointConfiguration.DESCRIBES_DOCUMENT_AND_FRAGMENTS,
+                      null),
                   new EndpointConfiguration(
                       EndpointConfiguration.Kind.DOCUMENT,
                       "/.well-known/genid/{id}",

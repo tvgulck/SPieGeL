@@ -17,11 +17,21 @@ import java.net.URI;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
+import org.apache.jena.datatypes.TypeMapper;
+import org.apache.jena.query.Dataset;
+import org.apache.jena.query.DatasetFactory;
 import org.apache.jena.query.ParameterizedSparqlString;
 import org.apache.jena.query.Query;
+import org.apache.jena.query.QueryExecution;
 import org.apache.jena.query.QueryFactory;
 import org.apache.jena.query.QuerySolutionMap;
 import org.apache.jena.query.Syntax;
+import org.apache.jena.rdf.model.Model;
+import org.apache.jena.rdf.model.RDFNode;
+import org.apache.jena.rdf.model.Resource;
+import org.apache.jena.rdf.model.ResourceFactory;
+import org.apache.jena.vocabulary.RDF;
+import org.apache.jena.vocabulary.XSD;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
@@ -246,5 +256,255 @@ class SparqlEndpointRepositoryTest {
                 .toString()
                 .replaceAll("\\s+", " "))
         .contains("LIMIT 1 OFFSET 75");
+  }
+
+  @Test
+  void datatypePrefixedKeysBindTheBareNameWithTheMatchingTerm() {
+    // Feature 087 (ADR 0115): a variable key with a reserved datatype prefix binds the bare name
+    // after the prefix as the matching RDF term.
+    SparqlEndpointRepository repository =
+        repository(URI.create("http://127.0.0.1:1/sparql"), Duration.ofSeconds(1));
+    QuerySolutionMap bindings =
+        repository.bindingsOf(
+            listResource(
+                Map.of(
+                    "integer:year", "2024",
+                    "date:from", "2024-01-31",
+                    "string:label", "benzeen",
+                    "iri:substance", "https://data.example.org/ns#benzeen")));
+
+    assertThat(bindings.get("year").isLiteral()).isTrue();
+    assertThat(bindings.get("year").asLiteral().getLexicalForm()).isEqualTo("2024");
+    assertThat(bindings.get("year").asLiteral().getDatatypeURI())
+        .isEqualTo("http://www.w3.org/2001/XMLSchema#integer");
+    assertThat(bindings.get("from").asLiteral().getDatatypeURI())
+        .isEqualTo("http://www.w3.org/2001/XMLSchema#date");
+    assertThat(bindings.get("from").asLiteral().getLexicalForm()).isEqualTo("2024-01-31");
+    assertThat(bindings.get("label").asLiteral().getLexicalForm()).isEqualTo("benzeen");
+    assertThat(bindings.get("label").asLiteral().getDatatypeURI())
+        .isEqualTo("http://www.w3.org/2001/XMLSchema#string");
+    assertThat(bindings.get("substance").isResource()).isTrue();
+    assertThat(bindings.get("substance").asResource().getURI())
+        .isEqualTo("https://data.example.org/ns#benzeen");
+    // The prefixed keys themselves are not bound.
+    assertThat(bindings.get("integer:year")).isNull();
+  }
+
+  @Test
+  void keysWithoutAPrefixKeepTodaysBinding() {
+    // Feature 087: the encoding cannot collide with an existing key; unprefixed keys bind as
+    // before (an IRI resource for a plain variable).
+    SparqlEndpointRepository repository =
+        repository(URI.create("http://127.0.0.1:1/sparql"), Duration.ofSeconds(1));
+    QuerySolutionMap bindings =
+        repository.bindingsOf(
+            listResource(Map.of("property", "https://data.example.org/ns#element")));
+    assertThat(bindings.get("property").asResource().getURI())
+        .isEqualTo("https://data.example.org/ns#element");
+  }
+
+  @Test
+  void theSortTokenIsSubstitutedTextuallyBeforeParsingAndNotAsATerm() {
+    // Feature 087 (ADR 0115): ?sort is replaced by the clause text, never bound as a term — the
+    // clause must not appear quoted as a string literal in the substituted query.
+    SparqlEndpointRepository repository =
+        repository(URI.create("http://127.0.0.1:1/sparql"), Duration.ofSeconds(1));
+    QuerySolutionMap bindings =
+        repository.bindingsOf(
+            listResource(
+                Map.of(
+                    "collection", "https://data.example.org/collection/emissions",
+                    "page", "1",
+                    "pageSize", "25",
+                    "sort", "DESC(?date)")));
+    String query =
+        "CONSTRUCT { ?collection <http://www.w3.org/ns/hydra/core#member> ?member }"
+            + " WHERE { ?member a <http://www.w3.org/2004/02/skos/core#Concept> ;"
+            + " <https://data.example.org/ns#date> ?date }"
+            + " ORDER BY ?sort LIMIT ?listLimit OFFSET ?listOffset";
+
+    String substituted = SparqlEndpointRepository.substituteBindings(query, bindings);
+
+    assertThat(substituted).contains("ORDER BY DESC(?date)");
+    assertThat(substituted).doesNotContain("\"DESC(?date)\"");
+    assertThat(substituted).contains("LIMIT 26 OFFSET 0");
+    assertThat(QueryFactory.create(substituted, Syntax.syntaxARQ).isConstructType()).isTrue();
+  }
+
+  @Test
+  void theSortSubstitutionLeavesALongerVariableNameUntouched() {
+    // The word boundary keeps a tenant variable such as ?sortOrder intact.
+    QuerySolutionMap bindings = new QuerySolutionMap();
+    bindings.add("sort", ResourceFactory.createPlainLiteral("DESC(?date)"));
+    String substituted =
+        SparqlEndpointRepository.substituteSortVariable(
+            "SELECT * WHERE { ?s ?p ?sortOrder } ORDER BY ?sort", bindings);
+    assertThat(substituted).contains("?sortOrder");
+    assertThat(substituted).contains("ORDER BY DESC(?date)");
+  }
+
+  @Test
+  void aMaliciousFilterValueStaysInsideOneEscapedLiteral() {
+    // Feature 087 (AC-1.5): injection-safe by construction, as ADR 0068 argues for _search — the
+    // value is bound as a plain literal and the parameterized substitution escapes it.
+    SparqlEndpointRepository repository =
+        repository(URI.create("http://127.0.0.1:1/sparql"), Duration.ofSeconds(1));
+    String craft = "x\" . ?s ?p ?o . #";
+    QuerySolutionMap bindings = repository.bindingsOf(listResource(Map.of("string:label", craft)));
+
+    assertThat(bindings.get("label").isLiteral()).isTrue();
+    assertThat(bindings.get("label").asLiteral().getLexicalForm()).isEqualTo(craft);
+
+    String query =
+        "CONSTRUCT { ?collection <http://www.w3.org/ns/hydra/core#member> ?member }"
+            + " WHERE { ?member <http://www.w3.org/2000/01/rdf-schema#label> ?label ."
+            + " FILTER(CONTAINS(?label, ?label)) }";
+    String substituted = SparqlEndpointRepository.substituteBindings(query, bindings);
+    assertThat(substituted).contains("\"x\\\" . ?s ?p ?o . #\"");
+    assertThat(QueryFactory.create(substituted, Syntax.syntaxARQ).isConstructType()).isTrue();
+  }
+
+  /**
+   * A query-collection page query (feature 087) with the filter variable, the {@code ORDER BY
+   * ?sort} placeholder and the paging window, modelled on the shipped list templates: the inner
+   * subquery fetches N+1 rows of the filtered, sorted set, the outer emits only the first N.
+   */
+  private static final String COLLECTION_PAGE_QUERY =
+      """
+      PREFIX hydra: <http://www.w3.org/ns/hydra/core#>
+      PREFIX skos: <http://www.w3.org/2004/02/skos/core#>
+      PREFIX ex: <https://data.example.org/ns#>
+      CONSTRUCT { ?collection hydra:member ?member . }
+      WHERE {
+        {
+          SELECT ?member
+          WHERE {
+            {
+              SELECT DISTINCT ?member ?date
+              WHERE {
+                ?member a skos:Concept ; ex:year ?yearValue ; ex:date ?date .
+                FILTER(?yearValue = ?year)
+              }
+              ORDER BY ?sort
+              LIMIT ?listLimit OFFSET ?listOffset
+            }
+          }
+          ORDER BY ?sort
+          LIMIT ?pageSizeLimit
+        }
+      }
+      """;
+
+  /** The companion has-more query over the same filtered, sorted set. */
+  private static final String COLLECTION_HAS_MORE_QUERY =
+      """
+      PREFIX skos: <http://www.w3.org/2004/02/skos/core#>
+      PREFIX ex: <https://data.example.org/ns#>
+      PREFIX spiegel: <https://w3id.org/spiegel/ns/>
+      CONSTRUCT { ?collection spiegel:hasMore "true" . }
+      WHERE {
+        {
+          SELECT ?extra
+          WHERE {
+            ?extra a skos:Concept ; ex:year ?yearValue ; ex:date ?date .
+            FILTER(?yearValue = ?year)
+          }
+          ORDER BY ?sort
+          LIMIT ?hasMoreLimit OFFSET ?hasMoreOffset
+        }
+      }
+      """;
+
+  @Test
+  void aFilteredAndSortedPageConstructsExactlyTheMatchingMembersInMemory() {
+    // Feature 087 (AC-1.1/1.2/2.1): executed against an in-memory ARQ dataset, the filter binding
+    // selects the matching members, the textual sort clause orders them, and the page and the
+    // has-more marker page over the same filtered, sorted set.
+    //
+    // Contract note: whether an absent filter leaves the list unfiltered is the tenant query's
+    // documented contract (the ADR 0069 stance — documented, not verified). A FILTER referencing
+    // the filter variable rejects every row while the variable is unbound, and !BOUND(?variable)
+    // does not survive the parameterized substitution (the bound variable is replaced by its
+    // literal, and BOUND requires a variable), so the tenant writes the optionality into the
+    // query's shape. That the handler omits the variable for a blank or absent filter is pinned by
+    // QueryCollectionFilterSortIntegrationTest.
+    Dataset dataset = DatasetFactory.createTxnMem();
+    Model data = dataset.getDefaultModel();
+    String ex = "https://data.example.org/ns#";
+    addConcept(data, ex, "a", 2024, "2024-01-15");
+    addConcept(data, ex, "b", 2024, "2024-06-15");
+    addConcept(data, ex, "c", 2023, "2023-03-01");
+
+    SparqlEndpointRepository repository =
+        repository(URI.create("http://127.0.0.1:1/sparql"), Duration.ofSeconds(1));
+
+    // Page 1 of the 2024 members sorted by descending date, one member per page: the filtered,
+    // sorted set is [b, a] (c is filtered out), so page 1 emits b and the marker signals a.
+    QuerySolutionMap pageOne =
+        repository.bindingsOf(
+            listResource(
+                Map.of(
+                    "collection", "https://data.example.org/collection/emissions",
+                    "page", "1",
+                    "pageSize", "1",
+                    "integer:year", "2024",
+                    "sort", "DESC(?date)")));
+    Model page = runInMemory(COLLECTION_PAGE_QUERY, pageOne, dataset);
+    assertThat(membersOf(page)).containsExactly(ex + "b");
+    Model hasMore = runInMemory(COLLECTION_HAS_MORE_QUERY, pageOne, dataset);
+    assertThat(
+            hasMore.contains(
+                null,
+                hasMore.createProperty("https://w3id.org/spiegel/ns/hasMore"),
+                (RDFNode) null))
+        .isTrue();
+
+    // Page 2 emits a and has no next page.
+    QuerySolutionMap pageTwo =
+        repository.bindingsOf(
+            listResource(
+                Map.of(
+                    "collection", "https://data.example.org/collection/emissions",
+                    "page", "2",
+                    "pageSize", "1",
+                    "integer:year", "2024",
+                    "sort", "DESC(?date)")));
+    assertThat(membersOf(runInMemory(COLLECTION_PAGE_QUERY, pageTwo, dataset)))
+        .containsExactly(ex + "a");
+    assertThat(
+            runInMemory(COLLECTION_HAS_MORE_QUERY, pageTwo, dataset)
+                .contains(
+                    null,
+                    hasMore.createProperty("https://w3id.org/spiegel/ns/hasMore"),
+                    (RDFNode) null))
+        .isFalse();
+  }
+
+  private static void addConcept(Model data, String ns, String id, int year, String date) {
+    Resource member = data.createResource(ns + id);
+    data.add(member, RDF.type, data.createResource("http://www.w3.org/2004/02/skos/core#Concept"));
+    data.add(member, data.createProperty(ns + "year"), data.createTypedLiteral(year));
+    data.add(
+        member,
+        data.createProperty(ns + "date"),
+        data.createTypedLiteral(
+            date, TypeMapper.getInstance().getSafeTypeByName(XSD.date.getURI())));
+  }
+
+  /** Runs the substitution chain of the repository and executes the query in memory. */
+  private static Model runInMemory(String query, QuerySolutionMap bindings, Dataset dataset) {
+    String substituted = SparqlEndpointRepository.substituteBindings(query, bindings);
+    Query parsed = QueryFactory.create(substituted, Syntax.syntaxARQ);
+    try (QueryExecution execution = QueryExecution.create(parsed, dataset)) {
+      return execution.execConstruct();
+    }
+  }
+
+  private static List<String> membersOf(Model model) {
+    return model
+        .listStatements(
+            null, model.createProperty("http://www.w3.org/ns/hydra/core#member"), (RDFNode) null)
+        .mapWith(statement -> statement.getObject().asResource().getURI())
+        .toList();
   }
 }
