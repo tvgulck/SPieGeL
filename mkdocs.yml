@@ -191,6 +191,8 @@ nav:
       - 0096 Withdrawn resources phase 3 — the status banner on every description view, a per-term banner in hash-URI documents, and the successor's document URL: adr/0096-withdrawn-resources-phase3.md
       - 0097 Parallel and prioritised cache refresh, phase 4 of the background refresh: adr/0097-cache-refresh-parallel.md
       - 0098 Connections idle too long or past their maximum lifetime are evicted from both JDK-only pools: adr/0098-pool-connection-eviction.md
+      - 0099 The pool, file-reader and refresh settings become operator configuration, and both pools gain Micrometer metrics: adr/0099-operator-config-and-pool-metrics.md
+      - 0100 The interface texts of the HTML pages follow the negotiated page language, from module-local resource bundles with the current words as the fallback: adr/0100-multilingual-interface-texts.md
       - Template: adr/template.md
   - Specifications:
       - 001 Dereference a resource as RDF:
@@ -335,3 +337,7 @@ nav:
           - Specification: specs/069-cache-refresh-parallel/spec.md
       - 070 Pool connection eviction (ADR 0098):
           - Specification: specs/070-pool-eviction/spec.md
+      - 071 Operator configuration and metrics for the pool, file-reader and refresh mechanisms (ADR 0099):
+          - Specification: specs/071-operator-config-metrics/spec.md
+      - 072 Multilingual interface texts — the boolean yes/no and the status banner labels follow the negotiated page language (FR-HTML-12, phase 2):
+          - Specification: specs/072-multilingual-ui/spec.md
