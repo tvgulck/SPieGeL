@@ -20,6 +20,7 @@ import be.vlaanderen.omgeving.spiegel.adapter.in.rest.tenant.TenantResolver;
 import be.vlaanderen.omgeving.spiegel.application.port.in.GetResourceUseCase;
 import be.vlaanderen.omgeving.spiegel.model.exception.ResourceNotFoundException;
 import java.net.URI;
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
 import org.apache.commons.rdf.api.Graph;
@@ -41,10 +42,11 @@ import org.springframework.test.web.servlet.request.RequestPostProcessor;
  * Feature 031 (FR-HTML-06): what a page shows adapts to the data. The tenant's rendering rules
  * ({@code renderRules}) are evaluated in order when a literal value is rendered on the HTML pages,
  * then the shipped defaults — an {@code xsd:date} or {@code xsd:dateTime} literal as an ISO date
- * only ({@code yyyy-MM-dd}), an {@code xsd:boolean} literal as {@code yes}/{@code no} instead of
- * {@code true}/{@code false}. The first matching rule wins; when no rule matches, the literal's
- * lexical form is shown, as before. A tenant disables a shipped default by redeclaring the same
- * selector with renderer {@code default}.
+ * only ({@code yyyy-MM-dd}), an {@code xsd:boolean} literal as the yes/no of the page language
+ * instead of {@code true}/{@code false} — since feature 078 (ADR 0106) the default language renders
+ * the Dutch {@code ja}/{@code nee} on purpose. The first matching rule wins; when no rule matches,
+ * the literal's lexical form is shown, as before. A tenant disables a shipped default by
+ * redeclaring the same selector with renderer {@code default}.
  *
  * <p>The assertions target the {@code <span>} elements of the property table: the page also embeds
  * the description as JSON-LD (FR-HTML-04), which keeps the original lexical forms.
@@ -199,6 +201,16 @@ class DataDrivenRenderingIntegrationTest {
     };
   }
 
+  /**
+   * The body of a response as text, decoded as UTF-8: the HTML answers are written as UTF-8 bytes
+   * while the content type carries no charset parameter, so the mock response's default {@code
+   * getContentAsString()} would decode them as ISO-8859-1 — the pattern feature 074 introduced and
+   * feature 078 (ADR 0106) follows for its Dutch assertions.
+   */
+  private static String bodyOf(MvcResult result) {
+    return new String(result.getResponse().getContentAsByteArray(), StandardCharsets.UTF_8);
+  }
+
   private String htmlOf(String host) throws Exception {
     MvcResult result =
         mockMvc
@@ -206,7 +218,7 @@ class DataDrivenRenderingIntegrationTest {
             .andExpect(status().isOk())
             .andExpect(content().contentTypeCompatibleWith("text/html"))
             .andReturn();
-    return result.getResponse().getContentAsString();
+    return bodyOf(result);
   }
 
   @Test
@@ -220,11 +232,13 @@ class DataDrivenRenderingIntegrationTest {
   }
 
   @Test
-  void booleanLiteralRendersAsYesNo() throws Exception {
+  void booleanLiteralRendersAsJaNee() throws Exception {
     String body = htmlOf("data.example.org");
-    // The shipped boolean rule renders xsd:boolean as yes/no instead of true/false.
-    assertThat(body).contains("<span>yes</span>");
-    assertThat(body).doesNotContain("<span>true</span>");
+    // The shipped boolean rule renders xsd:boolean as the interface texts of the page language:
+    // feature 078 (ADR 0106) ships the nl bundle, so the default language renders ja/nee on
+    // purpose instead of the base bundle's yes/no.
+    assertThat(body).contains("<span>ja</span>");
+    assertThat(body).doesNotContain("<span>true</span>").doesNotContain("<span>yes</span>");
   }
 
   @Test
@@ -238,9 +252,10 @@ class DataDrivenRenderingIntegrationTest {
   @Test
   void tenantDisablingTheBooleanRuleGetsTrueFalseAgain() throws Exception {
     String body = htmlOf("plain.example.org");
-    // The tenant redeclared xsd:boolean with renderer 'default': the lexical form is shown.
+    // The tenant redeclared xsd:boolean with renderer 'default': the lexical form is shown, not
+    // the yes/no word of the page language — ja since feature 078 (ADR 0106), yes before it.
     assertThat(body).contains("<span>true</span>");
-    assertThat(body).doesNotContain("<span>yes</span>");
+    assertThat(body).doesNotContain("<span>ja</span>").doesNotContain("<span>yes</span>");
     // The other shipped default (dates) stays active.
     assertThat(body).contains("<span>2026-01-15</span>");
   }

@@ -25,6 +25,7 @@ import be.vlaanderen.omgeving.spiegel.application.service.GetResourceService;
 import be.vlaanderen.omgeving.spiegel.model.SpResource;
 import be.vlaanderen.omgeving.spiegel.model.exception.RemovedException;
 import java.net.URI;
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -40,6 +41,7 @@ import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.request.RequestPostProcessor;
 
 /**
@@ -222,6 +224,16 @@ class HashUriFragmentsIntegrationTest {
     };
   }
 
+  /**
+   * The body of a response as text, decoded as UTF-8: the HTML answers are written as UTF-8 bytes
+   * while the content type carries no charset parameter, so the mock response's default {@code
+   * getContentAsString()} would decode them as ISO-8859-1 — the pattern feature 074 introduced and
+   * feature 078 (ADR 0106) follows for its Dutch assertions.
+   */
+  private static String bodyOf(MvcResult result) {
+    return new String(result.getResponse().getContentAsByteArray(), StandardCharsets.UTF_8);
+  }
+
   @Test
   void allFragmentsModeReturnsTheDocumentAndItsTermsInRdf() throws Exception {
     mockMvc
@@ -239,15 +251,22 @@ class HashUriFragmentsIntegrationTest {
 
   @Test
   void allFragmentsModeListsTheFragmentsWithTheirLabelsInHtml() throws Exception {
-    mockMvc
-        .perform(get("/ns/cb").with(serverName("data.example.org")).header("Accept", "text/html"))
-        .andExpect(status().isOk())
-        .andExpect(content().contentTypeCompatibleWith("text/html"))
-        .andExpect(content().string(containsString("<h2>Fragments</h2>")))
-        .andExpect(content().string(containsString(BASE + "/ns/cb#term1")))
-        .andExpect(content().string(containsString("Term een")))
-        .andExpect(content().string(containsString(BASE + "/ns/cb#term2")))
-        .andExpect(content().string(containsString("Term twee")));
+    MvcResult result =
+        mockMvc
+            .perform(
+                get("/ns/cb").with(serverName("data.example.org")).header("Accept", "text/html"))
+            .andExpect(status().isOk())
+            .andExpect(content().contentTypeCompatibleWith("text/html"))
+            .andReturn();
+    String body = bodyOf(result);
+    // Feature 078 (ADR 0106): the fragments heading is an interface text of the page language, so
+    // the default language renders the Dutch word on purpose.
+    assertThat(body)
+        .contains("<h2>Fragmenten</h2>")
+        .contains(BASE + "/ns/cb#term1")
+        .contains("Term een")
+        .contains(BASE + "/ns/cb#term2")
+        .contains("Term twee");
   }
 
   @Test
@@ -260,11 +279,16 @@ class HashUriFragmentsIntegrationTest {
         .andExpect(content().string(not(containsString("#term1"))));
     assertThat(TestApp.LAST_RESOURCE.get().variables()).containsEntry("describes", "resource");
 
-    mockMvc
-        .perform(get("/doc/42").with(serverName("data.example.org")).header("Accept", "text/html"))
-        .andExpect(status().isOk())
-        .andExpect(content().string(not(containsString("<h2>Fragments</h2>"))))
-        .andExpect(content().string(not(containsString("#term1"))));
+    MvcResult result =
+        mockMvc
+            .perform(
+                get("/doc/42").with(serverName("data.example.org")).header("Accept", "text/html"))
+            .andExpect(status().isOk())
+            .andReturn();
+    String body = bodyOf(result);
+    // No fragments block on an ordinary document page — neither the Dutch heading of the default
+    // language (feature 078, ADR 0106) nor the base bundle's.
+    assertThat(body).doesNotContain("<h2>Fragmenten</h2>").doesNotContain("#term1");
   }
 
   @Test

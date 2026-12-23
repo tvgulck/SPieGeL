@@ -26,36 +26,69 @@ import org.junit.jupiter.api.Test;
  * never takes part — and the view contract: the full {@link HtmlView#of} overload carries the
  * resolved labels on the view as the {@code texts} map, in the page language, so every handler that
  * renders a description template through that view serves them translated.
+ *
+ * <p>Feature 078 (FR-HTML-12, ADR 0106): a bundle for the default language ships — {@code
+ * interface-texts_nl.properties} — so {@code nl} resolves to the Dutch words on purpose (index 3
+ * below), not to the base bundle; the pages that hardcode {@code pageLang} {@code "nl"} (the
+ * dataset description and the SPARQL result pages) render Dutch too. The per-key fallback into the
+ * Dutch bundle is pinned with the test-only {@code nl-BE} bundle, which carries only {@code
+ * boolean.yes}: every key it does not carry falls back to the {@code nl} bundle.
  */
 class InterfaceTextsPhase2Test {
 
-  /** The new keys of feature 074 with the word the base, fr and de bundles carry for each. */
+  /**
+   * The new keys of feature 074 with the word the base, fr, de and nl bundles carry for each
+   * (feature 078, ADR 0106, added the nl column). "Type:" is identical in Dutch, as "Collection"
+   * and "Fragments" are in French.
+   */
   private static final Map<String, String[]> WORDS = new LinkedHashMap<>();
 
   static {
-    WORDS.put(InterfaceTexts.TYPE_LABEL, new String[] {"Type:", "Type:", "Typ:"});
+    WORDS.put(InterfaceTexts.TYPE_LABEL, new String[] {"Type:", "Type:", "Typ:", "Type:"});
     WORDS.put(
         InterfaceTexts.VIEW_ON_MAP_LABEL,
-        new String[] {"View on map", "Voir sur la carte", "Auf der Karte anzeigen"});
+        new String[] {
+          "View on map", "Voir sur la carte", "Auf der Karte anzeigen", "Bekijk op kaart"
+        });
     WORDS.put(
-        InterfaceTexts.COLLECTION_LABEL, new String[] {"Collection", "Collection", "Kollektion"});
+        InterfaceTexts.COLLECTION_LABEL,
+        new String[] {"Collection", "Collection", "Kollektion", "Collectie"});
     WORDS.put(
         InterfaceTexts.LIST_SEARCH_LABEL,
         new String[] {
-          "Search this list:", "Rechercher dans cette liste:", "Diese Liste durchsuchen:"
+          "Search this list:",
+          "Rechercher dans cette liste:",
+          "Diese Liste durchsuchen:",
+          "Doorzoek deze lijst:"
         });
-    WORDS.put(InterfaceTexts.SEARCH_LABEL, new String[] {"Search", "Rechercher", "Suchen"});
-    WORDS.put(InterfaceTexts.LISTS_LABEL, new String[] {"Lists", "Listes", "Listen"});
+    WORDS.put(
+        InterfaceTexts.SEARCH_LABEL, new String[] {"Search", "Rechercher", "Suchen", "Zoeken"});
+    WORDS.put(InterfaceTexts.LISTS_LABEL, new String[] {"Lists", "Listes", "Listen", "Lijsten"});
     WORDS.put(
         InterfaceTexts.INVERSE_RELATIONS_LABEL,
-        new String[] {"Incoming relations", "Relations entrantes", "Eingehende Beziehungen"});
+        new String[] {
+          "Incoming relations",
+          "Relations entrantes",
+          "Eingehende Beziehungen",
+          "Inkomende relaties"
+        });
     WORDS.put(
-        InterfaceTexts.HIERARCHY_LABEL, new String[] {"Hierarchy", "Hiérarchie", "Hierarchie"});
+        InterfaceTexts.HIERARCHY_LABEL,
+        new String[] {"Hierarchy", "Hiérarchie", "Hierarchie", "Hiërarchie"});
     WORDS.put(
         InterfaceTexts.DISTRIBUTIONS_LABEL,
-        new String[] {"Also available as", "Également disponible en", "Auch verfügbar als"});
-    WORDS.put(InterfaceTexts.FRAGMENTS_LABEL, new String[] {"Fragments", "Fragments", "Fragmente"});
-    WORDS.put(InterfaceTexts.LICENCE_LABEL, new String[] {"Licence:", "Licence:", "Lizenz:"});
+        new String[] {
+          "Also available as",
+          "Également disponible en",
+          "Auch verfügbar als",
+          "Ook beschikbaar als"
+        });
+    WORDS.put(
+        InterfaceTexts.FRAGMENTS_LABEL,
+        new String[] {"Fragments", "Fragments", "Fragmente", "Fragmenten"});
+    WORDS.put(
+        InterfaceTexts.LICENCE_LABEL,
+        new String[] {"Licence:", "Licence:", "Lizenz:", "Licentie:"});
   }
 
   /**
@@ -78,7 +111,7 @@ class InterfaceTextsPhase2Test {
     VIEW_KEYS.put("licenceLabel", InterfaceTexts.LICENCE_LABEL);
   }
 
-  /** The expected words of one language: index 0 base, 1 fr, 2 de. */
+  /** The expected words of one language: index 0 base, 1 fr, 2 de, 3 nl (feature 078). */
   private static void assertWords(InterfaceTexts texts, int language) {
     WORDS.forEach((key, words) -> assertThat(texts.text(key)).as(key).isEqualTo(words[language]));
   }
@@ -89,10 +122,10 @@ class InterfaceTextsPhase2Test {
   }
 
   @Test
-  void theDefaultLanguageResolvesToTheBaseBundleForEveryNewKey() {
-    // nl is the default page language (ADR 0039) and ships no bundle, so a page in the default
-    // language keeps the current words — byte-identical rendering.
-    assertWords(InterfaceTexts.of("nl"), 0);
+  void theDefaultLanguageResolvesToTheDutchBundleForEveryNewKey() {
+    // nl is the default page language (ADR 0039) and ships its own bundle since feature 078
+    // (ADR 0106), so a page in the default language renders the Dutch words on purpose.
+    assertWords(InterfaceTexts.of("nl"), 3);
   }
 
   @Test
@@ -129,10 +162,13 @@ class InterfaceTextsPhase2Test {
 
   @Test
   void aRegionalTagFallsBackThroughItsBaseLanguage() {
-    // The same prefix matching the language negotiation itself uses (ADR 0039).
+    // The same prefix matching the language negotiation itself uses (ADR 0039). nl-BE finds the
+    // test-only nl-BE bundle (feature 078), which carries only boolean.yes — none of these eleven
+    // keys — so each of them falls back per key to the nl bundle through the parent chain.
     assertWords(InterfaceTexts.of("fr-BE"), 1);
     assertWords(InterfaceTexts.of("de-AT"), 2);
     assertWords(InterfaceTexts.of("en-GB"), 0);
+    assertWords(InterfaceTexts.of("nl-BE"), 3);
   }
 
   @Test
@@ -183,22 +219,35 @@ class InterfaceTextsPhase2Test {
     VIEW_KEYS.forEach(
         (viewKey, bundleKey) ->
             assertThat(german.get(viewKey)).as(viewKey).isEqualTo(WORDS.get(bundleKey)[2]));
+
+    // Feature 078 (ADR 0106): the default language carries the Dutch words on purpose.
+    Map<String, String> dutch = (Map<String, String>) viewOf("nl").get("texts");
+    assertThat(dutch.keySet()).containsExactlyElementsOf(VIEW_KEYS.keySet());
+    VIEW_KEYS.forEach(
+        (viewKey, bundleKey) ->
+            assertThat(dutch.get(viewKey)).as(viewKey).isEqualTo(WORDS.get(bundleKey)[3]));
   }
 
   @Test
   @SuppressWarnings("unchecked")
-  void theViewCarriesTheCurrentWordsInTheDefaultLanguageAndWithoutALanguage() {
-    // The full overload with the default language, and the short overloads that hardcode "nl"
-    // (the dataset description and the SPARQL result pages): both carry the base-bundle words,
-    // so those pages render byte-identical to before feature 074.
+  void theViewCarriesTheDutchWordsInTheDefaultLanguageAndTheBaseWordsWithoutABundle() {
+    // Feature 078 (ADR 0106): the full overload with the default language, and the short overloads
+    // that hardcode "nl" (the dataset description and the SPARQL result pages), carry the Dutch
+    // words — those pages render Dutch on purpose now. A language without a bundle still carries
+    // the base-bundle words, byte-identical to before feature 074.
     for (Map<String, Object> view :
-        List.of(viewOf("nl"), viewOf("es"), HtmlView.of(model(), root(), document()))) {
+        List.of(viewOf("nl"), HtmlView.of(model(), root(), document()))) {
       Map<String, String> texts = (Map<String, String>) view.get("texts");
       assertThat(texts.keySet()).containsExactlyElementsOf(VIEW_KEYS.keySet());
       VIEW_KEYS.forEach(
           (viewKey, bundleKey) ->
-              assertThat(texts.get(viewKey)).as(viewKey).isEqualTo(WORDS.get(bundleKey)[0]));
+              assertThat(texts.get(viewKey)).as(viewKey).isEqualTo(WORDS.get(bundleKey)[3]));
     }
+    Map<String, String> withoutBundle = (Map<String, String>) viewOf("es").get("texts");
+    assertThat(withoutBundle.keySet()).containsExactlyElementsOf(VIEW_KEYS.keySet());
+    VIEW_KEYS.forEach(
+        (viewKey, bundleKey) ->
+            assertThat(withoutBundle.get(viewKey)).as(viewKey).isEqualTo(WORDS.get(bundleKey)[0]));
   }
 
   private static Model model() {

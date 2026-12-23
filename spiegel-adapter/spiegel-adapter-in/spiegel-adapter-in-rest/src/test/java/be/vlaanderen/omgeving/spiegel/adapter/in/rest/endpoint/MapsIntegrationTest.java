@@ -20,6 +20,7 @@ import be.vlaanderen.omgeving.spiegel.adapter.in.rest.tenant.TenantResolver;
 import be.vlaanderen.omgeving.spiegel.application.port.in.GetResourceUseCase;
 import be.vlaanderen.omgeving.spiegel.model.exception.ResourceNotFoundException;
 import java.net.URI;
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
 import org.apache.commons.rdf.api.Graph;
@@ -222,6 +223,16 @@ class MapsIntegrationTest {
     };
   }
 
+  /**
+   * The body of a response as text, decoded as UTF-8: the HTML answers are written as UTF-8 bytes
+   * while the content type carries no charset parameter, so the mock response's default {@code
+   * getContentAsString()} would decode them as ISO-8859-1 — the pattern feature 074 introduced and
+   * feature 078 (ADR 0106) follows for its Dutch assertions.
+   */
+  private static String bodyOf(MvcResult result) {
+    return new String(result.getResponse().getContentAsByteArray(), StandardCharsets.UTF_8);
+  }
+
   @Test
   void wktLiteralValueShowsTheMapLinkWithTheEncodedWkt() throws Exception {
     MvcResult result =
@@ -231,11 +242,13 @@ class MapsIntegrationTest {
             .andExpect(status().isOk())
             .andExpect(content().contentTypeCompatibleWith("text/html"))
             .andReturn();
-    String body = result.getResponse().getContentAsString();
+    String body = bodyOf(result);
     // The {uri} placeholder is the subject URI as-is, the {wkt} placeholder the URL-encoded
-    // literal; Thymeleaf escapes the '&' of the query string as '&amp;' in the href.
+    // literal; Thymeleaf escapes the '&' of the query string as '&amp;' in the href. The link text
+    // is the interface text of the page language: feature 078 (ADR 0106) ships the nl bundle, so
+    // the default language renders "Bekijk op kaart" on purpose instead of "View on map".
     assertThat(body)
-        .contains("View on map")
+        .contains("Bekijk op kaart")
         .contains("uri=" + BASE + "/id/organisatie/42")
         .contains("wkt=POINT%281+2%29");
   }
@@ -248,10 +261,10 @@ class MapsIntegrationTest {
                 get(DOCUMENT).with(serverName("data.example.org")).header("Accept", "text/html"))
             .andExpect(status().isOk())
             .andReturn();
-    String body = result.getResponse().getContentAsString();
+    String body = bodyOf(result);
     assertThat(body).contains("wkt=POINT%283+4%29");
     // Exactly the two geometry values carry the link: not the label, not the ordinary literal.
-    assertThat(body.split("View on map", -1)).hasSize(3);
+    assertThat(body.split("Bekijk op kaart", -1)).hasSize(3);
   }
 
   @Test
@@ -263,8 +276,13 @@ class MapsIntegrationTest {
             .andExpect(status().isOk())
             .andExpect(content().contentTypeCompatibleWith("text/html"))
             .andReturn();
-    String body = result.getResponse().getContentAsString();
-    // The geometry values still render as text, exactly as before, but without a map link.
-    assertThat(body).contains(WKT).contains(PLAIN_WKT).doesNotContain("View on map");
+    String body = bodyOf(result);
+    // The geometry values still render as text, exactly as before, but without a map link — neither
+    // the Dutch word of the default language (feature 078, ADR 0106) nor the base bundle's.
+    assertThat(body)
+        .contains(WKT)
+        .contains(PLAIN_WKT)
+        .doesNotContain("Bekijk op kaart")
+        .doesNotContain("View on map");
   }
 }

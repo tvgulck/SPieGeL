@@ -55,6 +55,10 @@ import org.springframework.test.web.servlet.request.RequestPostProcessor;
  * unsupported WKT form or malformed input degrades to the link only. A resource without a geometry
  * gets nothing; a disabled tenant keeps the page exactly as feature 032 left it. The page stays
  * fully readable without JavaScript (NFR-UI-04): the geometry text and the link remain.
+ *
+ * <p>Feature 078 (ADR 0106) ships the nl interface-texts bundle, so the map viewer link's text — an
+ * interface text of the page language since feature 074 — reads "Bekijk op kaart" on the
+ * default-language pages on purpose; the pins below assert the Dutch word.
  */
 @SpringBootTest(
     classes = InteractiveMapsIntegrationTest.TestApp.class,
@@ -323,6 +327,16 @@ class InteractiveMapsIntegrationTest {
     return positions;
   }
 
+  /**
+   * The body of a response as text, decoded as UTF-8: the HTML answers are written as UTF-8 bytes
+   * while the content type carries no charset parameter, so the mock response's default {@code
+   * getContentAsString()} would decode them as ISO-8859-1 — the pattern feature 074 introduced and
+   * feature 078 (ADR 0106) follows for its Dutch assertions.
+   */
+  private static String bodyOf(MvcResult result) {
+    return new String(result.getResponse().getContentAsByteArray(), StandardCharsets.UTF_8);
+  }
+
   @Test
   void pointGeometryGetsTheMapIslandWithTheEmbeddedGeoJsonAndTheCspHosts() throws Exception {
     MvcResult result =
@@ -339,10 +353,12 @@ class InteractiveMapsIntegrationTest {
                             + " img-src 'self' "
                             + TILE_HOST))
             .andReturn();
-    String body = result.getResponse().getContentAsString();
+    String body = bodyOf(result);
     // The island sits next to the map viewer link, which remains: an addition, not a replacement.
+    // The link text is the interface text of the page language — feature 078 (ADR 0106) ships the
+    // nl bundle, so the default language renders "Bekijk op kaart" on purpose.
     assertThat(body)
-        .contains("View on map")
+        .contains("Bekijk op kaart")
         .contains(POINT)
         .contains("id=\"map\"")
         .contains("class=\"map-island\"")
@@ -365,7 +381,7 @@ class InteractiveMapsIntegrationTest {
                     .header("Accept", "text/html"))
             .andExpect(status().isOk())
             .andReturn();
-    String body = result.getResponse().getContentAsString();
+    String body = bodyOf(result);
     assertThat(body)
         .contains("id=\"map\"")
         .contains("\"type\":\"Polygon\"")
@@ -383,9 +399,10 @@ class InteractiveMapsIntegrationTest {
             .andExpect(status().isOk())
             .andExpect(header().string("Content-Security-Policy", PLAIN_CSP))
             .andReturn();
-    String body = result.getResponse().getContentAsString();
+    String body = bodyOf(result);
     assertThat(body)
         .contains("Organisatie 7")
+        .doesNotContain("Bekijk op kaart")
         .doesNotContain("View on map")
         .doesNotContain("id=\"map\"")
         .doesNotContain("map-geojson")
@@ -403,7 +420,7 @@ class InteractiveMapsIntegrationTest {
                     .header("Accept", "text/html"))
             .andExpect(status().isOk())
             .andReturn();
-    String body = result.getResponse().getContentAsString();
+    String body = bodyOf(result);
     assertThat(body)
         .contains("id=\"map\"")
         .contains("\"type\":\"LineString\"")
@@ -420,7 +437,7 @@ class InteractiveMapsIntegrationTest {
                     .header("Accept", "text/html"))
             .andExpect(status().isOk())
             .andReturn();
-    String body = result.getResponse().getContentAsString();
+    String body = bodyOf(result);
     assertThat(body)
         .contains("id=\"map\"")
         .contains("\"type\":\"MultiPolygon\"")
@@ -445,7 +462,7 @@ class InteractiveMapsIntegrationTest {
                             + " img-src 'self' "
                             + TILE_HOST))
             .andReturn();
-    String body = result.getResponse().getContentAsString();
+    String body = bodyOf(result);
     assertThat(body).contains("id=\"map\"").contains("\"type\":\"Point\"");
     // The Lambert 72 position is converted to WGS84, within the verification tolerance of the
     // PROJ reference (the conversion's own stated accuracy is 1 m, EPSG:15929).
@@ -467,11 +484,11 @@ class InteractiveMapsIntegrationTest {
             // No island on the page, so the policy keeps the tile host and the library host out.
             .andExpect(header().string("Content-Security-Policy", PLAIN_CSP))
             .andReturn();
-    String body = result.getResponse().getContentAsString();
+    String body = bodyOf(result);
     // The geometry value still carries the server-written link of feature 032, and nothing more:
     // an unsupported CRS never produces a wrong map.
     assertThat(body)
-        .contains("View on map")
+        .contains("Bekijk op kaart")
         .contains("wkt=" + encoded(UNSUPPORTED_CRS))
         .doesNotContain("id=\"map\"")
         .doesNotContain("map-geojson")
@@ -490,9 +507,9 @@ class InteractiveMapsIntegrationTest {
             .andExpect(status().isOk())
             .andExpect(header().string("Content-Security-Policy", PLAIN_CSP))
             .andReturn();
-    String body = result.getResponse().getContentAsString();
+    String body = bodyOf(result);
     assertThat(body)
-        .contains("View on map")
+        .contains("Bekijk op kaart")
         .contains("wkt=" + encoded(MALFORMED))
         .doesNotContain("id=\"map\"")
         .doesNotContain("map-geojson")
@@ -512,10 +529,10 @@ class InteractiveMapsIntegrationTest {
             // No island on the page, so the policy keeps the tile host and the library host out.
             .andExpect(header().string("Content-Security-Policy", PLAIN_CSP))
             .andReturn();
-    String body = result.getResponse().getContentAsString();
+    String body = bodyOf(result);
     // The geometry value still carries the server-written link of feature 032, and nothing more.
     assertThat(body)
-        .contains("View on map")
+        .contains("Bekijk op kaart")
         .contains("wkt=" + encoded(UNSUPPORTED_FORM))
         .doesNotContain("id=\"map\"")
         .doesNotContain("map-geojson")
@@ -532,11 +549,11 @@ class InteractiveMapsIntegrationTest {
             .andExpect(status().isOk())
             .andExpect(header().string("Content-Security-Policy", PLAIN_CSP))
             .andReturn();
-    String body = result.getResponse().getContentAsString();
+    String body = bodyOf(result);
     // The map viewer link of feature 032 still renders; the island, the GeoJSON and the CSP hosts
     // do not, even though the tenant configures a tile host.
     assertThat(body)
-        .contains("View on map")
+        .contains("Bekijk op kaart")
         .contains(POINT)
         .doesNotContain("id=\"map\"")
         .doesNotContain("map-geojson")

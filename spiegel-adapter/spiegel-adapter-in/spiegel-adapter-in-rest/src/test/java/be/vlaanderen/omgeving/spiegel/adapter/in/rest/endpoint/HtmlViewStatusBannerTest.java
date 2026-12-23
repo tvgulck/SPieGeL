@@ -19,6 +19,10 @@ import org.junit.jupiter.api.Test;
  * wiring is pinned by {@link WithdrawnPhase3IntegrationTest}; these tests pin the view contract
  * itself, including that the overloads that do not wire the feature keep the banner {@code null}
  * (byte-identical rendering) and that a successor that matches no template keeps its raw URI.
+ *
+ * <p>Feature 078 (ADR 0106) ships the nl interface-texts bundle: the views below that hardcode
+ * {@code pageLang} {@code "nl"} resolve the Dutch words on purpose, while the {@code statusBanner}
+ * overloads called without an {@link InterfaceTexts} keep the base bundle's words, as before.
  */
 class HtmlViewStatusBannerTest {
 
@@ -72,8 +76,13 @@ class HtmlViewStatusBannerTest {
     assertThat(banner).isNotNull();
     List<Map<String, Object>> statuses = (List<Map<String, Object>>) banner.get("statuses");
     assertThat(statuses).hasSize(1);
-    // owl:deprecated true renders through the shipped boolean rule of feature 031.
-    assertThat(statuses.get(0).get("text")).isEqualTo("yes");
+    // owl:deprecated true renders through the shipped boolean rule of feature 031, in the interface
+    // texts of the page language: the view hardcodes pageLang "nl", and feature 078 (ADR 0106)
+    // ships the nl bundle, so the word is the Dutch "ja" on purpose.
+    assertThat(statuses.get(0).get("text")).isEqualTo("ja");
+    // The banner's own labels follow the page language too; "Status:" is identical in Dutch.
+    assertThat(banner.get("statusLabel")).isEqualTo("Status:");
+    assertThat(banner.get("successorLabel")).isEqualTo("Opvolger:");
     Map<String, Object> successor = (Map<String, Object>) banner.get("successor");
     assertThat(successor.get("text")).isEqualTo("Organisatie 44");
     // No successor-URL mapping on this overload: these pages have no document endpoint whose

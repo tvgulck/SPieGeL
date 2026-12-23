@@ -102,9 +102,9 @@ import org.apache.jena.vocabulary.SKOS;
  * boolean} renderer's yes/no and the status and successor labels of the status banner — follow the
  * negotiated page language {@code pageLang} through {@link InterfaceTexts}, resolved from the
  * module-local resource bundles. The base bundle holds the words the pages showed before feature
- * 072, so a page whose negotiated language has no bundle — the default language among them —
- * renders byte-identical to before; the banner model carries the resolved labels as {@code
- * statusLabel} and {@code successorLabel} for the templates.
+ * 072, so a page whose negotiated language has no bundle renders byte-identical to before; the
+ * banner model carries the resolved labels as {@code statusLabel} and {@code successorLabel} for
+ * the templates.
  *
  * <p>Feature 074 (FR-HTML-12, interface texts phase 2, ADR 0102): the remaining fixed labels of the
  * description templates — {@code Type:}, {@code View on map}, {@code Collection}, {@code Search
@@ -115,9 +115,16 @@ import org.apache.jena.vocabulary.SKOS;
  * listSearchLabel}, {@code searchLabel}, {@code listsLabel}, {@code inverseRelationsLabel}, {@code
  * hierarchyLabel}, {@code distributionsLabel}, {@code fragmentsLabel}, {@code licenceLabel}), which
  * the templates render through {@code th:block} — stripped without a trace, so the base-bundle
- * words keep every existing page byte-identical. Every overload chains to the full one, so the
- * dataset description and the SPARQL result pages, which hardcode {@code pageLang} {@code "nl"},
- * keep the current words.
+ * words keep every existing page byte-identical while its language resolves to the base bundle.
+ * Every overload chains to the full one, so the dataset description and the SPARQL result pages,
+ * which hardcode {@code pageLang} {@code "nl"}, resolve the same bundles as any other page.
+ *
+ * <p>Feature 078 (FR-HTML-12, ADR 0106): a bundle for the default language ships — {@code
+ * interface-texts_nl.properties} — because the product owner decided that Dutch pages render Dutch
+ * instead of the base bundle's English words on purpose. Every page negotiated in {@code nl},
+ * including the dataset description and the SPARQL result pages that hardcode {@code "nl"}, now
+ * renders the Dutch words; a page in a language without its own bundle still renders the base
+ * bundle's words, byte-identical to before. No signature and no fallback rule changed.
  */
 public final class HtmlView {
 
@@ -485,8 +492,9 @@ public final class HtmlView {
     view.put("pageLang", pageLang);
     // Feature 072 (FR-HTML-12, phase 2, ADR 0100): the interface texts of the page follow the
     // negotiated page language, resolved from the module-local resource bundles. The base bundle
-    // holds the current words, so a page in a language without a bundle — the default language
-    // among them — renders byte-identical to before feature 072.
+    // holds the current words, so a page in a language without a bundle renders byte-identical to
+    // before feature 072; since feature 078 (ADR 0106) the default language nl has its own bundle
+    // and renders Dutch on purpose.
     InterfaceTexts texts = InterfaceTexts.of(pageLang);
     // Feature 074 (FR-HTML-12, interface texts phase 2, ADR 0102): the remaining fixed labels of
     // the description templates — the block titles and field labels — are interface texts of the
@@ -494,7 +502,8 @@ public final class HtmlView {
     // so every handler that renders a description template through this view (the document
     // endpoint, the dataset description and the SPARQL result pages) serves them in the page's
     // language; the base bundle holds the current words, so those pages render byte-identical
-    // while their language resolves to it. Every key is always present: SpEL map access fails on
+    // while their language resolves to it (since feature 078, ADR 0106, that is every language
+    // except nl, which has its own bundle). Every key is always present: SpEL map access fails on
     // absent keys.
     Map<String, String> textLabels = new LinkedHashMap<>();
     textLabels.put("typeLabel", texts.text(InterfaceTexts.TYPE_LABEL));

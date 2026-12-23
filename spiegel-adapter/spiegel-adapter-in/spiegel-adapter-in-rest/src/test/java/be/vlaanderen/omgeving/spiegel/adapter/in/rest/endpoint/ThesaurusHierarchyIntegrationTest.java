@@ -25,6 +25,7 @@ import be.vlaanderen.omgeving.spiegel.application.port.out.QueryPort;
 import be.vlaanderen.omgeving.spiegel.application.port.out.QueryResult;
 import be.vlaanderen.omgeving.spiegel.model.exception.ResourceNotFoundException;
 import java.net.URI;
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -58,6 +59,10 @@ import org.springframework.test.web.servlet.request.RequestPostProcessor;
  * store answers the one bounded hierarchy query with two top concepts, one child and one unlabelled
  * concept; the stub use case describes {@code thes} and {@code thes2} as {@code
  * skos:ConceptScheme}, {@code c1} as a {@code skos:Concept}, and knows nothing else.
+ *
+ * <p>Feature 078 (ADR 0106) ships the nl interface-texts bundle, so the hierarchy block's heading —
+ * an interface text of the page language since feature 074 — reads "Hiërarchie" on the
+ * default-language pages on purpose; the HTML pins below assert the Dutch word, decoded as UTF-8.
  */
 @SpringBootTest(
     classes = ThesaurusHierarchyIntegrationTest.TestApp.class,
@@ -253,6 +258,16 @@ class ThesaurusHierarchyIntegrationTest {
     };
   }
 
+  /**
+   * The body of an HTML response as text, decoded as UTF-8: the HTML answers are written as UTF-8
+   * bytes while the content type carries no charset parameter, so the mock response's default
+   * {@code getContentAsString()} would decode them as ISO-8859-1 and mojibake the non-ASCII Dutch
+   * word "Hiërarchie" — the pattern feature 074 introduced and feature 078 (ADR 0106) follows.
+   */
+  private static String bodyOf(MvcResult result) {
+    return new String(result.getResponse().getContentAsByteArray(), StandardCharsets.UTF_8);
+  }
+
   private String htmlOf(String path, String host) throws Exception {
     MvcResult result =
         mockMvc
@@ -260,7 +275,7 @@ class ThesaurusHierarchyIntegrationTest {
             .andExpect(status().isOk())
             .andExpect(content().contentTypeCompatibleWith("text/html"))
             .andReturn();
-    return result.getResponse().getContentAsString();
+    return bodyOf(result);
   }
 
   @Test
@@ -269,7 +284,9 @@ class ThesaurusHierarchyIntegrationTest {
     // section — the top concepts and their narrower descendants as a nested list of links, each
     // labelled by its label resolved like any label on the page.
     String body = htmlOf("/doc/scheme/thes", "data.example.org");
-    assertThat(body).contains("<h2>Hierarchy</h2>");
+    // Feature 078 (ADR 0106): the heading is an interface text of the page language, so the
+    // default language renders the Dutch word on purpose.
+    assertThat(body).contains("<h2>Hiërarchie</h2>").doesNotContain("<h2>Hierarchy</h2>");
     // The nl label wins over the en one by the tenant's language priority.
     assertThat(body)
         .contains("href=\"" + TOP1 + "\"")
@@ -307,7 +324,7 @@ class ThesaurusHierarchyIntegrationTest {
     // The default of the hierarchy settings is disabled: the page is unchanged and the store is
     // never queried for a hierarchy.
     String body = htmlOf("/doc/scheme/thes", "disabled.example.org");
-    assertThat(body).contains("Thesaurus").doesNotContain("Hierarchy").doesNotContain(TOP1);
+    assertThat(body).contains("Thesaurus").doesNotContain("Hiërarchie").doesNotContain(TOP1);
     assertThat(queryCalls.get()).isZero();
   }
 
@@ -316,7 +333,7 @@ class ThesaurusHierarchyIntegrationTest {
     // Without a default data source there is no hierarchy section, even when enabled, and no
     // query is sent anywhere.
     String body = htmlOf("/doc/scheme/thes", "nods.example.org");
-    assertThat(body).contains("Thesaurus").doesNotContain("Hierarchy").doesNotContain(TOP1);
+    assertThat(body).contains("Thesaurus").doesNotContain("Hiërarchie").doesNotContain(TOP1);
     assertThat(queryCalls.get()).isZero();
   }
 
@@ -325,7 +342,7 @@ class ThesaurusHierarchyIntegrationTest {
     // The section belongs to concept schemes only: a skos:Concept page is unchanged and the store
     // is not queried for a hierarchy.
     String body = htmlOf("/doc/concept/c1", "data.example.org");
-    assertThat(body).contains("Concept one").doesNotContain("Hierarchy");
+    assertThat(body).contains("Concept one").doesNotContain("Hiërarchie");
     assertThat(queryCalls.get()).isZero();
   }
 

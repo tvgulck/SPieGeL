@@ -57,14 +57,16 @@ import org.springframework.test.web.servlet.request.RequestPostProcessor;
  * module-local resource bundles as the interface texts of feature 072, carried on the view as the
  * {@code texts} map that {@link HtmlView} builds.
  *
- * <p>The tenant offers {@code nl, en, fr, de}; bundles ship for {@code fr} and {@code de}. The data
- * labels keep following the tenant's language priority (ADR 0039) — only the interface texts follow
- * the page language. The byte-identical pins assert the exact byte sequences the templates produced
- * before feature 074, so a page in a language without a bundle — the default language {@code nl}
- * among them — renders byte-identical. The pages exercise every block that carries a localised
- * label: the plain document page (types, map link, lists, incoming relations, distributions,
- * licence), a list page (collection heading and search form), a concept scheme page (hierarchy),
- * the hash-URI documents (fragments, in both layouts) and the compact layout.
+ * <p>The tenant offers {@code nl, en, fr, de}; bundles ship for {@code fr}, {@code de} and — since
+ * feature 078 (ADR 0106) — {@code nl}. The data labels keep following the tenant's language
+ * priority (ADR 0039) — only the interface texts follow the page language. Feature 078 decided by
+ * the product owner that the default language renders Dutch on purpose, so the pins of the default
+ * language assert the exact byte sequences of the Dutch words; a page in a language without a
+ * bundle still renders the base bundle's words, byte-identical to before feature 074. The pages
+ * exercise every block that carries a localised label: the plain document page (types, map link,
+ * lists, incoming relations, distributions, licence), a list page (collection heading and search
+ * form), a concept scheme page (hierarchy), the hash-URI documents (fragments, in both layouts) and
+ * the compact layout.
  */
 @SpringBootTest(
     classes = InterfaceTextsPhase2IntegrationTest.TestApp.class,
@@ -413,7 +415,8 @@ class InterfaceTextsPhase2IntegrationTest {
 
   /**
    * The pins of the current words on the plain document page: the exact byte sequences the template
-   * produced before feature 074, which the base bundle reproduces.
+   * produced before feature 074, which the base bundle reproduces. Used for the languages without
+   * their own bundle ({@code es}, {@code en}).
    */
   private static void assertCurrentWords(String body) {
     assertThat(body)
@@ -437,8 +440,40 @@ class InterfaceTextsPhase2IntegrationTest {
         .doesNotContain("Lizenz:");
   }
 
+  /**
+   * The pins of the Dutch words on the plain document page (feature 078, ADR 0106): the exact byte
+   * sequences of the nl bundle, which the default language renders on purpose since feature 078.
+   * "Type:" is identical in Dutch; the other labels are translated.
+   */
+  private static void assertDutchWords(String body) {
+    assertThat(body)
+        .contains("<p>\n        Type: <span>Organisatie</span>\n      </p>")
+        .contains("<a href=\"" + MAP_VIEWER + ROOT_42 + "\">Bekijk op kaart</a>")
+        .contains("<h2>Lijsten</h2>")
+        .contains("<h2>Inkomende relaties</h2>")
+        .contains("<h2>Ook beschikbaar als</h2>")
+        .contains("Licentie: <a href=\"" + LICENCE + "\">" + LICENCE + "</a>")
+        .doesNotContain("View on map")
+        .doesNotContain("<h2>Lists</h2>")
+        .doesNotContain("<h2>Incoming relations</h2>")
+        .doesNotContain("<h2>Also available as</h2>")
+        .doesNotContain("Licence:")
+        .doesNotContain("Voir sur la carte")
+        .doesNotContain("<h2>Listes</h2>")
+        .doesNotContain("<h2>Relations entrantes</h2>")
+        .doesNotContain("<h2>Hiérarchie</h2>")
+        .doesNotContain("<h2>Également disponible en</h2>")
+        .doesNotContain("Typ:")
+        .doesNotContain("Auf der Karte anzeigen")
+        .doesNotContain("<h2>Listen</h2>")
+        .doesNotContain("<h2>Eingehende Beziehungen</h2>")
+        .doesNotContain("<h2>Hierarchie</h2>")
+        .doesNotContain("<h2>Auch verfügbar als</h2>")
+        .doesNotContain("Lizenz:");
+  }
+
   @Test
-  void theDefaultLanguageKeepsTheCurrentWordsByteIdentical() throws Exception {
+  void theDefaultLanguageRendersTheDutchWords() throws Exception {
     MvcResult result =
         mockMvc
             .perform(
@@ -448,7 +483,9 @@ class InterfaceTextsPhase2IntegrationTest {
             .andReturn();
     String body = bodyOf(result);
     assertThat(body).contains("lang=\"nl\"");
-    assertCurrentWords(body);
+    // Feature 078 (ADR 0106): the nl bundle ships, so the default language renders the Dutch words
+    // on purpose — the product owner's decision.
+    assertDutchWords(body);
   }
 
   @Test
@@ -542,12 +579,16 @@ class InterfaceTextsPhase2IntegrationTest {
   }
 
   @Test
-  void theListPageKeepsTheCurrentWordsByteIdentical() throws Exception {
+  void theListPageRendersTheDutchWords() throws Exception {
+    // Feature 078 (ADR 0106): the default language renders the Dutch words on purpose.
     String body = htmlOfList(null);
     assertThat(body)
-        .contains("<h2>Collection</h2>")
-        .contains("Search this list: <input type=\"search\" name=\"_search\"")
-        .contains("<button type=\"submit\">Search</button>")
+        .contains("<h2>Collectie</h2>")
+        .contains("Doorzoek deze lijst: <input type=\"search\" name=\"_search\"")
+        .contains("<button type=\"submit\">Zoeken</button>")
+        .doesNotContain("<h2>Collection</h2>")
+        .doesNotContain("Search this list:")
+        .doesNotContain(">Search</button>")
         .doesNotContain("Rechercher")
         .doesNotContain("Kollektion")
         .doesNotContain("Suchen");
@@ -583,8 +624,13 @@ class InterfaceTextsPhase2IntegrationTest {
 
   @Test
   void theHierarchyBlockTranslatesItsHeading() throws Exception {
+    // Feature 078 (ADR 0106): the default language renders the Dutch word on purpose — "Hiërarchie"
+    // is the one non-ASCII Dutch word, decoded as UTF-8 by bodyOf.
     String dutch = htmlOf(SCHEME_DOCUMENT);
-    assertThat(dutch).contains("<h2>Hierarchy</h2>").contains("Topconcept");
+    assertThat(dutch)
+        .contains("<h2>Hiërarchie</h2>")
+        .contains("Topconcept")
+        .doesNotContain("<h2>Hierarchy</h2>");
 
     String french = htmlOf(SCHEME_DOCUMENT + "?lang=fr");
     assertThat(french)
@@ -603,12 +649,15 @@ class InterfaceTextsPhase2IntegrationTest {
 
   @Test
   void theFragmentsBlockTranslatesItsHeading() throws Exception {
+    // Feature 078 (ADR 0106): the default language renders the Dutch words on purpose.
     String dutch = htmlOf(NS_DOCUMENT);
     assertThat(dutch)
-        .contains("<h2>Fragments</h2>")
-        // The per-term banner of features 068/072 is untouched by this feature.
-        .contains(" (Status: <span><span>yes</span></span>")
-        .contains("; Successor: <a href=\"" + BASE + "/ns/co#term1\">Term een</a>");
+        .contains("<h2>Fragmenten</h2>")
+        // The per-term banner of features 068/072 follows the page language too.
+        .contains(" (Status: <span><span>ja</span></span>")
+        .contains("; Opvolger: <a href=\"" + BASE + "/ns/co#term1\">Term een</a>")
+        .doesNotContain("<h2>Fragments</h2>")
+        .doesNotContain("<span>yes</span>");
 
     String french = htmlOf(NS_DOCUMENT + "?lang=fr");
     assertThat(french)
@@ -632,11 +681,14 @@ class InterfaceTextsPhase2IntegrationTest {
 
   @Test
   void theCompactLayoutTranslatesItsTexts() throws Exception {
+    // Feature 078 (ADR 0106): the default language renders the Dutch words on purpose; "Type:" is
+    // identical in Dutch, "Licence:" becomes "Licentie:".
     String dutch = htmlOf(COMPACT_DOCUMENT);
     assertThat(dutch)
         .contains("class=\"description-compact\"")
         .contains("<p>\n        Type: <span>Organisatie</span>\n      </p>")
-        .contains("Licence: <a href=\"" + LICENCE + "\">");
+        .contains("Licentie: <a href=\"" + LICENCE + "\">")
+        .doesNotContain("Licence: <a");
 
     // The compact labels are the same words in French as in the base bundle; the page language
     // still shows in the lang attribute and the Content-Language header.
@@ -669,10 +721,12 @@ class InterfaceTextsPhase2IntegrationTest {
 
   @Test
   void theCompactLayoutTranslatesTheFragmentsHeading() throws Exception {
+    // Feature 078 (ADR 0106): the default language renders the Dutch word on purpose.
     assertThat(htmlOf(COMPACT_NS_DOCUMENT))
         .contains("class=\"description-compact\"")
-        .contains("<h2>Fragments</h2>")
-        .contains(" (Status: ");
+        .contains("<h2>Fragmenten</h2>")
+        .contains(" (Status: ")
+        .doesNotContain("<h2>Fragments</h2>");
 
     assertThat(htmlOf(COMPACT_NS_DOCUMENT + "?lang=fr"))
         .contains("class=\"description-compact\"")

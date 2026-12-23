@@ -21,6 +21,7 @@ import be.vlaanderen.omgeving.spiegel.adapter.in.rest.tenant.TenantResolver;
 import be.vlaanderen.omgeving.spiegel.application.port.in.GetResourceUseCase;
 import be.vlaanderen.omgeving.spiegel.model.exception.ResourceNotFoundException;
 import java.net.URI;
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
 import org.apache.commons.rdf.api.Graph;
@@ -47,11 +48,12 @@ import org.springframework.test.web.servlet.request.RequestPostProcessor;
  * interface-texts*.properties}; the base bundle holds the words the pages showed before feature
  * 072.
  *
- * <p>The tenant offers {@code nl, en, fr, de}; bundles ship for {@code fr} and {@code de}. The data
- * labels keep following the tenant's language priority (ADR 0039) — only the interface texts follow
- * the page language. The byte-identical pins assert the exact byte sequences the templates produced
- * before feature 072, so a page in a language without a bundle — the default language {@code nl}
- * among them — renders byte-identical.
+ * <p>The tenant offers {@code nl, en, fr, de}; bundles ship for {@code fr}, {@code de} and — since
+ * feature 078 (ADR 0106) — {@code nl}. The data labels keep following the tenant's language
+ * priority (ADR 0039) — only the interface texts follow the page language. Feature 078 decided by
+ * the product owner that the default language renders Dutch on purpose, so the pins of the default
+ * language assert the exact byte sequences of the Dutch words; a page in a language without a
+ * bundle still renders the base bundle's words, byte-identical to before feature 072.
  */
 @SpringBootTest(
     classes = MultilingualInterfaceTextsIntegrationTest.TestApp.class,
@@ -237,6 +239,17 @@ class MultilingualInterfaceTextsIntegrationTest {
     };
   }
 
+  /**
+   * The body of a response as text. The HTML answers are written as UTF-8 bytes (the templates
+   * declare {@code <meta charset="utf-8">}) while the content type carries no charset parameter, so
+   * the mock response's default {@code getContentAsString()} would decode them as ISO-8859-1 and
+   * mojibake every non-ASCII translation — the bytes are decoded as UTF-8 here, the pattern feature
+   * 074 introduced and feature 078 follows for its Dutch assertions.
+   */
+  private static String bodyOf(MvcResult result) {
+    return new String(result.getResponse().getContentAsByteArray(), StandardCharsets.UTF_8);
+  }
+
   private String htmlOf(String url) throws Exception {
     MvcResult result =
         mockMvc
@@ -244,11 +257,11 @@ class MultilingualInterfaceTextsIntegrationTest {
             .andExpect(status().isOk())
             .andExpect(content().contentTypeCompatibleWith("text/html"))
             .andReturn();
-    return result.getResponse().getContentAsString();
+    return bodyOf(result);
   }
 
   @Test
-  void theDefaultLanguageKeepsTheCurrentWordsByteIdentical() throws Exception {
+  void theDefaultLanguageRendersTheDutchWords() throws Exception {
     MvcResult result =
         mockMvc
             .perform(
@@ -256,22 +269,48 @@ class MultilingualInterfaceTextsIntegrationTest {
             .andExpect(status().isOk())
             .andExpect(header().string("Content-Language", "nl"))
             .andReturn();
-    String body = result.getResponse().getContentAsString();
+    String body = bodyOf(result);
     assertThat(body).contains("lang=\"nl\"");
-    // The boolean renderer's word, in the property row and inside the status banner.
-    assertThat(body).contains("<span>yes</span>");
-    // The exact byte sequences the templates produced before feature 072: the th:block that now
-    // carries the label adds not one byte while the base bundle words stand there.
-    assertThat(body).contains("<p>Status: <span><span>yes</span></span></p>");
+    // Feature 078 (ADR 0106): the nl bundle ships, so the default language renders the Dutch words
+    // on purpose — the product owner's decision. The boolean renderer's word, in the property row
+    // and inside the status banner; "Status:" is identical in Dutch.
+    assertThat(body).contains("<span>ja</span>");
+    // The exact byte sequences of the Dutch words, pinned like the base-bundle words were before
+    // feature 078: the th:block that carries the label adds not one byte around them.
+    assertThat(body).contains("<p>Status: <span><span>ja</span></span></p>");
     assertThat(body)
         .contains(
-            "<p>Successor: <a href=\"" + BASE + "/doc/organisatie/44\">Organisatie 44</a></p>");
+            "<p>Opvolger: <a href=\"" + BASE + "/doc/organisatie/44\">Organisatie 44</a></p>");
     assertThat(body)
+        .doesNotContain("<span>yes</span>")
+        .doesNotContain("<p>Successor:")
         .doesNotContain("Statut:")
         .doesNotContain("Successeur:")
         .doesNotContain("Nachfolger:")
         .doesNotContain(">oui<")
         .doesNotContain(">Ja<");
+  }
+
+  @Test
+  void theLangParameterNlRendersTheDutchWords() throws Exception {
+    // Feature 078 (ADR 0106): an explicit ?lang=nl negotiates the same language as the default and
+    // renders the same Dutch words — the negotiation itself is unchanged.
+    MvcResult result =
+        mockMvc
+            .perform(
+                get(DOCUMENT + "?lang=nl")
+                    .with(serverName("data.example.org"))
+                    .header("Accept", "text/html"))
+            .andExpect(status().isOk())
+            .andExpect(header().string("Content-Language", "nl"))
+            .andReturn();
+    String body = bodyOf(result);
+    assertThat(body).contains("lang=\"nl\"");
+    assertThat(body).contains("<span>ja</span>");
+    assertThat(body).contains("<p>Status: <span><span>ja</span></span></p>");
+    assertThat(body)
+        .contains(
+            "<p>Opvolger: <a href=\"" + BASE + "/doc/organisatie/44\">Organisatie 44</a></p>");
   }
 
   @Test
@@ -285,7 +324,7 @@ class MultilingualInterfaceTextsIntegrationTest {
             .andExpect(status().isOk())
             .andExpect(header().string("Content-Language", "fr"))
             .andReturn();
-    String body = result.getResponse().getContentAsString();
+    String body = bodyOf(result);
     assertThat(body).contains("lang=\"fr\"");
     // The boolean renderer's word and the banner labels are French.
     assertThat(body).contains("<span>oui</span>");
@@ -324,7 +363,7 @@ class MultilingualInterfaceTextsIntegrationTest {
             .andExpect(status().isOk())
             .andExpect(header().string("Content-Language", "fr"))
             .andReturn();
-    String body = result.getResponse().getContentAsString();
+    String body = bodyOf(result);
     assertThat(body).contains("<span>oui</span>").contains("<p>Statut: ");
     // A header-negotiated language adds Vary: Accept-Language, as in ADR 0039.
     assertThat(result.getResponse().getHeaderValues("Vary").toString()).contains("Accept-Language");
@@ -344,7 +383,7 @@ class MultilingualInterfaceTextsIntegrationTest {
               .andExpect(status().isOk())
               .andExpect(header().string("Content-Language", language))
               .andReturn();
-      String body = result.getResponse().getContentAsString();
+      String body = bodyOf(result);
       assertThat(body).contains("lang=\"" + language + "\"");
       assertThat(body).contains("<span>yes</span>");
       assertThat(body).contains("<p>Status: <span><span>yes</span></span></p>");
@@ -357,12 +396,13 @@ class MultilingualInterfaceTextsIntegrationTest {
 
   @Test
   void theCompactLayoutTranslatesTheInterfaceTextsToo() throws Exception {
+    // Feature 078 (ADR 0106): the default language renders the Dutch words on purpose.
     String defaultBody = htmlOf(COMPACT_DOCUMENT);
     assertThat(defaultBody).contains("class=\"description-compact\"");
-    assertThat(defaultBody).contains("<p>Status: <span><span>yes</span></span></p>");
+    assertThat(defaultBody).contains("<p>Status: <span><span>ja</span></span></p>");
     assertThat(defaultBody)
         .contains(
-            "<p>Successor: <a href=\"" + BASE + "/doc/organisatie/44\">Organisatie 44</a></p>");
+            "<p>Opvolger: <a href=\"" + BASE + "/doc/organisatie/44\">Organisatie 44</a></p>");
 
     String frenchBody = htmlOf(COMPACT_DOCUMENT + "?lang=fr");
     assertThat(frenchBody).contains("class=\"description-compact\"");
@@ -374,13 +414,14 @@ class MultilingualInterfaceTextsIntegrationTest {
   }
 
   @Test
-  void thePerTermBannerKeepsTheCurrentWordsByteIdenticalByDefault() throws Exception {
+  void thePerTermBannerRendersTheDutchWordsByDefault() throws Exception {
     String body = htmlOf(NS_DOCUMENT);
-    // The withdrawn term #old shows its per-term banner with the current words; the exact bytes
-    // around the labels are the ones the template produced before feature 072.
+    // Feature 078 (ADR 0106): the withdrawn term #old shows its per-term banner with the Dutch
+    // words; the exact bytes around the labels are pinned like the base-bundle words were before
+    // feature 078. "Status:" is identical in Dutch.
     assertThat(body)
-        .contains("class=\"fragment-status\"> (Status: <span><span>yes</span></span>")
-        .contains("; Successor: <a href=\"" + BASE + "/ns/co#term1\">Term een</a>");
+        .contains("class=\"fragment-status\"> (Status: <span><span>ja</span></span>")
+        .contains("; Opvolger: <a href=\"" + BASE + "/ns/co#term1\">Term een</a>");
     // The plain term #term1 carries no banner and renders byte-identical: not one byte added.
     assertThat(body)
         .contains(

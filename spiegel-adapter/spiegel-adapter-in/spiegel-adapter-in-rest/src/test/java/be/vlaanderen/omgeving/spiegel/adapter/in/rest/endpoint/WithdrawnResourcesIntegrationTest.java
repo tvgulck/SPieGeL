@@ -22,6 +22,7 @@ import be.vlaanderen.omgeving.spiegel.application.port.in.GetResourceUseCase;
 import be.vlaanderen.omgeving.spiegel.application.port.out.ResourceRepository;
 import be.vlaanderen.omgeving.spiegel.application.service.GetResourceService;
 import java.net.URI;
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -56,6 +57,10 @@ import org.springframework.test.web.servlet.request.RequestPostProcessor;
  * interplay between the lifecycle scan and the banner is tested end to end: with the scan of ADR
  * 0038 (which fired on every description) the deprecated resource of story 1 would answer {@code
  * 301} and never reach the page.
+ *
+ * <p>Feature 078 (ADR 0106) ships the nl interface-texts bundle, so the banner's labels and the
+ * boolean status word — interface texts of the page language since feature 072 — render Dutch on
+ * the default-language pages on purpose; the HTML pins below assert the Dutch words.
  */
 @SpringBootTest(
     classes = WithdrawnResourcesIntegrationTest.TestApp.class,
@@ -279,6 +284,16 @@ class WithdrawnResourcesIntegrationTest {
     };
   }
 
+  /**
+   * The body of a response as text, decoded as UTF-8: the HTML answers are written as UTF-8 bytes
+   * while the content type carries no charset parameter, so the mock response's default {@code
+   * getContentAsString()} would decode them as ISO-8859-1 — the pattern feature 074 introduced and
+   * feature 078 (ADR 0106) follows for its Dutch assertions.
+   */
+  private static String bodyOf(MvcResult result) {
+    return new String(result.getResponse().getContentAsByteArray(), StandardCharsets.UTF_8);
+  }
+
   @Test
   void aDeprecatedResourceWithASuccessorShowsTheBannerAndTheLinkInHtml() throws Exception {
     MvcResult result =
@@ -290,13 +305,15 @@ class WithdrawnResourcesIntegrationTest {
             .andExpect(status().isOk())
             .andExpect(content().contentTypeCompatibleWith("text/html"))
             .andReturn();
-    String body = result.getResponse().getContentAsString();
+    String body = bodyOf(result);
     assertThat(body)
         .contains("class=\"status-banner\"")
         .contains("Status:")
-        // owl:deprecated true renders through the shipped boolean rule of feature 031.
-        .contains("yes")
-        .contains("Successor:")
+        // owl:deprecated true renders through the shipped boolean rule of feature 031, in the
+        // interface texts of the page language: feature 078 (ADR 0106) ships the nl bundle, so the
+        // default language renders the Dutch words on purpose. "Status:" is identical in Dutch.
+        .contains("<span>ja</span>")
+        .contains("Opvolger:")
         .contains("href=\"" + BASE + "/id/organisatie/44\"")
         .contains("Organisatie 44");
     // The banner stands at the top of the page, before the property table.
@@ -331,11 +348,12 @@ class WithdrawnResourcesIntegrationTest {
                     .header("Accept", "text/html"))
             .andExpect(status().isOk())
             .andReturn();
-    String body = result.getResponse().getContentAsString();
+    String body = bodyOf(result);
     assertThat(body)
         .contains("Organisatie 42")
         .doesNotContain("status-banner")
         .doesNotContain("Status:")
+        .doesNotContain("Opvolger:")
         .doesNotContain("Successor:")
         // The banner sits flush against <main> and keeps the original whitespace before <table>,
         // so a page without a status triple renders byte-identical to before feature 060: not one
@@ -353,11 +371,12 @@ class WithdrawnResourcesIntegrationTest {
                     .header("Accept", "text/html"))
             .andExpect(status().isOk())
             .andReturn();
-    String body = result.getResponse().getContentAsString();
+    String body = bodyOf(result);
     assertThat(body)
         .contains("class=\"status-banner\"")
         // prov:invalidatedAtTime renders through the shipped date rule of feature 031.
         .contains("2026-01-01")
+        .doesNotContain("Opvolger:")
         .doesNotContain("Successor:");
   }
 
@@ -380,11 +399,13 @@ class WithdrawnResourcesIntegrationTest {
                     .header("Accept", "text/html"))
             .andExpect(status().isOk())
             .andReturn();
-    String body = result.getResponse().getContentAsString();
+    String body = bodyOf(result);
     assertThat(body)
         .contains("class=\"status-banner\"")
         .contains("withdrawn")
-        .contains("Successor:")
+        // The successor label is an interface text of the page language: feature 078 (ADR 0106)
+        // ships the nl bundle, so this tenant's default-language page renders "Opvolger:".
+        .contains("Opvolger:")
         .contains("href=\"" + CUSTOM_BASE + "/id/organisatie/49\"")
         .contains("Organisatie 49");
   }

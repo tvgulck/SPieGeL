@@ -25,6 +25,7 @@ import be.vlaanderen.omgeving.spiegel.application.port.out.ResourceRepository;
 import be.vlaanderen.omgeving.spiegel.application.service.GetResourceService;
 import be.vlaanderen.omgeving.spiegel.model.SpResource;
 import java.net.URI;
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
@@ -62,6 +63,12 @@ import org.springframework.test.web.servlet.request.RequestPostProcessor;
  * withdrawn term whose successor matches no template of the endpoint, and a moved term (a successor
  * triple without a status triple, which shows no per-term banner — the successor lives inside the
  * banner, as on the document page).
+ *
+ * <p>Feature 078 (ADR 0106) ships the nl interface-texts bundle, so the banner's labels, the
+ * boolean status word and the fragments heading — interface texts of the page language since
+ * features 072 and 074 — render Dutch on the default-language pages on purpose, on the document
+ * pages, the compact layout, the dataset description, the SPARQL result pages and the per-term
+ * banners alike; the HTML pins below assert the Dutch words.
  */
 @SpringBootTest(
     classes = WithdrawnPhase3IntegrationTest.TestApp.class,
@@ -373,6 +380,16 @@ class WithdrawnPhase3IntegrationTest {
     return count;
   }
 
+  /**
+   * The body of a response as text, decoded as UTF-8: the HTML answers are written as UTF-8 bytes
+   * while the content type carries no charset parameter, so the mock response's default {@code
+   * getContentAsString()} would decode them as ISO-8859-1 — the pattern feature 074 introduced and
+   * feature 078 (ADR 0106) follows for its Dutch assertions.
+   */
+  private static String bodyOf(MvcResult result) {
+    return new String(result.getResponse().getContentAsByteArray(), StandardCharsets.UTF_8);
+  }
+
   private String htmlOf(String path) throws Exception {
     MvcResult result =
         mockMvc
@@ -380,7 +397,7 @@ class WithdrawnPhase3IntegrationTest {
             .andExpect(status().isOk())
             .andExpect(content().contentTypeCompatibleWith("text/html"))
             .andReturn();
-    return result.getResponse().getContentAsString();
+    return bodyOf(result);
   }
 
   @Test
@@ -390,9 +407,11 @@ class WithdrawnPhase3IntegrationTest {
         .contains("class=\"description-compact\"")
         .contains("class=\"status-banner\"")
         .contains("Status:")
-        // owl:deprecated true renders through the shipped boolean rule of feature 031.
-        .contains("yes")
-        .contains("Successor:");
+        // owl:deprecated true renders through the shipped boolean rule of feature 031, in the
+        // interface texts of the page language: feature 078 (ADR 0106) ships the nl bundle, so the
+        // default language renders the Dutch words on purpose. "Status:" is identical in Dutch.
+        .contains("<span>ja</span>")
+        .contains("Opvolger:");
     // The banner stands at the top of the page, before the property table.
     assertThat(body.indexOf("status-banner")).isLessThan(body.indexOf("<table"));
     // Feature 068 (c): the successor link in the banner is mapped to the successor's document URL.
@@ -411,6 +430,7 @@ class WithdrawnPhase3IntegrationTest {
         .contains("Organisatie 91")
         .doesNotContain("status-banner")
         .doesNotContain("Status:")
+        .doesNotContain("Opvolger:")
         .doesNotContain("Successor:")
         // The banner sits flush against <main> and keeps the original whitespace before <table>,
         // so a page without a status triple renders byte-identical: not one byte is added where
@@ -445,13 +465,18 @@ class WithdrawnPhase3IntegrationTest {
             .andExpect(status().isOk())
             .andExpect(content().contentTypeCompatibleWith("text/html"))
             .andReturn();
-    String body = result.getResponse().getContentAsString();
-    assertThat(body).contains("class=\"status-banner\"").contains("Status:").contains("yes");
+    String body = bodyOf(result);
+    // The SPARQL result page hardcodes pageLang "nl", and feature 078 (ADR 0106) ships the nl
+    // bundle, so it renders the Dutch words on purpose. "Status:" is identical in Dutch.
+    assertThat(body)
+        .contains("class=\"status-banner\"")
+        .contains("Status:")
+        .contains("<span>ja</span>");
     // The SPARQL result page has no document endpoint whose templates could map the successor, so
     // the banner keeps the raw successor URI — the same fallback as a successor that matches no
     // template.
     assertThat(bannerSection(body))
-        .contains("Successor:")
+        .contains("Opvolger:")
         .contains("href=\"" + BASE + "/id/organisatie/44\"")
         .doesNotContain("/doc/organisatie/44");
   }
@@ -492,19 +517,22 @@ class WithdrawnPhase3IntegrationTest {
         .contains(
             "<a href=\"" + BASE + "/ns/co#ext\">Externe term</a><span class=\"fragment-status\">");
     // Feature 068 (c): #old's successor is another term of the same document — the mapping fills
-    // it into the endpoint's path template, which here yields the same anchor URI.
-    assertThat(body).contains("; Successor: <a href=\"" + BASE + "/ns/co#term1\">Term een</a>");
+    // it into the endpoint's path template, which here yields the same anchor URI. The successor
+    // label is an interface text of the page language: feature 078 (ADR 0106) ships the nl bundle,
+    // so the default language renders "Opvolger:" on purpose.
+    assertThat(body).contains("; Opvolger: <a href=\"" + BASE + "/ns/co#term1\">Term een</a>");
     // #ext's successor matches no template of this endpoint, so the raw successor URI is kept.
     assertThat(body)
         .contains(
-            "; Successor: <a href=\"https://other.example.org/x/9\">https://other.example.org/x/9</a>");
+            "; Opvolger: <a href=\"https://other.example.org/x/9\">https://other.example.org/x/9</a>");
   }
 
   @Test
   void hashUriDocumentWithoutWithdrawnTermsStaysByteIdentical() throws Exception {
     String body = htmlOf("/ns/plain");
     assertThat(body)
-        .contains("<h2>Fragments</h2>")
+        // Feature 078 (ADR 0106): the fragments heading renders Dutch on the default-language page.
+        .contains("<h2>Fragmenten</h2>")
         .contains(BASE + "/ns/plain#term1")
         .contains(BASE + "/ns/plain#term2")
         .doesNotContain("fragment-status")
@@ -527,7 +555,7 @@ class WithdrawnPhase3IntegrationTest {
     assertThat(body)
         .contains(
             "<a href=\"" + BASE + "/ns/compact#old\">Oude term</a><span class=\"fragment-status\">")
-        .contains("; Successor: <a href=\"" + BASE + "/ns/compact#term1\">Term een</a>");
+        .contains("; Opvolger: <a href=\"" + BASE + "/ns/compact#term1\">Term een</a>");
   }
 
   @Test

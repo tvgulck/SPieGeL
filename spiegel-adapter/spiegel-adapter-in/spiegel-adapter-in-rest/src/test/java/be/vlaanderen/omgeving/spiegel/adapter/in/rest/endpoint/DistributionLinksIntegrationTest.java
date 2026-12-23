@@ -20,6 +20,7 @@ import be.vlaanderen.omgeving.spiegel.adapter.in.rest.tenant.TenantResolver;
 import be.vlaanderen.omgeving.spiegel.application.port.in.GetResourceUseCase;
 import be.vlaanderen.omgeving.spiegel.model.exception.ResourceNotFoundException;
 import java.net.URI;
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
 import org.apache.commons.rdf.api.Graph;
@@ -191,6 +192,16 @@ class DistributionLinksIntegrationTest {
     };
   }
 
+  /**
+   * The body of a response as text, decoded as UTF-8: the HTML answers are written as UTF-8 bytes
+   * while the content type carries no charset parameter, so the mock response's default {@code
+   * getContentAsString()} would decode them as ISO-8859-1 — the pattern feature 074 introduced and
+   * feature 078 (ADR 0106) follows for its Dutch assertions.
+   */
+  private static String bodyOf(MvcResult result) {
+    return new String(result.getResponse().getContentAsByteArray(), StandardCharsets.UTF_8);
+  }
+
   @Test
   void matchingResourceShowsTheDistributionLinksInTheBody() throws Exception {
     MvcResult result =
@@ -200,11 +211,13 @@ class DistributionLinksIntegrationTest {
             .andExpect(status().isOk())
             .andExpect(content().contentTypeCompatibleWith("text/html"))
             .andReturn();
-    String body = result.getResponse().getContentAsString();
+    String body = bodyOf(result);
     // Both rules match: the type rule through the resource's rdf:type, the pattern rule through
-    // its URI. The {uri} placeholder is filled with the resource URI.
+    // its URI. The {uri} placeholder is filled with the resource URI. The section heading is an
+    // interface text of the page language — feature 078 (ADR 0106) ships the nl bundle, so the
+    // default language renders "Ook beschikbaar als" on purpose.
     assertThat(body)
-        .contains("Also available as")
+        .contains("Ook beschikbaar als")
         .contains("OGC API Features")
         .contains(API_URL)
         .contains("Map viewer")
@@ -249,8 +262,9 @@ class DistributionLinksIntegrationTest {
             .andExpect(status().isOk())
             .andExpect(content().contentTypeCompatibleWith("text/html"))
             .andReturn();
-    String body = result.getResponse().getContentAsString();
+    String body = bodyOf(result);
     assertThat(body)
+        .doesNotContain("Ook beschikbaar als")
         .doesNotContain("Also available as")
         .doesNotContain("OGC API Features")
         .doesNotContain("Map viewer")

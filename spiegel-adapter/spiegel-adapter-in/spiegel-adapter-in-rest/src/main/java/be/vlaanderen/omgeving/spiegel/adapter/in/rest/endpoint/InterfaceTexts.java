@@ -17,8 +17,13 @@ import java.util.ResourceBundle;
  * interface-texts.properties} (the base bundle) and {@code interface-texts_<lang>.properties} per
  * translated language; they are not tenant configuration, so the shared configuration records are
  * untouched. The base bundle holds the words the pages showed before these features, so a page
- * whose negotiated language has no bundle — the default language among them — renders
- * byte-identical to before.
+ * whose negotiated language has no bundle renders byte-identical to before.
+ *
+ * <p>Feature 078 (FR-HTML-12, ADR 0106): a bundle for the default language ships — {@code
+ * interface-texts_nl.properties} — because the product owner decided that Dutch pages render Dutch
+ * instead of the base bundle's English words on purpose. The default language therefore no longer
+ * resolves to the base bundle; every other language without its own bundle still does, and every
+ * fallback rule below is unchanged.
  *
  * <p>Fallback, documented in ADR 0100: a language without its own bundle falls back to the base
  * bundle as a whole, and a key missing from a language bundle falls back to the base bundle's value
