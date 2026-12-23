@@ -17,7 +17,10 @@ import java.util.Map;
  *   <li>{@code collection} — the URI of the list itself, the resource's doc URI plus the query
  *       string;
  *   <li>{@code page} — the 1-based page number;
- *   <li>{@code pageSize} — the number of members per page.
+ *   <li>{@code pageSize} — the number of members per page;
+ *   <li>{@code search} — the {@code _search} keyword of feature 041 (FR-HTML-05), present only when
+ *       the request carries one; it selects the search variants of the templates below, which
+ *       filter the members by their label before the paging window is applied.
  * </ul>
  *
  * <p>The resource IRI is bound as {@code ?resource}, as for every profile. The templates
@@ -34,6 +37,13 @@ import java.util.Map;
  * member, the has-more queries emit {@code ?collection spiegel:hasMore "true"} only when the extra
  * row exists, and the overview emits per incoming predicate {@code hydra:totalItems} when the count
  * is exact and a has-more marker when the count ran into the ceiling.
+ *
+ * <p>Feature 041 (FR-HTML-05) adds a search variant of the page and has-more templates of the
+ * {@code _property} and {@code _inverse=<predicate>} lists, chosen when the request carries a
+ * {@code search} variable: the member-selection subquery keeps only the members whose label
+ * contains the keyword (case-insensitive {@code CONTAINS} over {@code LCASE}), before the paging
+ * window, so the page and the has-more marker page over the same filtered set. The bare {@code
+ * _inverse} overview lists predicates, not labelled members, so it has no search variant.
  */
 public final class ListQueries {
 
@@ -69,6 +79,9 @@ public final class ListQueries {
 
   /** The page size used when a list request carries no {@code pageSize} variable (decision 7). */
   public static final int DEFAULT_PAGE_SIZE = 100;
+
+  /** Variable holding the {@code _search} keyword of feature 041 (FR-HTML-05). */
+  public static final String SEARCH_VARIABLE = "search";
 
   private static final String PREFIXES =
       """
@@ -113,6 +126,26 @@ public final class ListQueries {
           FILTER(?labelKey = ?bestKey)
         }
       """;
+
+  /**
+   * The search filter of feature 041 (FR-HTML-05), for the member-selection subquery of a search
+   * template: a member matches when one of its labels — {@code rdfs:label}, {@code skos:prefLabel}
+   * or {@code dct:title}, in {@code nl}, {@code en} or without a language, the same labels the page
+   * shows — contains the keyword, case-insensitively ({@code CONTAINS} over {@code LCASE}). The
+   * keyword is the variable {@code ?search}, which the repository binds as a plain literal, so the
+   * parameterized substitution escapes it and it cannot inject query syntax. The filter stands
+   * before the paging window, so the page and the has-more marker page over the same filtered set;
+   * a member without a label never matches a search.
+   */
+  private static String labelSearchFilter(String memberVariable) {
+    return """
+        ?%1$s ?labelPredicate ?label .
+        FILTER(?labelPredicate IN (rdfs:label, skos:prefLabel, dct:title))
+        FILTER(LANG(?label) IN ("nl", "en", ""))
+        FILTER(CONTAINS(LCASE(?label), ?search))
+        """
+        .formatted(memberVariable);
+  }
 
   /**
    * The page of a {@code _property} list: the objects of {@code ?resource ?property}, ordered by
@@ -230,6 +263,132 @@ public final class ListQueries {
           """;
 
   /**
+   * The page of a {@code _property} list with a {@code _search} keyword (feature 041): like {@link
+   * #PROPERTY_PAGE}, but the member-selection subquery keeps only the members whose label contains
+   * the keyword, before the paging window. The label of a member is still chosen by {@link
+   * #LABEL_OF_MEMBER} for the emission.
+   */
+  private static final String PROPERTY_PAGE_SEARCH =
+      PREFIXES
+          + """
+          CONSTRUCT {
+            ?collection hydra:member ?member .
+            ?member ?labelPredicate ?label .
+          }
+          WHERE {
+            {
+              SELECT ?member
+              WHERE {
+                {
+                  SELECT DISTINCT ?member
+                  WHERE {
+                    ?resource ?property ?member .
+          """
+          + labelSearchFilter("member")
+          + """
+                  }
+                  ORDER BY ?member
+                  LIMIT ?listLimit OFFSET ?listOffset
+                }
+              }
+              ORDER BY ?member
+              LIMIT ?pageSizeLimit
+            }
+          """
+          + LABEL_OF_MEMBER
+          + """
+          }
+          """;
+
+  /**
+   * The has-more marker of a {@code _property} list with a {@code _search} keyword (feature 041):
+   * the N+1th row of the same filtered ordering as {@link #PROPERTY_PAGE_SEARCH}. {@code DISTINCT},
+   * because a member with several matching labels would otherwise occupy several rows and distort
+   * the offset.
+   */
+  private static final String PROPERTY_HAS_MORE_SEARCH =
+      PREFIXES
+          + """
+          CONSTRUCT {
+            ?collection spiegel:hasMore "true" .
+          }
+          WHERE {
+            {
+              SELECT DISTINCT ?extra
+              WHERE {
+                ?resource ?property ?extra .
+          """
+          + labelSearchFilter("extra")
+          + """
+              }
+              ORDER BY ?extra
+              LIMIT ?hasMoreLimit OFFSET ?hasMoreOffset
+            }
+          }
+          """;
+
+  /**
+   * The page of an {@code _inverse} list with a {@code _search} keyword (feature 041): like {@link
+   * #INVERSE_PAGE}, but filtered by label before the paging window.
+   */
+  private static final String INVERSE_PAGE_SEARCH =
+      PREFIXES
+          + """
+          CONSTRUCT {
+            ?collection hydra:member ?member .
+            ?member ?labelPredicate ?label .
+          }
+          WHERE {
+            {
+              SELECT ?member
+              WHERE {
+                {
+                  SELECT DISTINCT ?member
+                  WHERE {
+                    ?member ?inverse ?resource .
+          """
+          + labelSearchFilter("member")
+          + """
+                  }
+                  ORDER BY ?member
+                  LIMIT ?listLimit OFFSET ?listOffset
+                }
+              }
+              ORDER BY ?member
+              LIMIT ?pageSizeLimit
+            }
+          """
+          + LABEL_OF_MEMBER
+          + """
+          }
+          """;
+
+  /**
+   * The has-more marker of an {@code _inverse} list with a {@code _search} keyword (feature 041):
+   * the N+1th row of the same filtered ordering as {@link #INVERSE_PAGE_SEARCH}.
+   */
+  private static final String INVERSE_HAS_MORE_SEARCH =
+      PREFIXES
+          + """
+          CONSTRUCT {
+            ?collection spiegel:hasMore "true" .
+          }
+          WHERE {
+            {
+              SELECT DISTINCT ?extra
+              WHERE {
+                ?extra ?inverse ?resource .
+          """
+          + labelSearchFilter("extra")
+          + """
+              }
+              ORDER BY ?extra
+              LIMIT ?hasMoreLimit OFFSET ?hasMoreOffset
+            }
+          }
+          """;
+
+  /**
    * The bare {@code _inverse} overview: every predicate through which the resource is referred to,
    * as a member of the collection, with the number of referring subjects. The count runs up to
    * {@code ?countCeiling} (ADR 0015, decision 8): {@code hydra:totalItems} is emitted only when the
@@ -271,9 +430,25 @@ public final class ListQueries {
     return List.of(PROPERTY_PAGE, PROPERTY_HAS_MORE);
   }
 
+  /**
+   * The templates of a {@code _property} list with a {@code _search} keyword (feature 041): the
+   * filtered page, then the filtered has-more marker.
+   */
+  public static List<String> propertyListSearchQueries() {
+    return List.of(PROPERTY_PAGE_SEARCH, PROPERTY_HAS_MORE_SEARCH);
+  }
+
   /** The templates of an {@code _inverse} list: the page, then the has-more marker. */
   public static List<String> inverseListQueries() {
     return List.of(INVERSE_PAGE, INVERSE_HAS_MORE);
+  }
+
+  /**
+   * The templates of an {@code _inverse} list with a {@code _search} keyword (feature 041): the
+   * filtered page, then the filtered has-more marker.
+   */
+  public static List<String> inverseListSearchQueries() {
+    return List.of(INVERSE_PAGE_SEARCH, INVERSE_HAS_MORE_SEARCH);
   }
 
   /** The template of the bare {@code _inverse} overview of incoming predicates. */
@@ -286,18 +461,23 @@ public final class ListQueries {
    * lists the values of that property, an {@code inverse} variable with a value lists the referring
    * subjects through that predicate, and a blank {@code inverse} (or no list variable at all) gives
    * the overview of the incoming predicates. A {@code property} variable takes precedence over an
-   * {@code inverse} variable.
+   * {@code inverse} variable. A non-blank {@code search} variable (feature 041) selects the search
+   * variants of the page and has-more templates, which filter the members by their label before
+   * paging; the bare overview has no search variant, because it lists predicates, not labelled
+   * members.
    *
    * @param variables the variables of the resource, as in {@code SpResource.variables()}
    */
   public static List<String> queriesFor(Map<String, String> variables) {
     String property = variables.get(PROPERTY_VARIABLE);
+    String search = variables.get(SEARCH_VARIABLE);
+    boolean filtered = search != null && !search.isBlank();
     if (property != null && !property.isBlank()) {
-      return propertyListQueries();
+      return filtered ? propertyListSearchQueries() : propertyListQueries();
     }
     String inverse = variables.get(INVERSE_VARIABLE);
     if (inverse != null && !inverse.isBlank()) {
-      return inverseListQueries();
+      return filtered ? inverseListSearchQueries() : inverseListQueries();
     }
     return inverseOverviewQueries();
   }

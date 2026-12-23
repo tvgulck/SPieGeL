@@ -59,6 +59,11 @@ import org.apache.jena.vocabulary.SKOS;
  * value — instead of the raw {@code rdf:first}/{@code rdf:rest} blank-node nesting. Every other
  * blank-node structure keeps the nested rendering, and the RDF answers are unchanged: this is HTML
  * rendering only.
+ *
+ * <p>Feature 041 (FR-HTML-05): a list page carries the keys of its search form — {@code
+ * searchKeyword}, {@code listProperty}, {@code listInverse} and {@code listSearchable} — declared
+ * here empty so every template can rely on them; the document handler fills them from the {@code
+ * ListRequest} when the page is a searchable list.
  */
 public final class HtmlView {
 
@@ -268,6 +273,12 @@ public final class HtmlView {
     // Feature 036 (FR-HTML-13): the distribution links; the document handler overrides this with
     // the matches of the tenant's distribution rules when the page describes a single resource.
     view.put("distributions", List.of());
+    // Feature 041 (FR-HTML-05): the list search form; the document handler overrides these with
+    // the list request's keyword and parameters when the page is a searchable list.
+    view.put("searchKeyword", null);
+    view.put("listProperty", null);
+    view.put("listInverse", null);
+    view.put("listSearchable", false);
     view.put("isList", HydraListPage.isListPage(model));
     if (HydraListPage.isListPage(model)) {
       view.put("members", memberLabels(model, root, priority, vocabularyLabels, prefixes));

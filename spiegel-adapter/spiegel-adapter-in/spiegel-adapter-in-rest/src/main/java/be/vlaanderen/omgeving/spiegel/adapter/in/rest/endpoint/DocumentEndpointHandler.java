@@ -113,6 +113,15 @@ import org.thymeleaf.spring6.SpringTemplateEngine;
  * the HTML response, so machines find the distribution too. List pages and RDF answers are not
  * affected.
  *
+ * <p>Feature 041 (FR-HTML-05) adds the {@code _search} keyword parameter to the paged lists: {@code
+ * ?_property=co:element&_search=benzeen} filters the members by their label (case-insensitive
+ * CONTAINS, applied in the SPARQL list queries before paging). The keyword travels as the variable
+ * {@code search} of the {@link SpResource}, is part of the list's canonical query string — so the
+ * pagination links and the format alternates keep it — and of the cache key, so every keyword gets
+ * its own cache entry and entity tag. The HTML list page renders a small search form (method GET,
+ * input {@code _search}) with the list's own parameters as hidden fields. The bare {@code _inverse}
+ * overview lists predicates, not labelled members, so it ignores the keyword.
+ *
  * <p>A description links to its lists (ADR 0015, decision 5): when it holds values of a large
  * property, the document gets a {@code hydra:view} link to the list URI {@code
  * <doc>?_property=...}. The web adapter cannot expand the tenant's prefixes (they live in the
@@ -381,6 +390,7 @@ public class DocumentEndpointHandler {
           cacheKey,
           negotiation,
           listQueryForHtml,
+          list,
           profileSelection,
           accessLevel,
           inverseRelations);
@@ -467,7 +477,7 @@ public class DocumentEndpointHandler {
         model.add(
             document,
             view,
-            model.createResource(new ListRequest(largeProperty, null, 1).uri(documentUri)));
+            model.createResource(new ListRequest(largeProperty, null, 1, null).uri(documentUri)));
       }
     }
   }
@@ -628,6 +638,11 @@ public class DocumentEndpointHandler {
     if (list.inverse() != null) {
       key.append(list.inverse().isEmpty() ? ":_inverse" : ":_inverse=" + list.inverse());
     }
+    if (list.search() != null) {
+      // Feature 041: the keyword is part of the cache key, so every search gets its own cache
+      // entry and its own entity tag.
+      key.append(":_search=").append(list.search());
+    }
     return key.append(":_page=").append(list.page()).toString();
   }
 
@@ -643,7 +658,7 @@ public class DocumentEndpointHandler {
    */
   private List<Map<String, Object>> inverseRelationsOf(
       SpResource spResource, String documentUri, String accessLevel, UserContext userContext) {
-    ListRequest overview = new ListRequest(null, "", 1);
+    ListRequest overview = new ListRequest(null, "", 1, null);
     Map<String, String> variables = new LinkedHashMap<>(spResource.variables());
     variables.put("collection", overview.uri(documentUri));
     variables.put("page", String.valueOf(overview.page()));
@@ -720,6 +735,7 @@ public class DocumentEndpointHandler {
       DescriptionCache.CacheKey cacheKey,
       ContentNegotiator.Negotiation negotiation,
       String listQuery,
+      ListRequest list,
       ProfileNegotiator.Selection profileSelection,
       String accessLevel,
       List<Map<String, Object>> inverseRelations) {
@@ -745,6 +761,15 @@ public class DocumentEndpointHandler {
             tenant.mapSettings().geometryPredicates());
     // Feature 023 (FR-HTML-05): the inverse-relations block of a document page.
     view.put("inverseRelations", inverseRelations);
+    // Feature 041 (FR-HTML-05): the search form of a list page — the current keyword in the
+    // input, the list's own parameters as hidden fields, so a submitted search keeps the list
+    // and starts at its first page (no _page field).
+    if (list != null) {
+      view.put("searchKeyword", list.search());
+      view.put("listProperty", list.property());
+      view.put("listInverse", list.inverse());
+      view.put("listSearchable", list.isSearchable());
+    }
     // Feature 030 (FR-HTML-05): the thesaurus hierarchy block of a concept scheme page.
     view.put("hierarchy", hierarchyOf(model, rootUri, listQuery));
     // Feature 036 (FR-HTML-13): the distribution links of a document page — every matching rule
@@ -911,8 +936,9 @@ public class DocumentEndpointHandler {
    * fragment included, and the pad is the path in between, without the last {@code /}. A list
    * request adds the variables of the SPARQL-side contract (ADR 0015, decision 3): {@code property}
    * and {@code inverse} carry the prefixed names expanded to full IRIs with the tenant's prefix map
-   * (FR-SPARQL-03), {@code collection} carries the list URI, and {@code page} and {@code pageSize}
-   * carry the paging window, next to the path variables.
+   * (FR-SPARQL-03), {@code collection} carries the list URI, {@code page} and {@code pageSize}
+   * carry the paging window, and {@code search} carries the {@code _search} keyword of feature 041,
+   * next to the path variables.
    */
   private SpResource toSpResource(
       String resourceUri, Map<String, String> pathVariables, ListRequest list, String documentUri) {
@@ -935,6 +961,13 @@ public class DocumentEndpointHandler {
       variables.put("collection", list.uri(documentUri));
       variables.put("page", String.valueOf(list.page()));
       variables.put("pageSize", String.valueOf(tenant.pageSize()));
+      if (list.search() != null && list.isSearchable()) {
+        // Feature 041 (FR-HTML-05): the keyword travels as the variable {@code search}; the
+        // SPARQL side binds it as a plain literal, so the parameterized substitution escapes it
+        // and it cannot inject query syntax. The bare _inverse overview lists predicates, not
+        // labelled members, so the keyword is not passed for it.
+        variables.put("search", list.search());
+      }
     }
     return new SpResource(
         namespace, pad, localid, "document", variables, tenant.id() + ":" + endpoint.path());

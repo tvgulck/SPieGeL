@@ -46,6 +46,12 @@
       </table>
       <section th:if="${isList}">
         <h2>Collection</h2>
+        <form th:if="${listSearchable}" method="get" th:action="${documentUri}">
+          <input th:if="${listProperty != null}" type="hidden" name="_property" th:value="${listProperty}">
+          <input th:if="${listInverse != null}" type="hidden" name="_inverse" th:value="${listInverse}">
+          <label>Search this list: <input type="search" name="_search" th:value="${searchKeyword}"></label>
+          <button type="submit">Search</button>
+        </form>
         <ul>
           <li th:each="member : ${members}">
             <a th:href="${member.uri}" th:text="${member.label}">member</a>

@@ -144,8 +144,10 @@ public class SparqlEndpointRepository implements ResourceRepository {
    * Builds the binding map for the query templates of a resource: the resource IRI as {@code
    * ?resource}, and every variable of the resource as an RDF term. The variables {@code property},
    * {@code inverse} and {@code collection} of a list request hold full IRIs — the web side resolves
-   * the tenant's prefixed names against its configuration before it builds the resource — and the
-   * variables {@code page} and {@code pageSize} hold integers (ADR 0015, decision 3).
+   * the tenant's prefixed names against its configuration before it builds the resource — the
+   * variables {@code page} and {@code pageSize} hold integers (ADR 0015, decision 3), and the
+   * {@code search} variable of feature 041 holds the {@code _search} keyword as a plain string
+   * literal.
    *
    * <p>The paging window of the list templates (ADR 0015, decision 7) is derived from {@code page}
    * and {@code pageSize} and bound as {@code ?listLimit} ({@code pageSize + 1}, the rows the page
@@ -184,9 +186,11 @@ public class SparqlEndpointRepository implements ResourceRepository {
 
   /**
    * Turns a variable of the resource into an RDF term: an integer typed literal for {@code page}
-   * and {@code pageSize}, an IRI resource for every other variable (a plain literal when the value
-   * is not a number, so that a malformed request fails as a refused query instead of silently
-   * binding the wrong term).
+   * and {@code pageSize}, a plain string literal for the {@code search} keyword of feature 041
+   * (FR-HTML-05) — so the parameterized substitution below escapes it as a SPARQL string literal
+   * and a keyword cannot inject query syntax — and an IRI resource for every other variable (a
+   * plain literal when the value is not a number, so that a malformed request fails as a refused
+   * query instead of silently binding the wrong term).
    */
   private static RDFNode variableTerm(String name, String value) {
     if (ListQueries.PAGE_VARIABLE.equals(name) || ListQueries.PAGE_SIZE_VARIABLE.equals(name)) {
@@ -195,6 +199,9 @@ public class SparqlEndpointRepository implements ResourceRepository {
       } catch (NumberFormatException e) {
         return ResourceFactory.createPlainLiteral(value);
       }
+    }
+    if (ListQueries.SEARCH_VARIABLE.equals(name)) {
+      return ResourceFactory.createPlainLiteral(value);
     }
     return ResourceFactory.createResource(value);
   }

@@ -2,6 +2,8 @@ package be.vlaanderen.omgeving.spiegel.adapter.in.rest.endpoint;
 
 import be.vlaanderen.omgeving.spiegel.adapter.in.rest.model.exception.InvalidRequestException;
 import jakarta.servlet.http.HttpServletRequest;
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
 import java.util.regex.Pattern;
 
 /**
@@ -16,19 +18,26 @@ import java.util.regex.Pattern;
  *       one predicate; bare {@code _inverse} asks for the overview of all incoming predicates, with
  *       a count each.
  *   <li>{@code _page=N} is the 1-based page number, {@code 1} by default.
+ *   <li>{@code _search=keyword} (feature 041, FR-HTML-05) filters the members of a {@code
+ *       _property} or {@code _inverse=<predicate>} list by their label: case-insensitive {@code
+ *       CONTAINS}. Blank is no search. The bare {@code _inverse} overview lists predicates, not
+ *       labelled members, so it ignores the keyword.
  * </ul>
  *
  * <p>The list's URI is the document URI plus these parameters in a canonical form: {@code
- * _property} or {@code _inverse} first, then {@code _page} when it is greater than one, e.g. {@code
- * /doc/collectie/dossier?_property=co:element&_page=2}. Values are prefixed names, which need no
- * percent-encoding in a query string.
+ * _property} or {@code _inverse} first, then {@code _search} when present (percent-encoded, because
+ * a keyword holds arbitrary text), then {@code _page} when it is greater than one, e.g. {@code
+ * /doc/collectie/dossier?_property=co:element&_search=benzeen&_page=2}. Values are prefixed names,
+ * which need no percent-encoding in a query string; the keyword does.
  *
  * @param property the {@code _property} value, or {@code null} when the request has none
  * @param inverse the {@code _inverse} value, empty for the bare overview, or {@code null} when the
  *     request has none
  * @param page the 1-based {@code _page} value, {@code 1} by default
+ * @param search the trimmed {@code _search} keyword, or {@code null} when the request has none (or
+ *     a blank one)
  */
-public record ListRequest(String property, String inverse, int page) {
+public record ListRequest(String property, String inverse, int page, String search) {
 
   /** A prefixed name as the {@code _inverse} value must be shaped: {@code prefix:local}. */
   private static final Pattern PREFIXED_NAME =
@@ -58,7 +67,25 @@ public record ListRequest(String property, String inverse, int page) {
       throw new InvalidRequestException(
           "The _inverse parameter must be a prefixed name such as imjv:stof: " + inverse);
     }
-    return new ListRequest(property, inverse, pageOf(request.getParameter("_page")));
+    return new ListRequest(
+        property,
+        inverse,
+        pageOf(request.getParameter("_page")),
+        searchOf(request.getParameter("_search")));
+  }
+
+  /**
+   * The {@code _search} keyword: trimmed, and {@code null} when absent or blank, so a blank keyword
+   * is no search at all. The keyword is untrusted input; it reaches the store only as an escaped
+   * string literal (the SPARQL side binds it as a plain literal and substitutes it parameterized),
+   * never as query text.
+   */
+  private static String searchOf(String searchParameter) {
+    if (searchParameter == null) {
+      return null;
+    }
+    String trimmed = searchParameter.trim();
+    return trimmed.isEmpty() ? null : trimmed;
   }
 
   private static int pageOf(String pageParameter) {
@@ -88,7 +115,8 @@ public record ListRequest(String property, String inverse, int page) {
 
   /**
    * The canonical query string of this list, without the leading {@code ?}: {@code _property} or
-   * {@code _inverse} first, then {@code _page} when greater than one.
+   * {@code _inverse} first, then {@code _search} when present, then {@code _page} when greater than
+   * one.
    */
   public String query() {
     return query(page);
@@ -114,6 +142,14 @@ public record ListRequest(String property, String inverse, int page) {
         query.append("_inverse=").append(inverse);
       }
     }
+    if (search != null) {
+      if (query.length() > 0) {
+        query.append('&');
+      }
+      // A keyword holds arbitrary text, so it is percent-encoded; the prefixed names above are
+      // not. The pagination links built from this query string keep the search (feature 041).
+      query.append("_search=").append(URLEncoder.encode(search, StandardCharsets.UTF_8));
+    }
     if (page > 1) {
       if (query.length() > 0) {
         query.append('&');
@@ -121,6 +157,15 @@ public record ListRequest(String property, String inverse, int page) {
       query.append("_page=").append(page);
     }
     return query.toString();
+  }
+
+  /**
+   * Whether this list has labelled members a keyword can filter (feature 041): a {@code _property}
+   * list or an {@code _inverse=<predicate>} list. The bare {@code _inverse} overview lists
+   * predicates, not labelled members, so it ignores {@code _search}.
+   */
+  public boolean isSearchable() {
+    return property != null || (inverse != null && !inverse.isEmpty());
   }
 
   /**

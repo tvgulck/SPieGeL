@@ -53,7 +53,7 @@ public final class InverseRelations {
     for (String prefixedName : inverseProperties) {
       Map<String, Object> entry = new LinkedHashMap<>();
       entry.put("predicate", prefixedName);
-      entry.put("url", new ListRequest(null, prefixedName, 1).uri(documentUri));
+      entry.put("url", new ListRequest(null, prefixedName, 1, null).uri(documentUri));
       entry.put("count", countOf(overview, expand(prefixes, prefixedName)));
       relations.add(entry);
     }

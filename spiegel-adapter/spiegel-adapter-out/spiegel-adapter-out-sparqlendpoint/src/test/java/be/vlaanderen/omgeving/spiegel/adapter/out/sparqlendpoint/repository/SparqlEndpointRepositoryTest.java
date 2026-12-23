@@ -156,6 +156,41 @@ class SparqlEndpointRepositoryTest {
   }
 
   @Test
+  void theSearchKeywordIsBoundAsAPlainLiteralAndStaysInsideItsStringLiteral() {
+    // Feature 041 (FR-HTML-05): the _search keyword is untrusted input; it is bound as a plain
+    // literal, so the parameterized substitution escapes it and it cannot inject query syntax.
+    SparqlEndpointRepository repository =
+        repository(URI.create("http://127.0.0.1:1/sparql"), Duration.ofSeconds(1));
+    String keyword = "x\" . ?s ?p ?o . #";
+    QuerySolutionMap bindings =
+        repository.bindingsOf(
+            listResource(
+                Map.of(
+                    "property", "https://data.example.org/ns#element",
+                    "collection", "https://data.example.org/doc/stof/benzeen?_property=co:element",
+                    "page", "1",
+                    "pageSize", "25",
+                    "search", keyword)));
+
+    assertThat(bindings.get("search").isLiteral()).isTrue();
+    assertThat(bindings.get("search").asLiteral().getLexicalForm()).isEqualTo(keyword);
+
+    for (String template :
+        List.of(
+            ListQueries.propertyListSearchQueries().get(0),
+            ListQueries.propertyListSearchQueries().get(1),
+            ListQueries.inverseListSearchQueries().get(0),
+            ListQueries.inverseListSearchQueries().get(1))) {
+      String substituted =
+          new ParameterizedSparqlString(
+                  SparqlEndpointRepository.substituteWindowVariables(template, bindings), bindings)
+              .toString();
+      assertThat(substituted).contains("\"x\\\" . ?s ?p ?o . #\"");
+      assertThat(QueryFactory.create(substituted, Syntax.syntaxARQ).isConstructType()).isTrue();
+    }
+  }
+
+  @Test
   void listTemplatesStillParseOnceTheBindingsAreSubstitutedIntoThem() {
     SparqlEndpointRepository repository =
         repository(URI.create("http://127.0.0.1:1/sparql"), Duration.ofSeconds(1));
