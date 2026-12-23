@@ -276,7 +276,11 @@ public class SparqlEndpointHandler {
               tenant.renderRules(),
               // FR-HTML-07 (feature 032): the tenant's map viewer link for geometry values.
               tenant.mapSettings().viewerUrlTemplate(),
-              tenant.mapSettings().geometryPredicates());
+              tenant.mapSettings().geometryPredicates(),
+              // FR-URI-09 (feature 068, phase 3): the tenant's status predicates and successor
+              // predicate feed the status banner of a withdrawn or ended resource here too; the
+              // page renders byte-identical while the result graph carries no status triple.
+              tenant.withdrawnStatus());
       // FR-HTML-04 (feature 017): the result page carries its data as JSON-LD and alternates.
       HtmlEmbed.enrich(view, model, request, serviceUri, tenant);
       String html = templateEngine.process("description", new Context(Locale.ENGLISH, view));

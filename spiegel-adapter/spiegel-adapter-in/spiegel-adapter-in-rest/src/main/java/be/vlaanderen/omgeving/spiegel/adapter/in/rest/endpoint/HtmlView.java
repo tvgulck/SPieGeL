@@ -10,6 +10,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.function.Function;
 import org.apache.jena.rdf.model.Literal;
 import org.apache.jena.rdf.model.Model;
 import org.apache.jena.rdf.model.Property;
@@ -85,6 +86,17 @@ import org.apache.jena.vocabulary.SKOS;
  * {@code null} when no status triple is present, so a page without one renders byte-identical to
  * before feature 060; the RDF answers keep the status and successor triples from the store
  * untouched, and the triples keep their ordinary rows (an addition, not a replacement).
+ *
+ * <p>Feature 068 (FR-URI-09, phase 3, ADR 0096): the withdrawn-status settings are wired into the
+ * views that kept {@link TenantConfiguration.WithdrawnStatus#EMPTY} in phase 2 — the compact layout
+ * (ADR 0055), the dataset description and the SPARQL result pages — and the successor link is
+ * mapped to the successor's document URL with the serving endpoint's URI and path templates, the
+ * same mapping a move's {@code Location} uses (FR-URI-08, ADR 0038): the full overload takes an
+ * optional {@code successorDocumentUrl} mapper ({@code null} keeps the raw successor URI, and a
+ * successor that matches no template keeps it too, like a move's {@code Location}). The same banner
+ * computation is shared per subject through {@link #statusBanner}, so a hash-URI document that
+ * describes all its fragments (FR-URI-12 phase 2, feature 061) shows each withdrawn term's status
+ * and successor with the term.
  */
 public final class HtmlView {
 
@@ -263,7 +275,53 @@ public final class HtmlView {
       String mapViewerUrlTemplate,
       List<String> geometryPredicates) {
     // Feature 053: the interactive map stays disabled on this overload; the document handler passes
-    // the tenant's full map settings to the overload below.
+    // the tenant's full map settings to the overload below. Feature 068 (phase 3): the status
+    // banner stays disabled on this overload too — WithdrawnStatus.EMPTY — exactly as in phase 2;
+    // the dataset description and the SPARQL result pages pass the tenant's settings to the
+    // overload below.
+    return of(
+        model,
+        rootUri,
+        documentUri,
+        licence,
+        languages,
+        pageLang,
+        imageProperties,
+        imageUrlTemplate,
+        prefixes,
+        vocabularyLabels,
+        renderRules,
+        mapViewerUrlTemplate,
+        geometryPredicates,
+        TenantConfiguration.WithdrawnStatus.EMPTY);
+  }
+
+  /**
+   * The template model of the description or list page of {@code rootUri}, with the tenant's
+   * withdrawn-status settings (FR-URI-09, feature 068, phase 3, ADR 0096) next to the map viewer
+   * link settings: like the overload above — the interactive map stays disabled — but the status
+   * banner of a withdrawn or ended resource is computed from {@code withdrawnStatus} instead of
+   * staying disabled. The dataset description and the SPARQL result pages wire the tenant's
+   * settings through this overload since phase 3; a page without a status triple renders
+   * byte-identical to before, and no successor-URL mapping is applied here (these pages have no
+   * document endpoint whose URI and path templates could map it, so the successor link stays its
+   * own URI, like a successor that matches no template).
+   */
+  public static Map<String, Object> of(
+      Model model,
+      String rootUri,
+      String documentUri,
+      String licence,
+      List<String> languages,
+      String pageLang,
+      List<String> imageProperties,
+      String imageUrlTemplate,
+      Map<String, String> prefixes,
+      VocabularyLabels vocabularyLabels,
+      TenantConfiguration.RenderRules renderRules,
+      String mapViewerUrlTemplate,
+      List<String> geometryPredicates,
+      TenantConfiguration.WithdrawnStatus withdrawnStatus) {
     return of(
         model,
         rootUri,
@@ -277,7 +335,9 @@ public final class HtmlView {
         vocabularyLabels,
         renderRules,
         new TenantConfiguration.MapSettings(
-            mapViewerUrlTemplate, geometryPredicates, null, null, false));
+            mapViewerUrlTemplate, geometryPredicates, null, null, false),
+        withdrawnStatus,
+        null);
   }
 
   /**
@@ -292,9 +352,10 @@ public final class HtmlView {
    * before.
    *
    * <p>Feature 060 (FR-URI-09, phase 2): the status banner stays disabled on this overload — {@link
-   * TenantConfiguration.WithdrawnStatus#EMPTY} — so the dataset description and the SPARQL result
-   * pages that call it render exactly as before; the document handler passes the tenant's full
-   * withdrawn-status settings to the overload below.
+   * TenantConfiguration.WithdrawnStatus#EMPTY} — so a caller that does not wire the feature renders
+   * exactly as before; the document handler passes the tenant's full withdrawn-status settings to
+   * the overload below, and the dataset description and the SPARQL result pages have wired them
+   * since feature 068 (phase 3) through the map-viewer-link overload above.
    */
   public static Map<String, Object> of(
       Model model,
@@ -333,7 +394,9 @@ public final class HtmlView {
    * present, the link to the successor — shown at the top of the HTML document page. The banner is
    * {@code null} when no status triple is present, in which case the page renders byte-identical to
    * before feature 060; the RDF answers are never affected, and the status and successor triples
-   * keep their ordinary rows on the page (an addition, not a replacement).
+   * keep their ordinary rows on the page (an addition, not a replacement). The successor link is
+   * the successor's own URI; the document handler has mapped it to the successor's document URL
+   * since feature 068 (phase 3) through the overload below.
    */
   public static Map<String, Object> of(
       Model model,
@@ -349,6 +412,47 @@ public final class HtmlView {
       TenantConfiguration.RenderRules renderRules,
       TenantConfiguration.MapSettings mapSettings,
       TenantConfiguration.WithdrawnStatus withdrawnStatus) {
+    return of(
+        model,
+        rootUri,
+        documentUri,
+        licence,
+        languages,
+        pageLang,
+        imageProperties,
+        imageUrlTemplate,
+        prefixes,
+        vocabularyLabels,
+        renderRules,
+        mapSettings,
+        withdrawnStatus,
+        null);
+  }
+
+  /**
+   * The template model of the description or list page of {@code rootUri}, with the successor-URL
+   * mapping of feature 068 (FR-URI-09, phase 3, ADR 0096) next to the withdrawn-status settings:
+   * {@code successorDocumentUrl} maps the successor's URI to its document URL — the serving
+   * endpoint's URI and path templates, the same mapping a move's {@code Location} uses (FR-URI-08,
+   * ADR 0038). A {@code null} mapper keeps the raw successor URI, and so does a successor that
+   * matches no template (the mapper returns the URI itself, or {@code null}, in which case the raw
+   * URI is kept). Every other behaviour is as on the overload above.
+   */
+  public static Map<String, Object> of(
+      Model model,
+      String rootUri,
+      String documentUri,
+      String licence,
+      List<String> languages,
+      String pageLang,
+      List<String> imageProperties,
+      String imageUrlTemplate,
+      Map<String, String> prefixes,
+      VocabularyLabels vocabularyLabels,
+      TenantConfiguration.RenderRules renderRules,
+      TenantConfiguration.MapSettings mapSettings,
+      TenantConfiguration.WithdrawnStatus withdrawnStatus,
+      Function<String, String> successorDocumentUrl) {
     TenantConfiguration.MapSettings maps =
         mapSettings == null ? TenantConfiguration.MapSettings.EMPTY : mapSettings;
     TenantConfiguration.WithdrawnStatus withdrawn =
@@ -398,10 +502,19 @@ public final class HtmlView {
     // Feature 060 (FR-URI-09, phase 2): the status banner of a withdrawn or ended resource — the
     // values of the tenant's status predicates and the link to its successor; null when the
     // description carries no status triple, in which case the page renders byte-identical to
-    // before feature 060.
+    // before feature 060. Feature 068 (phase 3): the successor link is mapped to the successor's
+    // document URL when a mapper is given.
     view.put(
         "statusBanner",
-        statusBanner(model, root, priority, vocabularyLabels, prefixes, renderRules, withdrawn));
+        statusBanner(
+            model,
+            root,
+            priority,
+            vocabularyLabels,
+            prefixes,
+            renderRules,
+            withdrawn,
+            successorDocumentUrl));
     view.put("listLinks", listLinks(model, documentUri));
     // Feature 061 (FR-URI-12, phase 2, ADR 0089): the fragments block; the document handler
     // overrides this with the hash URIs of the page when the endpoint describes its document
@@ -920,23 +1033,28 @@ public final class HtmlView {
   }
 
   /**
-   * The status banner of a withdrawn or ended resource (FR-URI-09, feature 060, phase 2, ADR 0088):
-   * the values of the tenant's status predicates on the described resource — a literal as its
-   * rendered text (the tenant's rendering rules apply, so an end date shows as an ISO date and a
-   * boolean as yes/no), an IRI as its label with the link to its URI — and, when a successor triple
-   * is present, the link to the successor; {@code null} when no status triple is present, in which
-   * case the page renders byte-identical to before feature 060. The banner is an addition to the
-   * page, not a replacement: the status and successor triples keep their ordinary rows, and the RDF
-   * answers are never affected.
+   * The status banner of a withdrawn or ended resource (FR-URI-09, feature 060, phase 2, ADR 0088;
+   * shared per subject since feature 068, phase 3, so a hash-URI document shows each withdrawn
+   * term's status and successor with the term): the values of the tenant's status predicates on
+   * {@code root} — a literal as its rendered text (the tenant's rendering rules apply, so an end
+   * date shows as an ISO date and a boolean as yes/no), an IRI as its label with the link to its
+   * URI — and, when a successor triple is present, the link to the successor; {@code null} when no
+   * status triple is present, in which case the page renders byte-identical to before feature 060.
+   * The banner is an addition to the page, not a replacement: the status and successor triples keep
+   * their ordinary rows, and the RDF answers are never affected. The successor link is the
+   * successor's own URI, mapped through {@code successorDocumentUrl} when a mapper is given
+   * (feature 068, phase 3: the successor's document URL); a mapper that returns {@code null} keeps
+   * the raw URI.
    */
-  private static Map<String, Object> statusBanner(
+  static Map<String, Object> statusBanner(
       Model model,
       Resource root,
       List<String> priority,
       VocabularyLabels vocabularyLabels,
       Map<String, String> prefixes,
       TenantConfiguration.RenderRules renderRules,
-      TenantConfiguration.WithdrawnStatus withdrawnStatus) {
+      TenantConfiguration.WithdrawnStatus withdrawnStatus,
+      Function<String, String> successorDocumentUrl) {
     Set<String> statusIris = new HashSet<>();
     for (String predicate : withdrawnStatus.statusPredicates()) {
       String iri = expandPredicate(prefixes, predicate);
@@ -971,12 +1089,19 @@ public final class HtmlView {
       } else if (successor == null
           && predicate.equals(successorIri)
           && statement.getObject().isURIResource()) {
+        String successorUri = statement.getObject().asResource().getURI();
+        // Feature 068 (FR-URI-09, phase 3): the successor link points at the successor's document
+        // URL when the endpoint's URI and path templates map it — the same mapping a move's
+        // Location uses (ADR 0038). A successor that matches no template keeps its own URI, like a
+        // move's Location does; a null mapper (the views without a document endpoint) keeps it too.
+        String mapped =
+            successorDocumentUrl != null ? successorDocumentUrl.apply(successorUri) : null;
         Map<String, Object> link = new LinkedHashMap<>();
         link.put(
             "text",
             labelOf(
                 model, statement.getObject().asResource(), priority, vocabularyLabels, prefixes));
-        link.put("link", statement.getObject().asResource().getURI());
+        link.put("link", mapped != null ? mapped : successorUri);
         successor = link;
       }
     }

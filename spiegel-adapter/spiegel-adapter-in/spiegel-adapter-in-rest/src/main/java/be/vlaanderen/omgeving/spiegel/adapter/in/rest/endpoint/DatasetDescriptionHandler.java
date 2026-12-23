@@ -124,7 +124,11 @@ public class DatasetDescriptionHandler {
               tenant.renderRules(),
               // FR-HTML-07 (feature 032): the tenant's map viewer link for geometry values.
               tenant.mapSettings().viewerUrlTemplate(),
-              tenant.mapSettings().geometryPredicates());
+              tenant.mapSettings().geometryPredicates(),
+              // FR-URI-09 (feature 068, phase 3): the tenant's status predicates and successor
+              // predicate feed the status banner of a withdrawn or ended resource here too; the
+              // page renders byte-identical while the description carries no status triple.
+              tenant.withdrawnStatus());
       // FR-HTML-04 (feature 017): subject IRI, alternate links and the description as JSON-LD.
       HtmlEmbed.enrich(view, model, request, datasetUri, tenant);
       // FR-HTML-17 (feature 021): Open Graph tags and the schema.org Dataset block translated

@@ -24,7 +24,16 @@
         Type: <span th:each="type, iter : ${types}" th:text="${type} + (${!iter.last} ? ', ' : '')">type</span>
       </p>
     </header>
-    <main>
+    <main><section th:if="${statusBanner != null}" class="status-banner">
+      <!--/* Feature 068 (FR-URI-09, phase 3, ADR 0096): the status banner of a withdrawn or ended
+           resource, as in description.html — phase 2 left the compact layout (ADR 0055) with
+           WithdrawnStatus.EMPTY. The section sits flush against <main> and keeps the original
+           whitespace before <table>, so a page without a status triple renders byte-identical:
+           when the banner is absent, not one byte is added. This comment is prototype-only: it
+           never reaches the rendered page. */-->
+      <p>Status: <span th:each="status, iter : ${statusBanner.statuses}"><a th:if="${status.link != null}" th:href="${status.link}" th:text="${status.text}">status</a><span th:if="${status.link == null}" th:text="${status.text}">status</span><span th:if="${!iter.last}">, </span></span></p>
+      <p th:if="${statusBanner.successor != null}">Successor: <a th:href="${statusBanner.successor.link}" th:text="${statusBanner.successor.text}">successor</a></p>
+    </section>
       <table class="description-compact" th:if="${!isList}">
         <tbody>
           <tr th:each="row : ${rows}">
@@ -44,12 +53,15 @@
         </ul>
       </section>
       <!--/* Feature 061 (FR-URI-12, phase 2, ADR 0089): the fragments block of a document that
-           describes its hash URIs too, as in description.html. */-->
+           describes its hash URIs too, as in description.html. Feature 068 (FR-URI-09, phase 3,
+           ADR 0096): a withdrawn term also shows its status and successor with the term; the
+           status span sits flush against the term's link, so a term without a status triple
+           renders byte-identical. */-->
       <nav th:if="${!fragments.isEmpty()}">
         <h2>Fragments</h2>
         <ul>
           <li th:each="fragment : ${fragments}">
-            <a th:href="${fragment.uri}" th:text="${fragment.label}">fragment</a>
+            <a th:href="${fragment.uri}" th:text="${fragment.label}">fragment</a><span th:if="${fragment.statusBanner != null}" class="fragment-status"> (Status: <span th:each="status, iter : ${fragment.statusBanner.statuses}"><a th:if="${status.link != null}" th:href="${status.link}" th:text="${status.text}">status</a><span th:if="${status.link == null}" th:text="${status.text}">status</span><span th:if="${!iter.last}">, </span></span><span th:if="${fragment.statusBanner.successor != null}">; Successor: <a th:href="${fragment.statusBanner.successor.link}" th:text="${fragment.statusBanner.successor.text}">successor</a></span>)</span>
           </li>
         </ul>
       </nav>

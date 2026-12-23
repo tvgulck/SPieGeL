@@ -776,7 +776,11 @@ public class DocumentEndpointHandler {
             tenant.mapSettings(),
             // FR-URI-09 (feature 060, phase 2): the tenant's status predicates and successor
             // predicate feed the status banner of a withdrawn or ended resource.
-            tenant.withdrawnStatus());
+            tenant.withdrawnStatus(),
+            // FR-URI-09 (feature 068, phase 3): the successor link points at the successor's
+            // document URL, mapped with this endpoint's URI and path templates like a move's
+            // Location (FR-URI-08, ADR 0038).
+            this::successorDocumentUrl);
     // Feature 023 (FR-HTML-05): the inverse-relations block of a document page.
     view.put("inverseRelations", inverseRelations);
     // Feature 041 (FR-HTML-05): the search form of a list page — the current keyword in the
@@ -802,7 +806,8 @@ public class DocumentEndpointHandler {
     // Feature 061 (FR-URI-12, phase 2, ADR 0089): a document that describes its hash URIs too
     // lists every fragment in the description with its label, each linking to its own URI — the
     // anchor in the same document. Any other mode, a list page and a description without
-    // fragments give an empty list, so those pages are unchanged.
+    // fragments give an empty list, so those pages are unchanged. Feature 068 (phase 3): each
+    // withdrawn term also carries its status and successor with it.
     view.put("fragments", list == null ? fragmentsOf(model, rootUri, documentUri) : List.of());
     List<Map<String, String>> distributionAlternates = new ArrayList<>();
     List<String> distributionLinkHeaders = new ArrayList<>();
@@ -877,6 +882,16 @@ public class DocumentEndpointHandler {
   }
 
   /**
+   * The document URL of a successor (FR-URI-09, feature 068, phase 3, ADR 0096): the successor URI
+   * mapped with this endpoint's resource and path templates — the same mapping a move's {@code
+   * Location} uses (FR-URI-08, ADR 0038). A successor that matches no template keeps its own URI,
+   * exactly like a move's new URI does.
+   */
+  private String successorDocumentUrl(String successorUri) {
+    return ResourceUriTemplates.documentUrlOf(tenant, endpoint, successorUri);
+  }
+
+  /**
    * The fragments block of an HTML document page (FR-URI-12, phase 2, ADR 0089): every subject of
    * the description whose URI starts with the document URI plus {@code #} — the hash URIs the
    * document describes together with itself — except the described resource itself, each with its
@@ -885,28 +900,46 @@ public class DocumentEndpointHandler {
    * so the page is unchanged. The server never receives the fragment, so this list is the only
    * place a single term is addressed — no per-fragment 404, 301 or 410 is ever attempted
    * (FR-URI-09).
+   *
+   * <p>Feature 068 (FR-URI-09, phase 3, ADR 0096): a withdrawn term also carries its own {@code
+   * statusBanner} — its status values and, when a successor triple is present, the link to its
+   * successor (mapped to the successor's document URL like the document-level banner) — so the
+   * term's status shows with the term, not only in the document-level description. The banner is
+   * {@code null} when the term carries no status triple, in which case the template renders nothing
+   * extra and the page stays byte-identical.
    */
-  private List<Map<String, String>> fragmentsOf(Model model, String rootUri, String documentUri) {
+  private List<Map<String, Object>> fragmentsOf(Model model, String rootUri, String documentUri) {
     if (!EndpointConfiguration.DESCRIBES_DOCUMENT_AND_FRAGMENTS.equals(endpoint.describes())) {
       return List.of();
     }
     String prefix = documentUri + "#";
-    List<Map<String, String>> fragments = new ArrayList<>();
+    List<Map<String, Object>> fragments = new ArrayList<>();
     for (Resource subject : model.listSubjects().toList()) {
       if (!subject.isURIResource() || subject.getURI().equals(rootUri)) {
         continue;
       }
       if (subject.getURI().startsWith(prefix)) {
-        Map<String, String> fragment = new LinkedHashMap<>();
+        Map<String, Object> fragment = new LinkedHashMap<>();
         fragment.put("uri", subject.getURI());
         fragment.put(
             "label",
             HtmlView.labelOf(
                 model, subject, tenant.languages(), vocabularyLabels, tenant.prefixes()));
+        fragment.put(
+            "statusBanner",
+            HtmlView.statusBanner(
+                model,
+                subject,
+                tenant.languages(),
+                vocabularyLabels,
+                tenant.prefixes(),
+                tenant.renderRules(),
+                tenant.withdrawnStatus(),
+                this::successorDocumentUrl));
         fragments.add(fragment);
       }
     }
-    fragments.sort(Comparator.comparing(fragment -> fragment.get("uri")));
+    fragments.sort(Comparator.comparing(fragment -> (String) fragment.get("uri")));
     return fragments;
   }
 

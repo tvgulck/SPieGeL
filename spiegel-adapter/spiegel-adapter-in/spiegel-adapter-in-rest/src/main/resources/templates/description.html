@@ -99,12 +99,16 @@
       <!--/* Feature 061 (FR-URI-12, phase 2, ADR 0089): a document that describes its hash URIs
            too lists every fragment with its label, each linking to its own URI — the anchor in
            the same document. The server never receives the fragment, so no per-fragment 404, 301
-           or 410 is attempted; a withdrawn term stays listed with its status (FR-URI-09). */-->
+           or 410 is attempted; a withdrawn term stays listed with its status (FR-URI-09).
+           Feature 068 (FR-URI-09, phase 3, ADR 0096): a withdrawn term also shows its status and
+           successor with the term. The status span sits flush against the term's link and keeps
+           the original whitespace before </li>, so a term without a status triple renders
+           byte-identical: when the banner is absent, not one byte is added. */-->
       <nav th:if="${!fragments.isEmpty()}">
         <h2>Fragments</h2>
         <ul>
           <li th:each="fragment : ${fragments}">
-            <a th:href="${fragment.uri}" th:text="${fragment.label}">fragment</a>
+            <a th:href="${fragment.uri}" th:text="${fragment.label}">fragment</a><span th:if="${fragment.statusBanner != null}" class="fragment-status"> (Status: <span th:each="status, iter : ${fragment.statusBanner.statuses}"><a th:if="${status.link != null}" th:href="${status.link}" th:text="${status.text}">status</a><span th:if="${status.link == null}" th:text="${status.text}">status</span><span th:if="${!iter.last}">, </span></span><span th:if="${fragment.statusBanner.successor != null}">; Successor: <a th:href="${fragment.statusBanner.successor.link}" th:text="${fragment.statusBanner.successor.text}">successor</a></span>)</span>
           </li>
         </ul>
       </nav>
