@@ -37,12 +37,13 @@ import org.apache.commons.rdf.simple.SimpleRDF;
  * NoOpEventPublisher}, so a service without one behaves exactly as before.
  *
  * <p>Since feature 060 (FR-URI-09, phase 2, ADR 0088) the lifecycle scan looks for a move or a
- * tombstone only when the resource's <em>own</em> description is empty apart from the marker: a
- * withdrawn or ended resource that keeps its description — a dissolved organisation, a deprecated
- * concept — keeps its {@code 200}, and its {@code dct:isReplacedBy} reads as a successor, not as a
- * move. Triples whose subject is another resource (referring triples an endpoint's queries fetch)
- * never block the marker, so a tombstone still wins over them (open question 49) and no extra query
- * is needed (FR-URI-11).
+ * tombstone only when the description comes back empty apart from the marker, the literal reading
+ * of FR-URI-11: a withdrawn or ended resource that keeps its description — a dissolved
+ * organisation, a deprecated concept — keeps its {@code 200}, and its {@code dct:isReplacedBy}
+ * reads as a successor, not as a move. Any other triple blocks the scan, whatever its subject, so
+ * triples whose subject is another resource (referring triples an endpoint's configured queries
+ * fetch) block the marker exactly like the resource's own triples do; that also answers open
+ * question 49, and no extra query is needed.
  *
  * <p>Todo: Configure this service with the appropriate configuration class(es) during bootstrap.
  * Todo: For a given resource, determine the specific {@link ResourceRepository} adapter instance to
@@ -117,8 +118,8 @@ public class GetResourceService implements GetResourceUseCase {
             .findByResource(userContext, resource, profile)
             .orElseThrow(() -> new ResourceNotFoundException(resource));
     // FR-URI-08/10/11: a move or removal is data on the resource itself; since feature 060
-    // (FR-URI-09, ADR 0088) it answers 301/410 only when the resource's own description is empty
-    // apart from the marker, and an empty description without one is not found.
+    // (FR-URI-09, ADR 0088) it answers 301/410 only when the description comes back empty apart
+    // from the marker, as FR-URI-11 prescribes, and an empty description without one is not found.
     checkLifecycle(description, resource);
     return capAtCeiling(description, resource);
   }
@@ -131,21 +132,25 @@ public class GetResourceService implements GetResourceUseCase {
    * what the data already records. Publishing is best-effort and never breaks the answer.
    *
    * <p>Since feature 060 (FR-URI-09, phase 2, ADR 0088, amending ADR 0038) the scan fires only when
-   * the resource's own description is empty apart from the lifecycle markers: a withdrawn or ended
-   * resource that keeps its own triples keeps its {@code 200} description, and a {@code
-   * dct:isReplacedBy} on it names its successor rather than a move. Referring triples — triples
-   * whose subject is another resource, fetched by an endpoint's queries — are not the resource's
-   * own description and never block the marker, so a tombstone still wins over them (open question
-   * 49) and the scan still needs no extra query (FR-URI-11).
+   * the description comes back empty apart from the lifecycle markers, the literal reading of
+   * FR-URI-11: any other triple means the description is not empty and no marker is read. That
+   * holds for the resource's own triples and for referring triples alike — triples whose subject is
+   * another resource, fetched by an endpoint's configured queries (ADR 0032). A withdrawn or ended
+   * resource that keeps its triples keeps its {@code 200} description, and a {@code
+   * dct:isReplacedBy} on it names its successor rather than a move. Open question 49 is answered by
+   * the same rule: a removed resource to which others still refer answers {@code 200} on an
+   * endpoint whose queries fetch those referring triples, and the scan still needs no extra query.
    */
   private void checkLifecycle(Graph description, SpResource resource) {
     String resourceUri = resourceUriOf(resource);
     IRI subject = new SimpleRDF().createIRI(resourceUri);
     for (Triple triple : description.iterate()) {
-      if (triple.getSubject().equals(subject)
-          && !LIFECYCLE_PREDICATES.contains(triple.getPredicate().getIRIString())) {
-        // The resource keeps its own description: withdrawn but valid (FR-URI-09), not moved or
-        // removed. Its marker triples stay in the description as data.
+      if (!LIFECYCLE_PREDICATES.contains(triple.getPredicate().getIRIString())) {
+        // The description did not come back empty: FR-URI-11 looks for a move or a tombstone only
+        // when it does, so no marker is read, whatever the triple's subject. A withdrawn resource
+        // that keeps its description keeps its 200 (FR-URI-09), and referring triples of other
+        // resources block the marker just like the resource's own triples do (open question 49).
+        // Marker triples stay in the description as data.
         return;
       }
     }

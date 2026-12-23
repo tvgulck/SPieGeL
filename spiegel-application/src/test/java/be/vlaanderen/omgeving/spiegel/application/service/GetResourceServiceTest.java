@@ -132,12 +132,15 @@ class GetResourceServiceTest {
   }
 
   /**
-   * Open question 49, preserved (ADR 0088 amends ADR 0038 only for the resource's own triples): a
-   * tombstone still wins over <em>referring</em> triples — triples whose subject is another
-   * resource that refers to the removed one — so no extra query is needed (FR-URI-11).
+   * Open question 49, answered by the literal reading of FR-URI-11 (ADR 0088, amending ADR 0038):
+   * the scan looks for a move or a tombstone only when the description comes back empty apart from
+   * the markers, so <em>referring</em> triples — triples whose subject is another resource that
+   * refers to the removed one, fetched by an endpoint's configured queries — block the marker just
+   * like the resource's own triples do. The description is returned untouched and no extra query is
+   * needed.
    */
   @Test
-  void aTombstoneStillWinsOverReferringTriples() {
+  void referringTriplesBlockATombstone() {
     Graph graph = rdf.createGraph();
     graph.add(
         rdf.createIRI(RESOURCE_URI),
@@ -149,10 +152,30 @@ class GetResourceServiceTest {
         rdf.createIRI(RESOURCE_URI));
     ResourceRepository repository = (userContext, resource, profile) -> Optional.of(graph);
 
-    assertThatThrownBy(
-            () ->
-                new GetResourceService(repository).getResourceDescription(USER, RESOURCE, PROFILE))
-        .isInstanceOf(RemovedException.class);
+    Graph result =
+        new GetResourceService(repository).getResourceDescription(USER, RESOURCE, PROFILE);
+
+    assertThat(result).isSameAs(graph);
+  }
+
+  /** The same rule for a move marker (FR-URI-08): referring triples block the scan too. */
+  @Test
+  void referringTriplesBlockAMove() {
+    Graph graph = rdf.createGraph();
+    graph.add(
+        rdf.createIRI(RESOURCE_URI),
+        rdf.createIRI("http://purl.org/dc/terms/isReplacedBy"),
+        rdf.createIRI("https://data.example.org/id/organisatie/43"));
+    graph.add(
+        rdf.createIRI("https://data.example.org/id/organisatie/99"),
+        rdf.createIRI("http://example.org/p/refersTo"),
+        rdf.createIRI(RESOURCE_URI));
+    ResourceRepository repository = (userContext, resource, profile) -> Optional.of(graph);
+
+    Graph result =
+        new GetResourceService(repository).getResourceDescription(USER, RESOURCE, PROFILE);
+
+    assertThat(result).isSameAs(graph);
   }
 
   /** A graph of {@code triples} triples about the resource, each with its own predicate. */
