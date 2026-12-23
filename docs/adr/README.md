@@ -114,6 +114,9 @@ Use [`template.md`](template.md) for new records.
 | [0106](0106-dutch-interface-texts.md) | The default language renders Dutch: the nl bundle of the interface texts ships, and the pages negotiated in nl show Dutch words on purpose | Accepted |
 | [0107](0107-json-on-disk-subject-index.md) | The streaming strategy's subject index lives on disk, so memory no longer grows with the number of distinct subjects | Accepted |
 | [0108](0108-xml-source-phase2.md) | IRI-valued XPath mappings, the document's xml:lang, and a streaming reader for large XML files | Accepted |
+| [0109](0109-sparql-streaming-results.md) | SPARQL results stream to the client within the existing timeout and result bounds | Accepted |
 | [0110](0110-trino-test-on-borrow.md) | The Trino pool gains an optional validation query on borrow (testOnBorrow), off by default | Accepted |
 | [0111](0111-ldes-tree-stream-metadata.md) | The event stream declares its TREE collection metadata and member shape, additively | Accepted |
 | [0113](0113-cross-endpoint-successor-mapping.md) | Cross-endpoint successor mapping, with document endpoints only | Accepted |
+| [0115](0115-collection-filter-and-sort-design.md) | Collection filter and sort design, configured per query-collection endpoint | Proposed |
+| [0117](0117-accessibility-checks-and-language-fixes.md) | Accessibility checks and language fixes, starting with structural MockMvc assertions | Proposed |

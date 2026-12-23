@@ -1,0 +1,218 @@
+# Feature 087: Filtering and sorting on the query collection endpoint (FR-EP-06)
+
+**Status:** Draft
+**Created:** 2026-12-23
+**Branch:** `feature/087-collection-filter-sort` (feature 087)
+
+---
+
+## Problem Statement
+
+FR-EP-06: a collection endpoint offers a list of resources that does not belong to one subject. [Open question 45](../../analysis/06-open-questions.md#architecture-and-operations) left three things open; [ADR 0069](../../adr/0069-query-collection.md) (feature 042) answered two — a configured query selects the members, and the listing reuses the paged lists and Hydra links of [ADR 0015](../../adr/0015-paged-lists-as-resources.md) — and decided the third, *whether a client can filter and sort*, as **no**. [ADR 0115](../../adr/0115-collection-filter-and-sort-design.md) (Proposed) now designs that remainder: filters and sort fields **configured per query-collection endpoint** and **bound into the tenant's query as variables**, with invalid parameters answered 400. This spec makes that design implementation-ready.
+
+It is written against the mainline (features 022, 041 and 042 integrated); features 080–086 run in separate worktrees and are not touched. The mainline interfaces the design builds on are named under [Assumed interfaces](#assumed-interfaces-mainline) so the implementation agent can verify them once the worktrees merge.
+
+## Goals
+
+- A query collection (a `collection` endpoint with a configured `query`, feature 042) may configure one optional group **`filter-sort`**: `filters` (name → `variable` + `datatype`), `sorts` (name → `variable` + `direction`), and a `default-sort` naming a configured sort — required when `sorts` is configured, so an effective sort always exists for the `?sort` placeholder. No shipped defaults: the tenant declares exactly the fields its query supports.
+- Clients filter with **`_filter.<name>=<value>`**, sort with **`_sort=<name>`** (configured direction) or **`_sort=-<name>`** (reversed), and may combine both with **`_search`** and **`_page`** in one request.
+- A filter value binds to its configured query variable as the matching RDF term (plain literal, typed literal or IRI); the sort substitutes the reserved **`ORDER BY ?sort`** placeholder textually from validated configuration; `_search` reuses the `search` variable of [ADR 0068](../../adr/0068-list-search.md), opt-in by the query.
+- Filter, sort and keyword stand **before the paging window** (the tenant's query upholds this, as ADR 0069 documents for paging), are part of the **canonical query string** and the **cache key**, and survive in the `hydra:first`/`previous`/`next` links, the format alternates, `Content-Location` and the `Link` headers.
+- Invalid filter/sort parameters answer the **400 problem** of type `invalid-request` (FR-4) before any query runs.
+- Subject-bound collections (feature 022), the document endpoint's paged lists (ADR 0015/0068) and the domain search of FR-SRCH-01 (feature 035) are unchanged.
+
+## Non-Goals
+
+- New parameters on subject-bound collections or on the document endpoint's paged lists; `_property`/`_inverse` still do not apply to a query collection.
+- Multi-field sort (`_sort=date,-label`), multi-value filters, datatypes beyond `string`/`integer`/`date`/`iri`, match types beyond equality, and an HTML filter/sort form — open points 1–3 of ADR 0115.
+- Store-specific full-text search inside collections: `_search` on a query collection is plain SPARQL in the tenant's query, not the FR-SRCH-01 `SearchPort`.
+- Verifying the tenant's query against the declared variables (for example that it actually uses `?sort`): the contract is documented, not verified — the ADR 0069 stance for paging.
+- Any change to the features in flight in other worktrees (080–086).
+
+## User Stories
+
+### Story 1: Filter a query collection by a configured field
+
+**As a** visitor of the domain
+**I want** to filter the list by one of the fields the endpoint configures
+**So that** I see only the members I am interested in, without paging through everything
+
+**Acceptance criteria:**
+
+- [ ] **AC-1.1** Given a query collection with filter `year` (`variable: year`, `datatype: integer`), when `GET /collection/emissions?_filter.year=2024`, then the answer is the page of members the query selects with `?year` bound to the typed integer literal `2024`
+- [ ] **AC-1.2** The filter stands before the paging window: the page and the has-more marker page over the same filtered set, because the query references the variable in both subqueries before their `LIMIT`/`OFFSET`
+- [ ] **AC-1.3** Given a filter with `datatype: iri`, when the value is a prefixed name, then it is expanded with the tenant's prefix map like a `_property` value; an unknown prefix answers 400
+- [ ] **AC-1.4** When `_filter.year=` is blank, then the filter is absent and the unfiltered list is answered (like a blank `_search`)
+- [ ] **AC-1.5** Given a crafted value containing quotes and query syntax, then it stays inside one escaped literal and the query still parses — injection-safe by construction, as ADR 0068 argues for `_search`
+
+### Story 2: Sort a query collection by a configured field
+
+**As a** visitor of the domain
+**I want** to sort the list by a configured field, in either direction
+**So that** the members I want come first
+
+**Acceptance criteria:**
+
+- [ ] **AC-2.1** Given sort `date` (`variable: date`, `direction: desc`), when `GET /collection/emissions?_sort=date`, then the query runs with its `ORDER BY ?sort` placeholder substituted as `DESC(?date)`
+- [ ] **AC-2.2** When `_sort=-date`, then the configured direction is reversed (`ASC(?date)`)
+- [ ] **AC-2.3** When `_sort` is absent, then the configured `default-sort` applies; on an endpoint without `sorts`, no `sort` variable is passed and the query's own order stands
+- [ ] **AC-2.4** The HTML page and the JSON-LD member array show the members in the order the query emitted them (`HydraListPage.render` preserves emission order); which members fall on which page follows the query's `ORDER BY` window
+- [ ] **AC-2.5** The sort clause is assembled only from the validated configuration and a closed direction keyword; a crafted `_sort` value never reaches query text (unknown name → 400, AC-4.1)
+
+### Story 3: Combine filter, sort, search and page in one request
+
+**As a** visitor drilling through a list
+**I want** to combine a filter, a sort, a keyword and paging in one URL
+**So that** I stay inside the same filtered, sorted set while I turn pages and pick formats
+
+**Acceptance criteria:**
+
+- [ ] **AC-3.1** When `GET /collection/emissions?_filter.year=2024&_sort=-date&_search=benzeen&_page=2`, then one request runs with all four: the filter value as its typed variable, the sort clause as `sort`, the keyword as the plain-literal `search` variable (opt-in by the query), and the paging window derived from `_page` as today
+- [ ] **AC-3.2** The canonical query string orders the parameters `_filter.*` (names sorted, values percent-encoded), then `_search`, then `_sort`, then `_page` (omitted on page 1); `hydra:first`/`hydra:previous`/`hydra:next`, the format alternates, `Content-Location` and the `Link` headers keep them
+- [ ] **AC-3.3** The cache-key profile string is `list:` plus the canonical query string, so every filter/sort/search/page combination has its own cache entry and entity tag, and a matching `If-None-Match` answers 304 without a query (ADR 0020)
+- [ ] **AC-3.4** A bare request and an explicit `_page=1` share one cache entry and one list URI
+
+### Story 4: Invalid filter and sort parameters answer 400
+
+**As a** client
+**I want** a clear error when I send a filter or sort the endpoint does not offer
+**So that** I notice my mistake instead of reading an unfiltered list
+
+**Acceptance criteria:**
+
+- [ ] **AC-4.1** An unknown `_filter.<name>` or `_sort=<name>` answers the 400 problem of type `invalid-request`
+- [ ] **AC-4.2** A value that fails its datatype's lexical check (`integer` not a number, `date` not an ISO local date, `iri` not an absolute IRI after expansion) answers 400; a repeated `_filter.<name>` answers 400
+- [ ] **AC-4.3** `_filter.*` or `_sort` on an endpoint without `filter-sort` — including a subject-bound collection — answers 400
+- [ ] **AC-4.4** No query runs for any of these; the answer is the same 400 problem as a bad `_page` today (`InvalidRequestException`, FR-4)
+
+### Story 5: Configure filtering and sorting per endpoint
+
+**As a** publisher of the domain
+**I want** to declare the filters and sort fields of my collection endpoint in the YAML configuration
+**So that** my domain gets filtering and sorting without a code change (FR-EP-01, FR-RA-02)
+
+**Acceptance criteria:**
+
+- [ ] **AC-5.1** `filter-sort` validates only on a `collection` endpoint with a non-blank `query`; on any other kind, and on a subject-bound collection, the validator refuses the configuration
+- [ ] **AC-5.2** Every filter and sort declares a `variable` matching a conservative SPARQL variable-name pattern; `datatype` is one of `string`/`integer`/`date`/`iri`, `direction` one of `asc`/`desc`; `default-sort` is required when `sorts` is configured and names a configured sort; filter and sort names match `[A-Za-z][A-Za-z0-9_-]*` and do not collide
+- [ ] **AC-5.3** An endpoint without `filter-sort` behaves exactly as feature 042 left it, and a document list keeps its `_search` unchanged
+
+## Technical Design
+
+### Assumed interfaces (mainline)
+
+- `EndpointProperties` (bootstrap) and `EndpointConfiguration` (web adapter): records whose last components are `query`, `describes`; `ApplicationConfig.toEndpointConfiguration` maps one to the other; `ApplicationConfig.queryCatalog` registers a collection endpoint's `query` as the profile `list` under `tenantId:path`, winning over a profile `list`.
+- `CollectionEndpointHandler.doServeQueryCollection`: parses `ListRequest.ofPage(request)`, builds the `SpResource` in `queryResource` (variables `collection`, `page`, `pageSize`, `describes`, `document` plus the path variables), cache-key profile string `list:_page=N` in `listProfileKey`, and renders with `HydraListPage.render(model, collectionUri, list, documentUri)`.
+- `ListRequest(property, inverse, page, search)`: factories `of`/`ofPage`; canonical `query(int page)` (`_property`/`_inverse`, then `_search` percent-encoded, then `_page` when > 1); `uri(documentUri, page)` returns the document URI itself when the query string is empty.
+- `SparqlEndpointRepository`: `bindingsOf` binds every `SpResource` variable through `variableTerm` (`page`/`pageSize` as typed integers, `search` as a plain literal, everything else as an IRI) and derives the paging window (`listLimit`, `listOffset`, `pageSizeLimit`, `hasMoreLimit`, `hasMoreOffset`, `countCeiling`); `executeConstructQuery` first substitutes the window variables textually as bare integers (`substituteWindowVariables`), then substitutes the remaining bindings with `ParameterizedSparqlString` before parsing.
+- `HydraListPage.render`: consumes the `hydra:member` triples and the has-more marker, re-roots the members at the list URI — currently re-sorted by IRI — and builds the `hydra:PartialCollectionView` from `list.uri(documentUri, page)`.
+- `ConfigurationValidator`: refuses a `query` on non-`collection` kinds and waives the resource-template requirement for a query collection.
+- `InvalidRequestException` → 400 problem of type `invalid-request` (FR-4) via `ContentNegotiationProblemHandler`.
+- `SpResource(namespace, pad, localid, resourceType, variables, configid)`; `QueryCatalog.lookupQueries(SpResource, Profile)`.
+
+### Configuration shape
+
+One optional group on the endpoint, appended at the END of both endpoint records per the insertion-position rule:
+
+```yaml
+endpoints:
+  emissions:
+    kind: collection
+    path: /collection/emissions
+    query: |
+      CONSTRUCT { ... } WHERE { ... }        # feature 042, unchanged
+    filter-sort:
+      filters:
+        year:
+          variable: year
+          datatype: integer                  # string (default) | integer | date | iri
+        substance:
+          variable: substance
+          datatype: iri
+      sorts:
+        date:
+          variable: date
+          direction: desc                    # asc (default) | desc
+        label:
+          variable: label
+      default-sort: date                       # required when sorts are configured
+```
+
+New records: `FilterSortProperties` (`filters`, `sorts`, `defaultSort`) with `FilterProperties` (`variable`, `datatype`) and `SortProperties` (`variable`, `direction`) in the bootstrap, and their web-adapter counterparts `FilterSortConfiguration`/`FilterConfiguration`/`SortConfiguration`. `EndpointProperties` gains `filterSort` after `describes`; `EndpointConfiguration` gains `filterSort` after `describes`; `ApplicationConfig.toEndpointConfiguration` maps it through. `ApplicationConfig.queryCatalog` is unchanged: the configured query stays the profile `list`; filter and sort values are request-time bindings, not catalog entries.
+
+### Query variables
+
+The contract of the configured query grows — documented, not verified, as ADR 0069 documents the paging contract:
+
+| Variable | Bound by | Term |
+|---|---|---|
+| `<filter.variable>` (e.g. `?year`) | the `_filter.<name>` value | per `datatype`: plain literal (`string`), `xsd:integer`/`xsd:date` typed literal, or IRI (`iri`) |
+| `?search` | `_search` | plain literal (ADR 0068); the query opts in by referencing it |
+| `?sort` | the effective sort | **textual substitution before parsing** (`?date`, `DESC(?date)`), never a term binding |
+| `?collection`, `?page`, `?pageSize`, `?listLimit`, `?listOffset`, `?pageSizeLimit`, `?hasMoreLimit`, `?hasMoreOffset` | unchanged (ADR 0015/0069) | as today |
+
+Example fragment of a configured query:
+
+```sparql
+CONSTRUCT {
+  ?collection hydra:member ?member .
+  ?member ?labelPredicate ?label .
+}
+WHERE {
+  {
+    SELECT DISTINCT ?member ?date ?label
+    WHERE {
+      ?member a imjv:Emission ;
+              imjv:year ?yearValue ;
+              imjv:date ?date ;
+              rdfs:label ?label .
+      FILTER(?yearValue = ?year)                       # filter variable, bound typed
+      FILTER(CONTAINS(LCASE(?label), ?search))         # optional keyword, opt-in
+    }
+    ORDER BY ?sort                                     # reserved placeholder
+    LIMIT ?listLimit OFFSET ?listOffset
+  }
+  # label choice as in the shipped templates; a companion has-more subquery
+  # applies the same filter and sort before ?hasMoreLimit/?hasMoreOffset
+}
+```
+
+Filter and sort must stand before the paging window in **both** the page subquery and the has-more subquery, so the marker pages over the same filtered, sorted set — the invariant ADR 0068 guarantees for the shipped templates.
+
+### Handler changes (web adapter)
+
+- `ListRequest` gains two components appended at the END after `search`: `String sort` (the requested sort name with optional leading `-`, or the applied default) and `Map<String, String> filters` (name → value). New factory `ListRequest.ofQueryCollection(request, endpoint)`: parses `_page` as `ofPage` does, plus `_filter.<name>` and `_sort`, validated against the endpoint's `filterSort` configuration; unknown names, repeated filters and lexical mismatches throw `InvalidRequestException`. `query(int page)` renders the canonical query string: `_filter.<name>=<value>` (names sorted, values percent-encoded), then `_search`, then `_sort`, then `_page` when > 1. Every canonical-constructor call site gains trailing arguments, as feature 041 did for `search`.
+- `CollectionEndpointHandler.doServeQueryCollection` uses the new factory. `queryResource` puts each filter value into the variables under its configured variable name **with a datatype prefix** (`integer:year` → `2024`), the keyword as `search`, and the effective sort clause as `sort` (`?date` / `DESC(?date)`, built from the configured variable — validated at boot — and the closed direction keyword; `_sort` absent → `default-sort` (required when `sorts` is configured); on an endpoint without `sorts`, no `sort` variable). `listProfileKey` becomes `"list:" + list.query()`.
+- `HydraListPage.render` preserves the order in which the query emitted the members instead of re-sorting by IRI (the shipped ADR 0015 templates emit IRI order, so their answers are unchanged); the HTML `collectionView` renders a query collection's members in that order instead of re-sorting by URI. Subject-bound collections keep their IRI order (`addCollection` unchanged).
+
+### Service changes (out adapter)
+
+- `SparqlEndpointRepository.bindingsOf`/`variableTerm`: a variable key that starts with a reserved datatype prefix (`string:`, `integer:`, `date:`, `iri:`) binds the bare name after the prefix with the matching term — plain literal, typed literal or IRI resource; keys without a prefix keep today's binding. The prefix is written by the web adapter from the configuration, never from raw client input, and the validator's conservative variable-name pattern keeps configured names free of `:`, so the encoding cannot collide with an existing key.
+- `executeConstructQuery`: the reserved variable `sort` is substituted **textually** like the window variables (`?sort` → the clause text) before `ParameterizedSparqlString` runs, and is excluded from the term substitution. The clause text reaches the repository only as the handler built it from validated configuration.
+- `ListQueries` and `QueryCatalog` are unchanged: the shipped templates and `queriesFor` serve the document lists; a query collection's configured query wins in the catalog as today.
+
+### Validation
+
+- **Configuration time** (`ConfigurationValidator`): `filter-sort` only on a `collection` endpoint with a non-blank `query`; filter and sort names match `[A-Za-z][A-Za-z0-9_-]*` and do not collide; every `variable` matches a conservative SPARQL variable-name pattern; `datatype` ∈ {`string`, `integer`, `date`, `iri`}; `direction` ∈ {`asc`, `desc`}; `default-sort` required when `sorts` is configured, naming a configured sort.
+- **Request time** (handler, before any query): unknown filter or sort name; `_filter.*`/`_sort` without a matching configuration; a repeated `_filter.<name>`; a value that fails its datatype's lexical check (`integer` parses as a long, `date` as an ISO local date, `iri` as an absolute IRI after prefix expansion). Each throws `InvalidRequestException` → the 400 problem `invalid-request` (FR-4). A blank filter value or blank `_sort` means absent.
+
+### Configuration records needing append-only components
+
+Per the insertion-position rule (new components at the END of the record):
+
+| Record | Change |
+|---|---|
+| `EndpointProperties` (bootstrap) | append `filterSort` after `describes` |
+| `EndpointConfiguration` (web adapter) | append `filterSort` after `describes` |
+| `ListRequest` (web adapter) | append `sort`, `filters` after `search` |
+| `FilterSortProperties`/`FilterProperties`/`SortProperties` and web-adapter counterparts | new records |
+| `SpResource`, `TenantProperties`/`TenantConfiguration`, `QueryCatalog`, `GetResourceUseCase` | **unchanged** — filter and sort values travel in the existing `variables` map |
+
+## Test Strategy
+
+- `ConfigurationValidatorTest` (bootstrap): `filter-sort` on a `document` endpoint and on a subject-bound collection refused; on a query collection accepted; a filter without `variable`, a bad `datatype`/`direction`, `sorts` without `default-sort`, an unknown `default-sort`, and an invalid variable or parameter name refused.
+- `ListRequestTest` (web adapter): `ofQueryCollection` parses `_filter.*`/`_sort`/`_search`/`_page`; unknown name, repeated filter and bad lexical value throw `InvalidRequestException`; a blank filter value is absent; the canonical query string orders and percent-encodes as specified; `uri(documentUri, page)` keeps every parameter.
+- `QueryCollectionFilterSortIntegrationTest` (web adapter, MockMvc with a stub `GetResourceUseCase` as in `QueryCollectionIntegrationTest`): the filter value travels as the typed variable, the sort clause as `sort`, `_search` as `search`; the 400 cases of story 4 answer the problem without a query; the pagination links, alternates and `Content-Location` carry the canonical query string; cache key and entity tag differ per combination and a matching `If-None-Match` answers 304; a bare request and `_page=1` share an entry; the HTML page lists the members in the query's order; a subject-bound collection and a document `_search` list next to it are unchanged.
+- `SparqlEndpointRepositoryTest` (out adapter): datatype-prefixed keys bind the bare name with the right term; the `sort` token is substituted textually before parsing and not as a term; a malicious filter value (`x" . ?s ?p ?o . #`) stays inside one escaped literal and the query still parses; executed against an in-memory ARQ dataset, a filtered and sorted page constructs exactly the matching members, and the has-more marker over the same set.
+- `HydraListPageTest`: `render` preserves the query's member emission order; the shipped-template order is unchanged.
+- The full build stays green: `ListRequest`'s appended components leave every existing call site passing trailing `null`/empty map, and the shipped list templates are byte-identical.
