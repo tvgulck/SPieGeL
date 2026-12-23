@@ -1,0 +1,219 @@
+package be.vlaanderen.omgeving.spiegel.adapter.in.rest.endpoint;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import be.vlaanderen.omgeving.spiegel.adapter.in.rest.configuration.TenantConfiguration;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import org.apache.jena.rdf.model.Model;
+import org.apache.jena.rdf.model.ModelFactory;
+import org.apache.jena.rdf.model.Resource;
+import org.apache.jena.vocabulary.RDFS;
+import org.junit.jupiter.api.Test;
+
+/**
+ * Feature 074 (FR-HTML-12, interface texts phase 2, ADR 0102), unit and view level: the remaining
+ * fixed labels of the description templates — {@code Type:}, {@code View on map}, {@code
+ * Collection}, {@code Search this list:}, {@code Search}, {@code Lists}, {@code Incoming
+ * relations}, {@code Hierarchy}, {@code Also available as}, {@code Fragments} and {@code Licence:}
+ * — are interface texts of the negotiated page language, resolved from the same module-local
+ * resource bundles as the texts of feature 072. These tests pin the resolution of every new key —
+ * the base bundle holds the current words, {@code fr} and {@code de} translate them, a language
+ * without a bundle falls back to the base bundle as a whole, a key missing from a language bundle
+ * falls back per key (the test-only {@code qaa} bundle carries only {@code boolean.yes} and {@code
+ * type.label}), a regional tag falls back through its base language, and the JVM's default locale
+ * never takes part — and the view contract: the full {@link HtmlView#of} overload carries the
+ * resolved labels on the view as the {@code texts} map, in the page language, so every handler that
+ * renders a description template through that view serves them translated.
+ */
+class InterfaceTextsPhase2Test {
+
+  /** The new keys of feature 074 with the word the base, fr and de bundles carry for each. */
+  private static final Map<String, String[]> WORDS = new LinkedHashMap<>();
+
+  static {
+    WORDS.put(InterfaceTexts.TYPE_LABEL, new String[] {"Type:", "Type:", "Typ:"});
+    WORDS.put(
+        InterfaceTexts.VIEW_ON_MAP_LABEL,
+        new String[] {"View on map", "Voir sur la carte", "Auf der Karte anzeigen"});
+    WORDS.put(
+        InterfaceTexts.COLLECTION_LABEL, new String[] {"Collection", "Collection", "Kollektion"});
+    WORDS.put(
+        InterfaceTexts.LIST_SEARCH_LABEL,
+        new String[] {
+          "Search this list:", "Rechercher dans cette liste:", "Diese Liste durchsuchen:"
+        });
+    WORDS.put(InterfaceTexts.SEARCH_LABEL, new String[] {"Search", "Rechercher", "Suchen"});
+    WORDS.put(InterfaceTexts.LISTS_LABEL, new String[] {"Lists", "Listes", "Listen"});
+    WORDS.put(
+        InterfaceTexts.INVERSE_RELATIONS_LABEL,
+        new String[] {"Incoming relations", "Relations entrantes", "Eingehende Beziehungen"});
+    WORDS.put(
+        InterfaceTexts.HIERARCHY_LABEL, new String[] {"Hierarchy", "Hiérarchie", "Hierarchie"});
+    WORDS.put(
+        InterfaceTexts.DISTRIBUTIONS_LABEL,
+        new String[] {"Also available as", "Également disponible en", "Auch verfügbar als"});
+    WORDS.put(InterfaceTexts.FRAGMENTS_LABEL, new String[] {"Fragments", "Fragments", "Fragmente"});
+    WORDS.put(InterfaceTexts.LICENCE_LABEL, new String[] {"Licence:", "Licence:", "Lizenz:"});
+  }
+
+  /**
+   * The keys of the view's {@code texts} map, in order, with the bundle key each one resolves — the
+   * contract between {@link HtmlView} and the description templates.
+   */
+  private static final Map<String, String> VIEW_KEYS = new LinkedHashMap<>();
+
+  static {
+    VIEW_KEYS.put("typeLabel", InterfaceTexts.TYPE_LABEL);
+    VIEW_KEYS.put("viewOnMapLabel", InterfaceTexts.VIEW_ON_MAP_LABEL);
+    VIEW_KEYS.put("collectionLabel", InterfaceTexts.COLLECTION_LABEL);
+    VIEW_KEYS.put("listSearchLabel", InterfaceTexts.LIST_SEARCH_LABEL);
+    VIEW_KEYS.put("searchLabel", InterfaceTexts.SEARCH_LABEL);
+    VIEW_KEYS.put("listsLabel", InterfaceTexts.LISTS_LABEL);
+    VIEW_KEYS.put("inverseRelationsLabel", InterfaceTexts.INVERSE_RELATIONS_LABEL);
+    VIEW_KEYS.put("hierarchyLabel", InterfaceTexts.HIERARCHY_LABEL);
+    VIEW_KEYS.put("distributionsLabel", InterfaceTexts.DISTRIBUTIONS_LABEL);
+    VIEW_KEYS.put("fragmentsLabel", InterfaceTexts.FRAGMENTS_LABEL);
+    VIEW_KEYS.put("licenceLabel", InterfaceTexts.LICENCE_LABEL);
+  }
+
+  /** The expected words of one language: index 0 base, 1 fr, 2 de. */
+  private static void assertWords(InterfaceTexts texts, int language) {
+    WORDS.forEach((key, words) -> assertThat(texts.text(key)).as(key).isEqualTo(words[language]));
+  }
+
+  @Test
+  void theBaseBundleHoldsTheCurrentWordsForEveryNewKey() {
+    assertWords(InterfaceTexts.defaults(), 0);
+  }
+
+  @Test
+  void theDefaultLanguageResolvesToTheBaseBundleForEveryNewKey() {
+    // nl is the default page language (ADR 0039) and ships no bundle, so a page in the default
+    // language keeps the current words — byte-identical rendering.
+    assertWords(InterfaceTexts.of("nl"), 0);
+  }
+
+  @Test
+  void theFrenchBundleTranslatesEveryNewKey() {
+    assertWords(InterfaceTexts.of("fr"), 1);
+  }
+
+  @Test
+  void theGermanBundleTranslatesEveryNewKey() {
+    assertWords(InterfaceTexts.of("de"), 2);
+  }
+
+  @Test
+  void aLanguageWithoutABundleFallsBackToTheBaseBundleForEveryNewKey() {
+    // es ships no bundle; en ships none either — its words are the base bundle's today.
+    for (String language : new String[] {"es", "en", "it"}) {
+      assertWords(InterfaceTexts.of(language), 0);
+    }
+  }
+
+  @Test
+  void aKeyMissingFromALanguageBundleFallsBackToTheBaseBundlePerKey() {
+    // The test-only qaa bundle (private-use language tag) carries only boolean.yes and
+    // type.label; every other new key falls back to the base bundle's value.
+    InterfaceTexts texts = InterfaceTexts.of("qaa");
+    assertThat(texts.text(InterfaceTexts.TYPE_LABEL)).isEqualTo("qaa-type");
+    WORDS.forEach(
+        (key, words) -> {
+          if (!key.equals(InterfaceTexts.TYPE_LABEL)) {
+            assertThat(texts.text(key)).as(key).isEqualTo(words[0]);
+          }
+        });
+  }
+
+  @Test
+  void aRegionalTagFallsBackThroughItsBaseLanguage() {
+    // The same prefix matching the language negotiation itself uses (ADR 0039).
+    assertWords(InterfaceTexts.of("fr-BE"), 1);
+    assertWords(InterfaceTexts.of("de-AT"), 2);
+    assertWords(InterfaceTexts.of("en-GB"), 0);
+  }
+
+  @Test
+  void languageTagsAreCaseInsensitiveAndTrimmed() {
+    assertWords(InterfaceTexts.of("FR"), 1);
+    assertWords(InterfaceTexts.of(" de "), 2);
+  }
+
+  @Test
+  void aNullBlankOrIllFormedLanguageResolvesToTheBaseBundle() {
+    for (String language : new String[] {null, "", "   ", "!!"}) {
+      assertWords(InterfaceTexts.of(language), 0);
+    }
+  }
+
+  /** The view of one description page in the given page language, through the full overload. */
+  private static Map<String, Object> viewOf(String pageLang) {
+    Model model = ModelFactory.createDefaultModel();
+    Resource root = model.createResource("https://data.example.org/id/organisatie/42");
+    root.addProperty(RDFS.label, model.createLiteral("Organisatie 42", "nl"));
+    return HtmlView.of(
+        model,
+        root.getURI(),
+        "https://data.example.org/doc/organisatie/42",
+        null,
+        List.of("nl", "en", "fr", "de"),
+        pageLang,
+        List.of(),
+        null,
+        Map.of(),
+        VocabularyLabels.empty(),
+        TenantConfiguration.RenderRules.EMPTY,
+        TenantConfiguration.MapSettings.EMPTY,
+        TenantConfiguration.WithdrawnStatus.EMPTY,
+        null);
+  }
+
+  @Test
+  @SuppressWarnings("unchecked")
+  void theViewCarriesEveryLabelInThePageLanguage() {
+    Map<String, String> french = (Map<String, String>) viewOf("fr").get("texts");
+    assertThat(french.keySet()).containsExactlyElementsOf(VIEW_KEYS.keySet());
+    VIEW_KEYS.forEach(
+        (viewKey, bundleKey) ->
+            assertThat(french.get(viewKey)).as(viewKey).isEqualTo(WORDS.get(bundleKey)[1]));
+
+    Map<String, String> german = (Map<String, String>) viewOf("de").get("texts");
+    VIEW_KEYS.forEach(
+        (viewKey, bundleKey) ->
+            assertThat(german.get(viewKey)).as(viewKey).isEqualTo(WORDS.get(bundleKey)[2]));
+  }
+
+  @Test
+  @SuppressWarnings("unchecked")
+  void theViewCarriesTheCurrentWordsInTheDefaultLanguageAndWithoutALanguage() {
+    // The full overload with the default language, and the short overloads that hardcode "nl"
+    // (the dataset description and the SPARQL result pages): both carry the base-bundle words,
+    // so those pages render byte-identical to before feature 074.
+    for (Map<String, Object> view :
+        List.of(viewOf("nl"), viewOf("es"), HtmlView.of(model(), root(), document()))) {
+      Map<String, String> texts = (Map<String, String>) view.get("texts");
+      assertThat(texts.keySet()).containsExactlyElementsOf(VIEW_KEYS.keySet());
+      VIEW_KEYS.forEach(
+          (viewKey, bundleKey) ->
+              assertThat(texts.get(viewKey)).as(viewKey).isEqualTo(WORDS.get(bundleKey)[0]));
+    }
+  }
+
+  private static Model model() {
+    Model model = ModelFactory.createDefaultModel();
+    model
+        .createResource(root())
+        .addProperty(RDFS.label, model.createLiteral("Organisatie 42", "nl"));
+    return model;
+  }
+
+  private static String root() {
+    return "https://data.example.org/id/organisatie/42";
+  }
+
+  private static String document() {
+    return "https://data.example.org/doc/organisatie/42";
+  }
+}

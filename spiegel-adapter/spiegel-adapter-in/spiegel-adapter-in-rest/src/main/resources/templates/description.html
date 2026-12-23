@@ -18,7 +18,7 @@
       <h1 th:text="${title}">Resource</h1>
       <p><a th:href="${documentUri}" th:text="${documentUri}">document</a></p>
       <p th:if="${!types.isEmpty()}">
-        Type: <span th:each="type, iter : ${types}" th:text="${type} + (${!iter.last} ? ', ' : '')">type</span>
+        <th:block th:text="${texts.typeLabel}">Type:</th:block> <span th:each="type, iter : ${types}" th:text="${type} + (${!iter.last} ? ', ' : '')">type</span>
       </p>
     </header>
     <main><section th:if="${statusBanner != null}" class="status-banner">
@@ -44,7 +44,7 @@
                 <a th:if="${value.link != null and value.image == null}" th:href="${value.link}" th:text="${value.text}">value</a>
                 <a th:if="${value.image != null}" th:href="${value.link}"><img th:src="${value.image}" th:alt="${value.alt}"></a>
                 <span th:if="${value.link == null}" th:text="${value.text}">value</span>
-                <a th:if="${value.map != null}" th:href="${value.map}">View on map</a>
+                <a th:if="${value.map != null}" th:href="${value.map}"><th:block th:text="${texts.viewOnMapLabel}">View on map</th:block></a>
                 <div th:if="${value.mapIsland}" id="map" class="map-island" th:attr="data-tiles=${mapTileUrl}"></div>
                 <th:block th:if="${value.members != null}"><span th:each="member, memberIter : ${value.members}"><a th:href="${member.link}" th:text="${member.text}">member</a><span th:if="${!memberIter.last}">, </span></span></th:block>
                 <ul th:if="${value.nested != null}">
@@ -59,12 +59,12 @@
         </tbody>
       </table>
       <section th:if="${isList}">
-        <h2>Collection</h2>
+        <h2><th:block th:text="${texts.collectionLabel}">Collection</th:block></h2>
         <form th:if="${listSearchable}" method="get" th:action="${documentUri}">
           <input th:if="${listProperty != null}" type="hidden" name="_property" th:value="${listProperty}">
           <input th:if="${listInverse != null}" type="hidden" name="_inverse" th:value="${listInverse}">
-          <label>Search this list: <input type="search" name="_search" th:value="${searchKeyword}"></label>
-          <button type="submit">Search</button>
+          <label><th:block th:text="${texts.listSearchLabel}">Search this list:</th:block> <input type="search" name="_search" th:value="${searchKeyword}"></label>
+          <button type="submit"><th:block th:text="${texts.searchLabel}">Search</th:block></button>
         </form>
         <ul>
           <li th:each="member : ${members}">
@@ -73,13 +73,13 @@
         </ul>
       </section>
       <nav th:if="${!listLinks.isEmpty()}">
-        <h2>Lists</h2>
+        <h2><th:block th:text="${texts.listsLabel}">Lists</th:block></h2>
         <ul>
           <li th:each="link : ${listLinks}"><a th:href="${link}" th:text="${link}">list</a></li>
         </ul>
       </nav>
       <nav th:if="${!inverseRelations.isEmpty()}">
-        <h2>Incoming relations</h2>
+        <h2><th:block th:text="${texts.inverseRelationsLabel}">Incoming relations</th:block></h2>
         <ul>
           <li th:each="relation : ${inverseRelations}">
             <a th:href="${relation.url}" th:text="${relation.predicate}">predicate</a>:
@@ -88,11 +88,11 @@
         </ul>
       </nav>
       <section th:if="${!hierarchy.isEmpty()}">
-        <h2>Hierarchy</h2>
+        <h2><th:block th:text="${texts.hierarchyLabel}">Hierarchy</th:block></h2>
         <ul th:replace="~{hierarchy :: tree(nodes=${hierarchy})}"></ul>
       </section>
       <nav th:if="${!distributions.isEmpty()}">
-        <h2>Also available as</h2>
+        <h2><th:block th:text="${texts.distributionsLabel}">Also available as</th:block></h2>
         <ul>
           <li th:each="distribution : ${distributions}">
             <a th:href="${distribution.url}" th:text="${distribution.label}">distribution</a>
@@ -110,7 +110,7 @@
            (FR-HTML-12, phase 2, ADR 0100): the per-term "Status:"/"Successor:" words are the same
            interface texts of the negotiated page language as the document-level banner. */-->
       <nav th:if="${!fragments.isEmpty()}">
-        <h2>Fragments</h2>
+        <h2><th:block th:text="${texts.fragmentsLabel}">Fragments</th:block></h2>
         <ul>
           <li th:each="fragment : ${fragments}">
             <a th:href="${fragment.uri}" th:text="${fragment.label}">fragment</a><span th:if="${fragment.statusBanner != null}" class="fragment-status"> (<th:block th:text="${fragment.statusBanner.statusLabel}">Status:</th:block> <span th:each="status, iter : ${fragment.statusBanner.statuses}"><a th:if="${status.link != null}" th:href="${status.link}" th:text="${status.text}">status</a><span th:if="${status.link == null}" th:text="${status.text}">status</span><span th:if="${!iter.last}">, </span></span><span th:if="${fragment.statusBanner.successor != null}">; <th:block th:text="${fragment.statusBanner.successorLabel}">Successor:</th:block> <a th:href="${fragment.statusBanner.successor.link}" th:text="${fragment.statusBanner.successor.text}">successor</a></span>)</span>
@@ -119,7 +119,7 @@
       </nav>
     </main>
     <footer th:if="${licence != null}">
-      Licence: <a th:href="${licence}" th:text="${licence}">licence</a>
+      <th:block th:text="${texts.licenceLabel}">Licence:</th:block> <a th:href="${licence}" th:text="${licence}">licence</a>
     </footer>
   </vl-page>
 

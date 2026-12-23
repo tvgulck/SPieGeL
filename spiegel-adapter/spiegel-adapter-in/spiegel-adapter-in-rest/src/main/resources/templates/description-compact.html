@@ -21,7 +21,7 @@
     <header>
       <h1 th:text="${title}">Resource</h1>
       <p th:if="${!types.isEmpty()}">
-        Type: <span th:each="type, iter : ${types}" th:text="${type} + (${!iter.last} ? ', ' : '')">type</span>
+        <th:block th:text="${texts.typeLabel}">Type:</th:block> <span th:each="type, iter : ${types}" th:text="${type} + (${!iter.last} ? ', ' : '')">type</span>
       </p>
     </header>
     <main><section th:if="${statusBanner != null}" class="status-banner">
@@ -48,7 +48,7 @@
         </tbody>
       </table>
       <section th:if="${isList}">
-        <h2>Collection</h2>
+        <h2><th:block th:text="${texts.collectionLabel}">Collection</th:block></h2>
         <ul>
           <li th:each="member : ${members}">
             <a th:href="${member.uri}" th:text="${member.label}">member</a>
@@ -63,7 +63,7 @@
            "Status:"/"Successor:" words are the same interface texts of the negotiated page
            language as the document-level banner. */-->
       <nav th:if="${!fragments.isEmpty()}">
-        <h2>Fragments</h2>
+        <h2><th:block th:text="${texts.fragmentsLabel}">Fragments</th:block></h2>
         <ul>
           <li th:each="fragment : ${fragments}">
             <a th:href="${fragment.uri}" th:text="${fragment.label}">fragment</a><span th:if="${fragment.statusBanner != null}" class="fragment-status"> (<th:block th:text="${fragment.statusBanner.statusLabel}">Status:</th:block> <span th:each="status, iter : ${fragment.statusBanner.statuses}"><a th:if="${status.link != null}" th:href="${status.link}" th:text="${status.text}">status</a><span th:if="${status.link == null}" th:text="${status.text}">status</span><span th:if="${!iter.last}">, </span></span><span th:if="${fragment.statusBanner.successor != null}">; <th:block th:text="${fragment.statusBanner.successorLabel}">Successor:</th:block> <a th:href="${fragment.statusBanner.successor.link}" th:text="${fragment.statusBanner.successor.text}">successor</a></span>)</span>
@@ -72,7 +72,7 @@
       </nav>
     </main>
     <footer th:if="${licence != null}">
-      Licence: <a th:href="${licence}" th:text="${licence}">licence</a>
+      <th:block th:text="${texts.licenceLabel}">Licence:</th:block> <a th:href="${licence}" th:text="${licence}">licence</a>
     </footer>
   </vl-page>
 </body>

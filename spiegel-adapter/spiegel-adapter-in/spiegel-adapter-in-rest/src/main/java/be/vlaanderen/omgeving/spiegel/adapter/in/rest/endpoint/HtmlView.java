@@ -105,6 +105,19 @@ import org.apache.jena.vocabulary.SKOS;
  * 072, so a page whose negotiated language has no bundle — the default language among them —
  * renders byte-identical to before; the banner model carries the resolved labels as {@code
  * statusLabel} and {@code successorLabel} for the templates.
+ *
+ * <p>Feature 074 (FR-HTML-12, interface texts phase 2, ADR 0102): the remaining fixed labels of the
+ * description templates — {@code Type:}, {@code View on map}, {@code Collection}, {@code Search
+ * this list:}, {@code Search}, {@code Lists}, {@code Incoming relations}, {@code Hierarchy}, {@code
+ * Also available as}, {@code Fragments} and {@code Licence:} — follow the same page language. The
+ * full {@code of} overload resolves them once per page and carries them on the view as the {@code
+ * texts} map ({@code typeLabel}, {@code viewOnMapLabel}, {@code collectionLabel}, {@code
+ * listSearchLabel}, {@code searchLabel}, {@code listsLabel}, {@code inverseRelationsLabel}, {@code
+ * hierarchyLabel}, {@code distributionsLabel}, {@code fragmentsLabel}, {@code licenceLabel}), which
+ * the templates render through {@code th:block} — stripped without a trace, so the base-bundle
+ * words keep every existing page byte-identical. Every overload chains to the full one, so the
+ * dataset description and the SPARQL result pages, which hardcode {@code pageLang} {@code "nl"},
+ * keep the current words.
  */
 public final class HtmlView {
 
@@ -475,6 +488,27 @@ public final class HtmlView {
     // holds the current words, so a page in a language without a bundle — the default language
     // among them — renders byte-identical to before feature 072.
     InterfaceTexts texts = InterfaceTexts.of(pageLang);
+    // Feature 074 (FR-HTML-12, interface texts phase 2, ADR 0102): the remaining fixed labels of
+    // the description templates — the block titles and field labels — are interface texts of the
+    // page language too. They are resolved here once per page and carried on the view as one map,
+    // so every handler that renders a description template through this view (the document
+    // endpoint, the dataset description and the SPARQL result pages) serves them in the page's
+    // language; the base bundle holds the current words, so those pages render byte-identical
+    // while their language resolves to it. Every key is always present: SpEL map access fails on
+    // absent keys.
+    Map<String, String> textLabels = new LinkedHashMap<>();
+    textLabels.put("typeLabel", texts.text(InterfaceTexts.TYPE_LABEL));
+    textLabels.put("viewOnMapLabel", texts.text(InterfaceTexts.VIEW_ON_MAP_LABEL));
+    textLabels.put("collectionLabel", texts.text(InterfaceTexts.COLLECTION_LABEL));
+    textLabels.put("listSearchLabel", texts.text(InterfaceTexts.LIST_SEARCH_LABEL));
+    textLabels.put("searchLabel", texts.text(InterfaceTexts.SEARCH_LABEL));
+    textLabels.put("listsLabel", texts.text(InterfaceTexts.LISTS_LABEL));
+    textLabels.put("inverseRelationsLabel", texts.text(InterfaceTexts.INVERSE_RELATIONS_LABEL));
+    textLabels.put("hierarchyLabel", texts.text(InterfaceTexts.HIERARCHY_LABEL));
+    textLabels.put("distributionsLabel", texts.text(InterfaceTexts.DISTRIBUTIONS_LABEL));
+    textLabels.put("fragmentsLabel", texts.text(InterfaceTexts.FRAGMENTS_LABEL));
+    textLabels.put("licenceLabel", texts.text(InterfaceTexts.LICENCE_LABEL));
+    view.put("texts", textLabels);
     List<String> priority = languages == null ? List.of() : languages;
     Resource root = model.createResource(rootUri);
     view.put("title", labelOf(model, root, priority, vocabularyLabels, prefixes));
