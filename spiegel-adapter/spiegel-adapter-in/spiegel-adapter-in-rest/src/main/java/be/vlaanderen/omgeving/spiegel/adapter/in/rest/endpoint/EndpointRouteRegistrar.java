@@ -10,6 +10,7 @@ import be.vlaanderen.omgeving.spiegel.adapter.in.rest.tenant.TenantRequestCondit
 import be.vlaanderen.omgeving.spiegel.application.port.in.GetResourceUseCase;
 import be.vlaanderen.omgeving.spiegel.application.port.out.DescriptionCache;
 import be.vlaanderen.omgeving.spiegel.application.port.out.SearchPort;
+import be.vlaanderen.omgeving.spiegel.application.service.CrossSourceSearchService;
 import jakarta.servlet.http.HttpServletRequest;
 import java.lang.reflect.Method;
 import java.util.Map;
@@ -45,6 +46,7 @@ public class EndpointRouteRegistrar implements SmartInitializingSingleton {
   private final MetricsRecorder metricsRecorder;
   private final Map<String, DataSourceBinding> dataSources;
   private final Map<String, SearchPort> searchPorts;
+  private final Map<String, CrossSourceSearchService> crossSourceSearchServices;
 
   public EndpointRouteRegistrar(
       @Qualifier("requestMappingHandlerMapping") RequestMappingHandlerMapping handlerMapping,
@@ -55,7 +57,8 @@ public class EndpointRouteRegistrar implements SmartInitializingSingleton {
       DeploymentInfo deploymentInfo,
       MetricsRecorder metricsRecorder,
       ObjectProvider<Map<String, DataSourceBinding>> dataSources,
-      ObjectProvider<Map<String, SearchPort>> searchPorts) {
+      ObjectProvider<Map<String, SearchPort>> searchPorts,
+      ObjectProvider<Map<String, CrossSourceSearchService>> crossSourceSearchServices) {
     this.handlerMapping = handlerMapping;
     this.configuration = configuration;
     this.templateEngine = templateEngine;
@@ -65,6 +68,7 @@ public class EndpointRouteRegistrar implements SmartInitializingSingleton {
     this.metricsRecorder = metricsRecorder;
     this.dataSources = dataSources.getIfAvailable(Map::of);
     this.searchPorts = searchPorts.getIfAvailable(Map::of);
+    this.crossSourceSearchServices = crossSourceSearchServices.getIfAvailable(Map::of);
   }
 
   @Override
@@ -303,15 +307,21 @@ public class EndpointRouteRegistrar implements SmartInitializingSingleton {
    * endpoint's data source through its own full-text index, behind the {@link SearchPort} the
    * bootstrap wired for this tenant and endpoint (keyed {@code tenantId:endpointPath}, like the
    * query catalog). The handler gets the endpoint's data-source binding for its time-out and result
-   * ceiling; without a data source or port the page answers that search is unavailable.
+   * ceiling; without a data source or port the page answers that search is unavailable. When the
+   * tenant names several data sources (FR-SRCH-02, feature 054, ADR 0082), the bootstrap also wired
+   * a {@link CrossSourceSearchService} under the same key and the handler merges the sources' hits
+   * through it instead; the fan-out stays in the application service.
    */
   private void registerSearch(TenantConfiguration tenant, EndpointConfiguration endpoint) {
     String dataSourceName =
         endpoint.dataSource() != null ? endpoint.dataSource() : tenant.defaultDataSource();
     DataSourceBinding binding = dataSourceName != null ? dataSources.get(dataSourceName) : null;
     SearchPort searchPort = searchPorts.get(tenant.id() + ":" + endpoint.path());
+    CrossSourceSearchService crossSourceSearch =
+        crossSourceSearchServices.get(tenant.id() + ":" + endpoint.path());
     SearchEndpointHandler handler =
-        new SearchEndpointHandler(tenant, endpoint, binding, searchPort, templateEngine);
+        new SearchEndpointHandler(
+            tenant, endpoint, binding, searchPort, templateEngine, crossSourceSearch);
     Method method =
         ReflectionUtils.findMethod(SearchEndpointHandler.class, "serve", HttpServletRequest.class);
     RequestMappingInfo info =

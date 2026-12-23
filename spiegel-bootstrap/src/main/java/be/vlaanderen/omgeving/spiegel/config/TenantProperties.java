@@ -178,6 +178,9 @@ import java.util.Map;
  *     036 appended after {@code portalEntries}) as ONE component (the {@link
  *     SearchSettingsProperties} group record), so every existing positional argument keeps its
  *     meaning.
+ *     <p>Within the group record, feature 054 (FR-SRCH-02) appended {@code sources} and {@code
+ *     maxMergedResults} after {@code maxResults}, so every existing positional argument of the
+ *     group keeps its meaning too.
  * @param eventPublishing the tenant's event publishing settings (FR-ES-01, feature 044, phase 1
  *     write side): whether the moves and removals that SPieGeL detects in the data are published to
  *     the domain's event stream, each POSTed as a small JSON document to the {@code inbox-url}; may
@@ -305,7 +308,7 @@ public record TenantProperties(
       distributions = new DistributionsProperties(List.of());
     }
     if (searchSettings == null) {
-      searchSettings = new SearchSettingsProperties(null, null);
+      searchSettings = new SearchSettingsProperties(null, null, List.of(), null);
     }
   }
 
@@ -476,17 +479,30 @@ public record TenantProperties(
   public record EventStreamProperties(String query, Integer maxEvents) {}
 
   /**
-   * The keyword-search settings of a tenant (FR-SRCH-01, feature 035): the query template that runs
-   * the data source's own full-text index behind the search port, with the {@code {query}}
-   * placeholder (inside a double-quoted string literal) replaced by the escaped keyword, and the
-   * maximum number of results per search. Both may be omitted; the bootstrap applies the defaults
-   * (the Virtuoso {@code bif:contains} template on labels, 50 results).
+   * The keyword-search settings of a tenant (FR-SRCH-01, feature 035; FR-SRCH-02, feature 054): the
+   * query template that runs the data source's own full-text index behind the search port, with the
+   * {@code {query}} placeholder (inside a double-quoted string literal) replaced by the escaped
+   * keyword, and the maximum number of results per search. All may be omitted; the bootstrap
+   * applies the defaults (the Virtuoso {@code bif:contains} template on labels, 50 results).
+   *
+   * <p>When {@code sources} names several data sources (FR-SRCH-02, feature 054, ADR 0082), one
+   * search request queries all of them and merges their hits — deduplicated by resource IRI, at
+   * most {@code maxMergedResults} — instead of only the endpoint's data source; a source that fails
+   * or times out is skipped, metered and logged. With no {@code sources} the behaviour is exactly
+   * feature 035's.
    *
    * @param queryTemplate the search query template with the {@code {query}} placeholder; the
    *     shipped default when omitted
-   * @param maxResults the maximum number of results per search; 50 when omitted
+   * @param maxResults the maximum number of results per search; 50 when omitted. In cross-source
+   *     search (feature 054) it is also each source's own ceiling on the hits it contributes
+   * @param sources the names of the data sources one search request queries and merges (FR-SRCH-02,
+   *     feature 054); empty when omitted, which keeps the single-source behaviour of feature 035
+   * @param maxMergedResults the maximum number of merged hits of a cross-source search (feature
+   *     054); the tenant's {@code maxResults} when omitted, so the bound preserves the
+   *     single-source ceiling
    */
-  public record SearchSettingsProperties(String queryTemplate, Integer maxResults) {}
+  public record SearchSettingsProperties(
+      String queryTemplate, Integer maxResults, List<String> sources, Integer maxMergedResults) {}
 
   /**
    * The event publishing settings of a tenant (FR-ES-01, feature 044, phase 1 write side): when

@@ -286,15 +286,24 @@ spiegel:
       # event-stream:
       #   query: "SELECT ?s ?date ?type WHERE { { ?s <http://purl.org/dc/terms/isReplacedBy> ?r . BIND(\"move\" AS ?type) OPTIONAL { ?s <http://purl.org/dc/terms/modified> ?date } } UNION { ?s <https://w3id.org/spiegel/ns/removed> ?date . BIND(\"removal\" AS ?type) } } ORDER BY DESC(?date)"
       #   max-events: 50
-      # Keyword-search settings (feature 035, FR-SRCH-01): the query template that runs the data
-      # source's own full-text index behind the search port, with the '{query}' placeholder (inside
-      # a double-quoted string literal) replaced by the escaped keyword, and the maximum number of
-      # results per search (default 50). The shipped default uses the Virtuoso full-text predicate
-      # bif:contains on rdfs:label; another store configures its own template. Only read on the
-      # tenant that has the search endpoint.
+      # Keyword-search settings (feature 035, FR-SRCH-01; feature 054, FR-SRCH-02): the query
+      # template that runs the data source's own full-text index behind the search port, with the
+      # '{query}' placeholder (inside a double-quoted string literal) replaced by the escaped
+      # keyword, and the maximum number of results per search (default 50). The shipped default
+      # uses the Virtuoso full-text predicate bif:contains on rdfs:label; another store configures
+      # its own template. Only read on the tenant that has the search endpoint.
+      # When 'sources' names several data sources (feature 054, FR-SRCH-02, ADR 0082), one search
+      # request queries all of them and merges their hits — deduplicated by resource IRI, in
+      # source order, at most 'max-merged-results' (default: the tenant's max-results) — instead
+      # of only the endpoint's data source. Each source is queried with its own time-out; a source
+      # that fails or times out is skipped, metered on spiegel.search.source_failures and logged,
+      # rather than failing the whole request. With no 'sources', the behaviour is exactly
+      # feature 035's.
       # search-settings:
       #   query-template: "SELECT ?s ?label WHERE { ?s <http://www.w3.org/2000/01/rdf-schema#label> ?label . ?label <http://www.openlinksw.com/schemas/bif#contains> \"'{query}'\" } ORDER BY ?s"
       #   max-results: 50
+      #   sources: ["catalogue", "thesaurus"]
+      #   max-merged-results: 50
       # Event publishing settings (feature 044, FR-ES-01 phase 1 write side): when enabled, the
       # moves and removals that SPieGeL detects in the data (a dct:isReplacedBy or owl:sameAs
       # triple, a spiegel:removed tombstone) are published to this domain's event stream — each

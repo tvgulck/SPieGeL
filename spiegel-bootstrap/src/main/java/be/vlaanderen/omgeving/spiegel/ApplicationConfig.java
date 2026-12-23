@@ -26,6 +26,7 @@ import be.vlaanderen.omgeving.spiegel.application.port.out.EventPublisher;
 import be.vlaanderen.omgeving.spiegel.application.port.out.NoOpEventPublisher;
 import be.vlaanderen.omgeving.spiegel.application.port.out.ResourceRepository;
 import be.vlaanderen.omgeving.spiegel.application.port.out.SearchPort;
+import be.vlaanderen.omgeving.spiegel.application.service.CrossSourceSearchService;
 import be.vlaanderen.omgeving.spiegel.application.service.DescriptionCeiling;
 import be.vlaanderen.omgeving.spiegel.application.service.GetResourceService;
 import be.vlaanderen.omgeving.spiegel.cache.CacheRefresher;
@@ -41,6 +42,7 @@ import be.vlaanderen.omgeving.spiegel.health.DataSourceHealthIndicator;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.net.URI;
 import java.time.Clock;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -63,6 +65,12 @@ public class ApplicationConfig {
    * The default maximum number of results of one caller's query (NFR-OPS-02, ADR 0011, decision 9).
    */
   private static final int MAX_QUERY_RESULTS = 10_000;
+
+  /** The counter of skipped cross-source search sources, tagged by tenant and source (ADR 0082). */
+  private static final String SEARCH_SOURCE_FAILURES_METER = "spiegel.search.source_failures";
+
+  private static final org.slf4j.Logger log =
+      org.slf4j.LoggerFactory.getLogger(ApplicationConfig.class);
 
   private final SpiegelProperties properties;
 
@@ -395,21 +403,28 @@ public class ApplicationConfig {
   }
 
   /**
-   * Maps the tenant's keyword-search settings (FR-SRCH-01, feature 035) to the web adapter's type:
-   * the query template that runs the data source's own full-text index and the maximum number of
-   * results per search; the shipped defaults when the tenant configures none. An invalid bound
-   * fails the boot here, at the mapping, like an invalid hierarchy setting.
+   * Maps the tenant's keyword-search settings (FR-SRCH-01, feature 035; FR-SRCH-02, feature 054) to
+   * the web adapter's type: the query template that runs the data source's own full-text index, the
+   * maximum number of results per search, the data sources a cross-source search merges, and the
+   * bound on the merged hits; the shipped defaults when the tenant configures none. An invalid
+   * bound fails the boot here, at the mapping, like an invalid hierarchy setting. When the tenant
+   * names sources but no merged bound, the merged bound defaults to the tenant's own {@code
+   * maxResults}, so the ceiling preserves the single-source behaviour.
    */
   private static TenantConfiguration.SearchSettings searchSettingsOf(TenantProperties tenant) {
     TenantProperties.SearchSettingsProperties searchSettings = tenant.searchSettings();
     if (searchSettings == null) {
       return TenantConfiguration.SearchSettings.DEFAULT;
     }
-    return new TenantConfiguration.SearchSettings(
-        searchSettings.queryTemplate(),
+    int maxResults =
         searchSettings.maxResults() != null
             ? searchSettings.maxResults()
-            : TenantConfiguration.SearchSettings.DEFAULT_MAX_RESULTS);
+            : TenantConfiguration.SearchSettings.DEFAULT_MAX_RESULTS;
+    return new TenantConfiguration.SearchSettings(
+        searchSettings.queryTemplate(),
+        maxResults,
+        searchSettings.sources() != null ? searchSettings.sources() : List.of(),
+        searchSettings.maxMergedResults() != null ? searchSettings.maxMergedResults() : maxResults);
   }
 
   /**
@@ -714,6 +729,93 @@ public class ApplicationConfig {
                           }
                         }));
     return ports;
+  }
+
+  /**
+   * The cross-source search of every configured {@code search} endpoint whose tenant names several
+   * data sources (FR-SRCH-02, feature 054, ADR 0082), keyed by {@code tenantName:endpointPath} like
+   * the search ports: one {@link CrossSourceSearchService} per endpoint that fans one keyword out
+   * to the named sources — each through its own {@link SparqlSearchPort} on that source's URL and
+   * credentials, with that source's own time-out and the tenant's per-search result ceiling as its
+   * ceiling — and merges the hits, deduplicated by resource IRI, bounded by the tenant's merged
+   * maximum. A source that fails or times out is skipped and metered on the counter {@code
+   * spiegel.search.source_failures} (tagged by tenant and source) and logged, rather than failing
+   * the whole request. A named source that is not a configured SPARQL data source is skipped at
+   * boot with a warning. A tenant that names no sources gets no service here, and its search
+   * behaves exactly as feature 035 wired it.
+   */
+  @Bean
+  Map<String, CrossSourceSearchService> crossSourceSearchServices(
+      be.vlaanderen.omgeving.spiegel.application.port.out.SecretStore secretStore,
+      ObjectProvider<MeterRegistry> meterRegistry) {
+    MeterRegistry registry = meterRegistry.getIfAvailable();
+    Map<String, CrossSourceSearchService> services = new HashMap<>();
+    properties
+        .tenants()
+        .forEach(
+            (tenantName, tenant) ->
+                endpointsOf(tenant)
+                    .forEach(
+                        (endpointName, endpoint) -> {
+                          if (endpoint.kind() == EndpointProperties.Kind.SEARCH) {
+                            TenantConfiguration.SearchSettings settings = searchSettingsOf(tenant);
+                            if (!settings.sources().isEmpty()) {
+                              List<CrossSourceSearchService.Source> sources = new ArrayList<>();
+                              settings
+                                  .sources()
+                                  .forEach(
+                                      sourceName -> {
+                                        DataSourceProperties dataSource =
+                                            properties.dataSources().get(sourceName);
+                                        if (dataSource != null
+                                            && "sparql".equals(dataSource.kind())) {
+                                          sources.add(
+                                              new CrossSourceSearchService.Source(
+                                                  sourceName,
+                                                  new SparqlSearchPort(
+                                                      dataSource.url(),
+                                                      settings.queryTemplate(),
+                                                      null,
+                                                      dataSource.levelCredentialKeys(),
+                                                      dataSource.credentialKey(),
+                                                      secretStore),
+                                                  dataSource.timeout(),
+                                                  settings.maxResults()));
+                                        } else {
+                                          log.warn(
+                                              "Cross-source search of tenant {} skips source {}:"
+                                                  + " not a configured SPARQL data source",
+                                              tenantName,
+                                              sourceName);
+                                        }
+                                      });
+                              services.put(
+                                  tenantName + ":" + endpoint.path(),
+                                  new CrossSourceSearchService(
+                                      sources,
+                                      settings.maxMergedResults(),
+                                      (sourceName, failure) -> {
+                                        log.warn(
+                                            "Cross-source search of tenant {} skips failed source"
+                                                + " {}: {}",
+                                            tenantName,
+                                            sourceName,
+                                            failure.getMessage());
+                                        if (registry != null) {
+                                          registry
+                                              .counter(
+                                                  SEARCH_SOURCE_FAILURES_METER,
+                                                  "tenant",
+                                                  tenantName,
+                                                  "source",
+                                                  sourceName)
+                                              .increment();
+                                        }
+                                      }));
+                            }
+                          }
+                        }));
+    return services;
   }
 
   /**

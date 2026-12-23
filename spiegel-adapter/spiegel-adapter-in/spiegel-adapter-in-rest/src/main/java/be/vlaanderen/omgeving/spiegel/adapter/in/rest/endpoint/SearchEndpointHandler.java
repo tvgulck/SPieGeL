@@ -6,6 +6,7 @@ import be.vlaanderen.omgeving.spiegel.adapter.in.rest.configuration.TenantConfig
 import be.vlaanderen.omgeving.spiegel.adapter.in.rest.model.exception.NotAcceptableException;
 import be.vlaanderen.omgeving.spiegel.application.port.out.SearchHit;
 import be.vlaanderen.omgeving.spiegel.application.port.out.SearchPort;
+import be.vlaanderen.omgeving.spiegel.application.service.CrossSourceSearchService;
 import be.vlaanderen.omgeving.spiegel.model.UserContext;
 import jakarta.servlet.http.HttpServletRequest;
 import java.nio.charset.StandardCharsets;
@@ -41,6 +42,15 @@ import org.thymeleaf.spring6.SpringTemplateEngine;
  * template the policy rejects — the HTML page says clearly that search is unavailable and an RDF
  * request gets the {@code 404} problem (feature 035, ADR 0062). The page language is negotiated
  * like any HTML page (feature 012).
+ *
+ * <p>When the tenant names several data sources in its search settings (FR-SRCH-02, feature 054,
+ * ADR 0082), the bootstrap wires a {@link CrossSourceSearchService} for this endpoint and the
+ * handler asks it instead of the single port: one request queries all the named sources and merges
+ * their hits — deduplicated by resource IRI, in source order, bounded by the tenant's merged
+ * maximum. The fan-out itself lives in the application service, not in this handler; a source that
+ * fails or times out is skipped there, metered and logged, so one failing source never breaks the
+ * response — the search fails only when every source failed. With no sources named, no service is
+ * wired and the behaviour is exactly feature 035's.
  */
 public class SearchEndpointHandler {
 
@@ -48,6 +58,7 @@ public class SearchEndpointHandler {
   private final EndpointConfiguration endpoint;
   private final DataSourceBinding binding;
   private final SearchPort searchPort;
+  private final CrossSourceSearchService crossSourceSearch;
   private final ContentNegotiator negotiator = new ContentNegotiator();
   private final LanguageNegotiator languageNegotiator = new LanguageNegotiator();
   private final SpringTemplateEngine templateEngine;
@@ -70,12 +81,14 @@ public class SearchEndpointHandler {
       EndpointConfiguration endpoint,
       DataSourceBinding binding,
       SearchPort searchPort,
-      SpringTemplateEngine templateEngine) {
+      SpringTemplateEngine templateEngine,
+      CrossSourceSearchService crossSourceSearch) {
     this.tenant = tenant;
     this.endpoint = endpoint;
     this.binding = binding;
     this.searchPort = searchPort;
     this.templateEngine = templateEngine;
+    this.crossSourceSearch = crossSourceSearch;
   }
 
   /** Handles a request for this search endpoint. */
@@ -161,10 +174,18 @@ public class SearchEndpointHandler {
 
   /**
    * Whether this endpoint cannot search: no data source or no search port is configured for it, or
-   * the configured query template fails the query policy (ADR 0011).
+   * the configured query template fails the query policy (ADR 0011). In cross-source mode (feature
+   * 054) the endpoint's own binding is irrelevant: search is unavailable only when the wired
+   * service has no resolvable source or the template fails the policy.
    */
   private boolean unavailable() {
-    return binding == null || searchPort == null || !templateAllowed();
+    if (!templateAllowed()) {
+      return true;
+    }
+    if (crossSourceSearch != null) {
+      return crossSourceSearch.sources().isEmpty();
+    }
+    return binding == null || searchPort == null;
   }
 
   /**
@@ -193,12 +214,22 @@ public class SearchEndpointHandler {
     return outcomeCache.computeIfAbsent(keyword, this::runSearch);
   }
 
-  /** Runs one keyword's search through the port, policy-checked template, at the public level. */
+  /**
+   * Runs one keyword's search through the port, policy-checked template, at the public level. In
+   * cross-source mode (feature 054) the application service fans the keyword out to the named
+   * sources and merges the hits; a source that failed is skipped there, and the search counts as
+   * failed only when every source failed.
+   */
   private SearchOutcome runSearch(String keyword) {
     try {
+      UserContext publicContext = UserContext.of("anonymous", Set.of());
+      if (crossSourceSearch != null) {
+        CrossSourceSearchService.Result result = crossSourceSearch.search(publicContext, keyword);
+        return new SearchOutcome(result.hits(), result.allFailed());
+      }
       List<SearchHit> hits =
           searchPort.search(
-              UserContext.of("anonymous", Set.of()),
+              publicContext,
               keyword,
               binding.timeout(),
               Math.min(tenant.searchSettings().maxResults(), binding.maxResults()));

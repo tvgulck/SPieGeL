@@ -165,6 +165,9 @@ import java.util.List;
  *     eventStream}</strong> (which feature 038 appended after {@code distributions}, which feature
  *     036 appended after {@code portalEntries}) as ONE component (the {@link SearchSettings} group
  *     record), so every existing positional argument keeps its meaning.
+ *     <p>Within the group record, feature 054 (FR-SRCH-02) appended {@code sources} and {@code
+ *     maxMergedResults} after {@code maxResults}, so every existing positional argument of the
+ *     group keeps its meaning too.
  * @param eventPublishing the tenant's event publishing settings (FR-ES-01, feature 044, phase 1
  *     write side): whether the moves and removals that SPieGeL detects in the data are published to
  *     the domain's event stream, and the inbox URL that receives them; {@link
@@ -675,21 +678,35 @@ public record TenantConfiguration(
   }
 
   /**
-   * The keyword-search settings of a tenant (FR-SRCH-01, feature 035): the query template that runs
-   * the data source's own full-text index behind the {@code SearchPort}, and the maximum number of
-   * results per search. The template holds a {@code {query}} placeholder — inside a double-quoted
-   * string literal, so the template still parses as SPARQL and the adapter can escape the caller's
-   * keyword into it — replaced by the escaped keyword at search time. The shipped default uses the
-   * Virtuoso full-text predicate {@code bif:contains} on {@code rdfs:label}; another store
-   * configures its own template. The template's first result variable is the matching subject,
-   * {@code ?label} its optional label, like the front-page blocks (FR-HTML-09).
+   * The keyword-search settings of a tenant (FR-SRCH-01, feature 035; FR-SRCH-02, feature 054): the
+   * query template that runs the data source's own full-text index behind the {@code SearchPort},
+   * and the maximum number of results per search. The template holds a {@code {query}} placeholder
+   * — inside a double-quoted string literal, so the template still parses as SPARQL and the adapter
+   * can escape the caller's keyword into it — replaced by the escaped keyword at search time. The
+   * shipped default uses the Virtuoso full-text predicate {@code bif:contains} on {@code
+   * rdfs:label}; another store configures its own template. The template's first result variable is
+   * the matching subject, {@code ?label} its optional label, like the front-page blocks
+   * (FR-HTML-09).
+   *
+   * <p>When {@code sources} names several data sources (FR-SRCH-02, feature 054, ADR 0082), one
+   * search request queries all of them through their own {@code SearchPort} and merges the hits —
+   * deduplicated by resource IRI, in source order, at most {@code maxMergedResults} — instead of
+   * only the endpoint's data source; a source that fails or times out is skipped, metered and
+   * logged. With an empty {@code sources} list the behaviour is exactly feature 035's.
    *
    * @param queryTemplate the search query template with the {@code {query}} placeholder; {@link
    *     #DEFAULT_QUERY_TEMPLATE} when the tenant configures none
    * @param maxResults the maximum number of results per search, between 1 and 10000; {@link
-   *     #DEFAULT_MAX_RESULTS} when the tenant configures none
+   *     #DEFAULT_MAX_RESULTS} when the tenant configures none. In cross-source search (feature 054)
+   *     it is also each source's own ceiling on the hits it contributes
+   * @param sources the names of the data sources one search request queries and merges (FR-SRCH-02,
+   *     feature 054); empty — the default — keeps the single-source behaviour of feature 035
+   * @param maxMergedResults the maximum number of merged hits of a cross-source search, between 1
+   *     and 10000 (feature 054); {@link #DEFAULT_MAX_MERGED_RESULTS} when the tenant configures
+   *     none, which preserves the single-source ceiling
    */
-  public record SearchSettings(String queryTemplate, int maxResults) {
+  public record SearchSettings(
+      String queryTemplate, int maxResults, List<String> sources, int maxMergedResults) {
 
     /**
      * The default search query template (FR-SRCH-01, feature 035): the resources whose {@code
@@ -703,9 +720,16 @@ public record TenantConfiguration(
     /** The default maximum number of search results (feature 035). */
     public static final int DEFAULT_MAX_RESULTS = 50;
 
+    /**
+     * The default maximum number of merged hits of a cross-source search (feature 054): the same
+     * ceiling as the single-source default, so the bound preserves today's behaviour.
+     */
+    public static final int DEFAULT_MAX_MERGED_RESULTS = DEFAULT_MAX_RESULTS;
+
     /** The search settings of a tenant that configures none. */
     public static final SearchSettings DEFAULT =
-        new SearchSettings(DEFAULT_QUERY_TEMPLATE, DEFAULT_MAX_RESULTS);
+        new SearchSettings(
+            DEFAULT_QUERY_TEMPLATE, DEFAULT_MAX_RESULTS, List.of(), DEFAULT_MAX_MERGED_RESULTS);
 
     public SearchSettings {
       queryTemplate =
@@ -713,6 +737,11 @@ public record TenantConfiguration(
       if (maxResults < 1 || maxResults > 10000) {
         throw new IllegalArgumentException(
             "search maxResults must be between 1 and 10000: " + maxResults);
+      }
+      sources = sources == null ? List.of() : List.copyOf(sources);
+      if (maxMergedResults < 1 || maxMergedResults > 10000) {
+        throw new IllegalArgumentException(
+            "search maxMergedResults must be between 1 and 10000: " + maxMergedResults);
       }
     }
   }
