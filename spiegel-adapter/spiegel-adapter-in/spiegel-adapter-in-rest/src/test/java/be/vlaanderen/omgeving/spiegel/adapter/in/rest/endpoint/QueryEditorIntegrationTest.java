@@ -20,6 +20,7 @@ import be.vlaanderen.omgeving.spiegel.adapter.in.rest.tenant.TenantResolver;
 import be.vlaanderen.omgeving.spiegel.application.port.out.QueryPort;
 import be.vlaanderen.omgeving.spiegel.application.port.out.QueryResult;
 import java.net.URI;
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
@@ -348,9 +349,16 @@ class QueryEditorIntegrationTest {
             .perform(get("/editor").with(serverName("federated.example.org")).accept("text/html"))
             .andExpect(status().isOk())
             .andReturn();
-    assertThat(result.getResponse().getContentAsString())
-        // the server-rendered list: each example with its name and its SPARQL
-        .contains("Example queries")
+    // Decoded as UTF-8 explicitly: the HTML answer is written as UTF-8 bytes while the content
+    // type carries no charset parameter, and the Dutch heading of feature 084 (ADR 0112) holds a
+    // non-ASCII typographic apostrophe — the default decoding would mojibake it.
+    String body = new String(result.getResponse().getContentAsByteArray(), StandardCharsets.UTF_8);
+    assertThat(body)
+        // the server-rendered list: each example with its name and its SPARQL; feature 084
+        // (ADR 0112): the default language nl renders the Dutch heading on purpose, the English
+        // word asserted absent too so the pin cannot pass vacuously
+        .contains("Voorbeeldquery’s")
+        .doesNotContain("Example queries")
         .contains("All triples")
         .contains("Every triple, 25 at a time")
         .contains("SELECT ?s ?p ?o WHERE { ?s ?p ?o } LIMIT 25")

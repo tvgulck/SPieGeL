@@ -273,7 +273,8 @@ class SearchIntegrationTest {
     // The results link to their subject URIs, labelled; a hit without a label shows its URI.
     assertThat(body).contains("href=\"" + BASE + "/id/catalogus/1\"").contains("Catalogue one");
     assertThat(body).contains("href=\"" + BASE + "/id/catalogus/2\"");
-    assertThat(body).contains("Results for");
+    // Feature 084 (ADR 0112): the default language nl renders the Dutch heading on purpose.
+    assertThat(body).contains("Resultaten voor").doesNotContain("Results for");
     // The form carries the searched keyword.
     assertThat(body).contains("name=\"q\"").contains("value=\"catalogue\"");
   }
@@ -288,7 +289,9 @@ class SearchIntegrationTest {
             .andReturn();
     String body = result.getResponse().getContentAsString();
     assertThat(body).contains("name=\"q\"");
-    assertThat(body).doesNotContain("Results for");
+    // Feature 084 (ADR 0112): absent in both the Dutch and the English word, so the negative pin
+    // cannot pass vacuously now that the default language renders Dutch.
+    assertThat(body).doesNotContain("Resultaten voor").doesNotContain("Results for");
   }
 
   @Test
@@ -333,7 +336,10 @@ class SearchIntegrationTest {
                     .accept("text/html"))
             .andExpect(status().isOk())
             .andReturn();
-    assertThat(result.getResponse().getContentAsString()).contains("Search could not be completed");
+    // Feature 084 (ADR 0112): the default language nl renders the Dutch note on purpose.
+    assertThat(result.getResponse().getContentAsString())
+        .contains("De zoekopdracht kon niet worden voltooid.")
+        .doesNotContain("Search could not be completed");
   }
 
   @Test
@@ -348,7 +354,11 @@ class SearchIntegrationTest {
             .andExpect(status().isOk())
             .andExpect(content().contentTypeCompatibleWith("text/html"))
             .andReturn();
-    assertThat(result.getResponse().getContentAsString()).contains("Search is unavailable");
+    // Feature 084 (ADR 0112): the default language nl renders the Dutch note on purpose (this
+    // tenant configures no languages, so the default is nl).
+    assertThat(result.getResponse().getContentAsString())
+        .contains("Zoeken is niet beschikbaar voor dit domein.")
+        .doesNotContain("Search is unavailable");
   }
 
   @Test

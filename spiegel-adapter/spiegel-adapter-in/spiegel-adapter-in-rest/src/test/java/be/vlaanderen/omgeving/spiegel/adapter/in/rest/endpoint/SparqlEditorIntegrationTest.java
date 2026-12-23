@@ -262,7 +262,12 @@ class SparqlEditorIntegrationTest {
             .andExpect(content().contentTypeCompatibleWith("text/html"))
             .andReturn();
     String body = result.getResponse().getContentAsString();
-    assertThat(body).contains("Example: Count by type").contains(SPARQL + "?query=");
+    // Feature 084 (ADR 0112): the default language nl renders the Dutch link prefix on purpose;
+    // the example's own name is tenant data and stays as configured.
+    assertThat(body)
+        .contains("Voorbeeld: Count by type")
+        .contains(SPARQL + "?query=")
+        .doesNotContain("Example: Count by type");
   }
 
   @Test

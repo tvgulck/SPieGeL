@@ -2,7 +2,7 @@
 <html th:attr="lang=${pageLang}" xmlns:th="http://www.thymeleaf.org">
 <head>
   <meta charset="utf-8">
-  <title th:text="'Search — ' + ${title}">Search</title>
+  <title th:text="${texts.searchLabel} + ' — ' + ${title}">Search</title>
   <meta name="viewport" content="width=device-width, initial-scale=1">
 </head>
 <body>
@@ -10,15 +10,15 @@
     <main>
       <h1 th:text="${title}">Domain</h1>
       <form method="get" th:attr="action=${searchUri}">
-        <label for="q">Search</label>
+        <label for="q"><th:block th:text="${texts.searchLabel}">Search</th:block></label>
         <input id="q" name="q" type="search" th:attr="value=${query}">
-        <button type="submit">Search</button>
+        <button type="submit"><th:block th:text="${texts.searchLabel}">Search</th:block></button>
       </form>
-      <p th:if="${unavailable}">Search is unavailable for this domain.</p>
+      <p th:if="${unavailable}"><th:block th:text="${texts.searchUnavailable}">Search is unavailable for this domain.</th:block></p>
       <section th:if="${searched and !unavailable}">
-        <h2 th:text="'Results for &quot;' + ${query} + '&quot;'">Results</h2>
-        <p th:if="${failed}">Search could not be completed.</p>
-        <p th:if="${!failed and results.isEmpty()}">No results.</p>
+        <h2 th:text="${texts.searchResultsFor} + ' &quot;' + ${query} + '&quot;'">Results</h2>
+        <p th:if="${failed}"><th:block th:text="${texts.searchFailed}">Search could not be completed.</th:block></p>
+        <p th:if="${!failed and results.isEmpty()}"><th:block th:text="${texts.searchNoResults}">No results.</th:block></p>
         <ul th:if="${!failed}">
           <li th:each="result : ${results}">
             <a th:href="${result.uri}" th:text="${result.label}">result</a>

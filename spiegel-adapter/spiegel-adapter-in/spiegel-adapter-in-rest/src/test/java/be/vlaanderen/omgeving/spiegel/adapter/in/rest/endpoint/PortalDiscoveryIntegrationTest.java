@@ -267,7 +267,12 @@ class PortalDiscoveryIntegrationTest {
             .andExpect(status().isOk())
             .andReturn();
     String body = result.getResponse().getContentAsString();
-    assertThat(body).contains("IMJV domain").contains("could not be loaded");
+    // Feature 084 (ADR 0112): the default language nl renders the Dutch note on purpose; the
+    // English words are asserted absent too, so the pin cannot pass vacuously.
+    assertThat(body)
+        .contains("IMJV domain")
+        .contains("kon niet worden geladen")
+        .doesNotContain("could not be loaded");
     assertThat(body).doesNotContain("Discovered domain");
   }
 

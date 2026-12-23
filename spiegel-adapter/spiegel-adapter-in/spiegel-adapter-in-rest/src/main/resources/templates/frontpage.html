@@ -34,11 +34,11 @@
       </section>
       <section th:each="block : ${blocks}" th:if="${block.failed}">
         <h2 th:text="${block.name}">Block</h2>
-        <p>Could not be loaded.</p>
+        <p><th:block th:text="${texts.blockFailed}">Could not be loaded.</th:block></p>
       </section>
     </main>
     <footer th:if="${licence != null}">
-      Licence: <a th:href="${licence}" th:text="${licence}">licence</a>
+      <th:block th:text="${texts.licenceLabel}">Licence:</th:block> <a th:href="${licence}" th:text="${licence}">licence</a>
     </footer>
   </vl-page>
 </body>

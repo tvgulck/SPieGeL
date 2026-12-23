@@ -377,9 +377,12 @@ class CrossSourceSearchIntegrationTest {
             .andExpect(status().isOk())
             .andReturn();
     String body = result.getResponse().getContentAsString();
-    // Source A still answers; source B failed and was skipped, not fatal.
+    // Source A still answers; source B failed and was skipped, not fatal. Feature 084 (ADR 0112):
+    // the note is absent in both the Dutch and the English word, so the negative pin cannot pass
+    // vacuously now that the default language renders Dutch.
     assertThat(body)
         .contains("href=\"" + BASE + "/id/catalogus/1\"")
+        .doesNotContain("De zoekopdracht kon niet worden voltooid.")
         .doesNotContain("Search could not be completed");
     assertThat(REPORTED_FAILURES).containsExactly("sourceB");
   }
@@ -396,7 +399,10 @@ class CrossSourceSearchIntegrationTest {
                     .accept("text/html"))
             .andExpect(status().isOk())
             .andReturn();
-    assertThat(result.getResponse().getContentAsString()).contains("Search could not be completed");
+    // Feature 084 (ADR 0112): the default language nl renders the Dutch note on purpose.
+    assertThat(result.getResponse().getContentAsString())
+        .contains("De zoekopdracht kon niet worden voltooid.")
+        .doesNotContain("Search could not be completed");
     assertThat(REPORTED_FAILURES).containsExactly("sourceA", "sourceB");
   }
 

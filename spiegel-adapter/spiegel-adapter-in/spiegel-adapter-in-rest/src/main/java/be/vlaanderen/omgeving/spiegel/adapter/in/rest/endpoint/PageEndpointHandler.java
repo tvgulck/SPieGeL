@@ -255,11 +255,22 @@ public class PageEndpointHandler implements AutoCloseable {
     return HeadContentLength.respond(response, request, model, variant.mediaType());
   }
 
-  /** The front-page template model: title, description, licence, page language and the links. */
+  /**
+   * The front-page template model: title, description, licence, page language and the links.
+   *
+   * <p>Feature 084 (FR-HTML-12, interface texts phase 3, ADR 0112): the fixed texts of the front
+   * page — the failed-block note, the licence label and the link labels — follow the negotiated
+   * page language through {@link InterfaceTexts}, carried on the view as the {@code texts} map and
+   * resolved into the link labels, the same mechanism feature 074 wired into {@link HtmlView}. The
+   * base bundle holds the current words, so a page in a language without a bundle renders
+   * byte-identical to before; since feature 078 (ADR 0106) the default language nl renders Dutch on
+   * purpose. Every key is always present: SpEL map access fails on absent keys.
+   */
   private Map<String, Object> frontPageModel(
       String pageUri, LanguageNegotiator.Selection language) {
     Map<String, Object> view = new LinkedHashMap<>();
     TenantConfiguration.DatasetMetadata dataset = tenant.dataset();
+    InterfaceTexts texts = InterfaceTexts.of(language.language());
     view.put("pageUri", pageUri);
     view.put("pageLang", language.language());
     view.put("title", dataset != null && dataset.title() != null ? dataset.title() : tenant.id());
@@ -269,7 +280,11 @@ public class PageEndpointHandler implements AutoCloseable {
     view.put(
         "licence",
         dataset != null && dataset.licence() != null ? dataset.licence().toString() : null);
-    view.put("links", linksOf());
+    Map<String, String> textLabels = new LinkedHashMap<>();
+    textLabels.put("blockFailed", texts.text(InterfaceTexts.BLOCK_FAILED));
+    textLabels.put("licenceLabel", texts.text(InterfaceTexts.LICENCE_LABEL));
+    view.put("texts", textLabels);
+    view.put("links", linksOf(texts));
     view.put("blocks", blocksOf());
     return view;
   }
@@ -531,29 +546,35 @@ public class PageEndpointHandler implements AutoCloseable {
 
   /**
    * The links of the front page: the dataset description, the SPARQL endpoints, the doc scheme and
-   * the tenant's example queries (FR-SPARQL-04), each opening in the editor through its URL.
+   * the tenant's example queries (FR-SPARQL-04), each opening in the editor through its URL. Since
+   * feature 084 (ADR 0112) the link labels are the interface texts of the negotiated page language;
+   * the example link's prefix and the example's name are joined with a single space, as before.
    */
-  private List<Map<String, String>> linksOf() {
+  private List<Map<String, String>> linksOf(InterfaceTexts texts) {
     List<Map<String, String>> links = new ArrayList<>();
-    links.add(link("Dataset description", tenant.base() + DatasetDescriptionHandler.PATH));
+    links.add(
+        link(
+            texts.text(InterfaceTexts.DATASET_DESCRIPTION_LABEL),
+            tenant.base() + DatasetDescriptionHandler.PATH));
     String sparqlPath = null;
     for (EndpointConfiguration e : tenant.endpoints()) {
       if (e.kind() == EndpointConfiguration.Kind.SPARQL) {
         sparqlPath = e.path();
-        links.add(link("SPARQL endpoint", tenant.base() + e.path()));
+        links.add(link(texts.text(InterfaceTexts.SPARQL_ENDPOINT_LABEL), tenant.base() + e.path()));
       }
       if (e.kind() == EndpointConfiguration.Kind.DOCUMENT) {
-        links.add(link("Documents", tenant.base() + e.path()));
+        links.add(link(texts.text(InterfaceTexts.DOCUMENTS_LABEL), tenant.base() + e.path()));
       }
       if (e.kind() == EndpointConfiguration.Kind.REDIRECT) {
-        links.add(link("Identifier redirects", tenant.base() + e.path()));
+        links.add(
+            link(texts.text(InterfaceTexts.IDENTIFIER_REDIRECTS_LABEL), tenant.base() + e.path()));
       }
     }
     if (sparqlPath != null) {
       for (TenantConfiguration.ExampleQuery example : tenant.examples()) {
         links.add(
             link(
-                "Example: " + example.name(),
+                texts.text(InterfaceTexts.EXAMPLE_QUERY_LABEL) + " " + example.name(),
                 tenant.base()
                     + sparqlPath
                     + "?query="

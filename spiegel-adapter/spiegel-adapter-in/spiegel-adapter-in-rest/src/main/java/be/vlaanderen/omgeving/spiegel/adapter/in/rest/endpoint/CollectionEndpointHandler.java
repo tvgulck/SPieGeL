@@ -598,6 +598,14 @@ public class CollectionEndpointHandler {
    * The template model of the collection page: the collection's label as the title and its members
    * as links, each with its label chosen by the tenant's language priority (FR-HTML-10/12), like on
    * a document page.
+   *
+   * <p>Feature 084 (FR-HTML-12, interface texts phase 3, ADR 0112): the fixed texts of the
+   * collection template — the members heading, the empty-collection note and the licence label —
+   * follow the negotiated page language through {@link InterfaceTexts}, carried on the view as the
+   * {@code texts} map, the same mechanism feature 074 wired into {@link HtmlView}. The base bundle
+   * holds the current words, so a page in a language without a bundle renders byte-identical to
+   * before; since feature 078 (ADR 0106) the default language nl renders Dutch on purpose. Every
+   * key is always present: SpEL map access fails on absent keys.
    */
   private Map<String, Object> collectionView(
       Model model, String resourceUri, List<Resource> members, String pageLang) {
@@ -610,6 +618,12 @@ public class CollectionEndpointHandler {
         "title",
         HtmlView.labelOf(model, collection, priority, vocabularyLabels, tenant.prefixes()));
     view.put("licence", licenceOfTenant());
+    InterfaceTexts texts = InterfaceTexts.of(pageLang);
+    Map<String, String> textLabels = new LinkedHashMap<>();
+    textLabels.put("membersLabel", texts.text(InterfaceTexts.MEMBERS_LABEL));
+    textLabels.put("collectionEmpty", texts.text(InterfaceTexts.COLLECTION_EMPTY));
+    textLabels.put("licenceLabel", texts.text(InterfaceTexts.LICENCE_LABEL));
+    view.put("texts", textLabels);
     List<Map<String, String>> memberViews = new ArrayList<>();
     for (Resource member : members) {
       if (!member.isURIResource()) {

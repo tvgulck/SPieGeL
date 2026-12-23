@@ -16,17 +16,17 @@
     </header>
     <main>
       <section>
-        <h2>Members</h2>
+        <h2><th:block th:text="${texts.membersLabel}">Members</th:block></h2>
         <ul th:if="${!members.isEmpty()}">
           <li th:each="member : ${members}">
             <a th:href="${member.uri}" th:text="${member.label}">member</a>
           </li>
         </ul>
-        <p th:if="${members.isEmpty()}">This collection has no members.</p>
+        <p th:if="${members.isEmpty()}"><th:block th:text="${texts.collectionEmpty}">This collection has no members.</th:block></p>
       </section>
     </main>
     <footer th:if="${licence != null}">
-      Licence: <a th:href="${licence}" th:text="${licence}">licence</a>
+      <th:block th:text="${texts.licenceLabel}">Licence:</th:block> <a th:href="${licence}" th:text="${licence}">licence</a>
     </footer>
   </vl-page>
 </body>

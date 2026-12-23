@@ -25,6 +25,15 @@ import java.util.ResourceBundle;
  * resolves to the base bundle; every other language without its own bundle still does, and every
  * fallback rule below is unchanged.
  *
+ * <p>Feature 084 (FR-HTML-12, interface texts phase 3, ADR 0112): the fixed texts of the remaining
+ * templates — the collection, front page, portal, search, editor and error pages — become interface
+ * texts of the negotiated page language too, resolved by each of those handlers from {@code
+ * InterfaceTexts.of(pageLang)} and carried on the handler's model as a {@code texts} map, the same
+ * mechanism feature 074 wired into {@code HtmlView} for the description templates. The new keys are
+ * the words those templates showed before this feature; the base bundle holds them, so a page whose
+ * negotiated language has no bundle renders byte-identical to before, and the {@code nl} bundle
+ * renders Dutch on purpose, as feature 078 decided.
+ *
  * <p>Fallback, documented in ADR 0100: a language without its own bundle falls back to the base
  * bundle as a whole, and a key missing from a language bundle falls back to the base bundle's value
  * for that key (the {@link ResourceBundle} parent chain). The fallback never runs through the JVM's
@@ -85,6 +94,84 @@ public final class InterfaceTexts {
 
   /** The key of the licence label of the page footer ("Licence:"). */
   public static final String LICENCE_LABEL = "licence.label";
+
+  // Feature 084 (FR-HTML-12, interface texts phase 3, ADR 0112): the fixed texts of the
+  // collection, front page, portal, search, editor and error templates.
+
+  /** The key of the heading above the members of the collection page ("Members"). */
+  public static final String MEMBERS_LABEL = "members.label";
+
+  /** The key of the note of a collection without members ("This collection has no members."). */
+  public static final String COLLECTION_EMPTY = "collection.empty";
+
+  /** The key of the note of a front-page block that failed ("Could not be loaded."). */
+  public static final String BLOCK_FAILED = "block.failed";
+
+  /** The key of the front-page link to the dataset description ("Dataset description"). */
+  public static final String DATASET_DESCRIPTION_LABEL = "datasetDescription.label";
+
+  /** The key of the front-page link to a SPARQL endpoint ("SPARQL endpoint"). */
+  public static final String SPARQL_ENDPOINT_LABEL = "sparqlEndpoint.label";
+
+  /** The key of the front-page link to the document scheme ("Documents"). */
+  public static final String DOCUMENTS_LABEL = "documents.label";
+
+  /** The key of the front-page link to the identifier redirects ("Identifier redirects"). */
+  public static final String IDENTIFIER_REDIRECTS_LABEL = "identifierRedirects.label";
+
+  /** The key of the prefix of a front-page example-query link ("Example:"). */
+  public static final String EXAMPLE_QUERY_LABEL = "exampleQuery.label";
+
+  /**
+   * The key of the portal note when the domain catalogue could not be loaded ("The domain catalogue
+   * could not be loaded; showing the configured domains.").
+   */
+  public static final String PORTAL_DISCOVERY_FAILED = "portal.discoveryFailed";
+
+  /** The key of the search-page note when search is unavailable ("Search is unavailable…"). */
+  public static final String SEARCH_UNAVAILABLE = "search.unavailable";
+
+  /** The key of the search-page results heading ("Results for", before the quoted keyword). */
+  public static final String SEARCH_RESULTS_FOR = "search.resultsFor";
+
+  /** The key of the search-page note when the search failed ("Search could not be completed."). */
+  public static final String SEARCH_FAILED = "search.failed";
+
+  /** The key of the search-page note when nothing matched ("No results."). */
+  public static final String SEARCH_NO_RESULTS = "search.noResults";
+
+  /** The key of the editor page's title word ("SPARQL editor"). */
+  public static final String EDITOR_TITLE = "editor.title";
+
+  /** The key of the editor page's heading ("Federated SPARQL editor"). */
+  public static final String EDITOR_HEADING = "editor.heading";
+
+  /** The key of the query label of the editor's form ("Query"). */
+  public static final String QUERY_LABEL = "query.label";
+
+  /** The key of the editor's run button ("Run"). */
+  public static final String RUN_LABEL = "run.label";
+
+  /** The key of the heading of the editor's example queries ("Example queries"). */
+  public static final String EXAMPLE_QUERIES_LABEL = "exampleQueries.label";
+
+  /** The key of the editor's note above the example list ("Choose an example…"). */
+  public static final String EDITOR_CHOOSE_EXAMPLE = "editor.chooseExample";
+
+  /** The key of the heading of the editor's sources block ("Sources"). */
+  public static final String SOURCES_LABEL = "sources.label";
+
+  /** The key of the editor's note above the sources list ("The query federates over…"). */
+  public static final String EDITOR_SOURCES_NOTE = "editor.sourcesNote";
+
+  /** The key of the heading of the editor's results block ("Results"). */
+  public static final String RESULTS_LABEL = "results.label";
+
+  /** The key of the editor's initial results status ("No query run yet."). */
+  public static final String EDITOR_NO_QUERY_RUN = "editor.noQueryRun";
+
+  /** The key of the error page's request-identifier label ("Request id:"). */
+  public static final String REQUEST_ID_LABEL = "requestId.label";
 
   /**
    * The lookup control that refuses the JVM-default-locale fallback: a language without a bundle

@@ -2,13 +2,13 @@
 <html th:attr="lang=${pageLang}" xmlns:th="http://www.thymeleaf.org">
 <head>
   <meta charset="utf-8">
-  <title th:text="'SPARQL editor — ' + ${tenantTitle}">Federated SPARQL editor</title>
+  <title th:text="${texts.editorTitle} + ' — ' + ${tenantTitle}">Federated SPARQL editor</title>
   <meta name="viewport" content="width=device-width, initial-scale=1">
 </head>
 <body>
   <vl-page>
     <main>
-      <h1 th:text="'Federated SPARQL editor — ' + ${tenantTitle}">Federated SPARQL editor</h1>
+      <h1 th:text="${texts.editorHeading} + ' — ' + ${tenantTitle}">Federated SPARQL editor</h1>
       <p>
         This editor runs your query in your browser with
         <a href="https://comunica.dev/">Comunica</a>
@@ -18,9 +18,9 @@
       </p>
 
       <form id="editor-form" onsubmit="return false;">
-        <label for="query">Query</label>
+        <label for="query"><th:block th:text="${texts.queryLabel}">Query</th:block></label>
         <textarea id="query" name="query" rows="12" cols="100" th:text="${defaultQuery}">SELECT * WHERE { ?s ?p ?o } LIMIT 10</textarea>
-        <button id="run" type="button">Run</button>
+        <button id="run" type="button"><th:block th:text="${texts.runLabel}">Run</th:block></button>
       </form>
 
       <!-- The tenant's example queries (feature 034, listed in the editor since feature 055,
@@ -28,8 +28,8 @@
            back at /editor?query=… and pre-fills the textarea server-side. With JavaScript, the
            small wiring script below fills the textarea from the JSON data block instead. -->
       <section id="examples" th:if="${!examples.isEmpty()}">
-        <h2>Example queries</h2>
-        <p>Choose an example to fill the query textarea:</p>
+        <h2><th:block th:text="${texts.exampleQueriesLabel}">Example queries</th:block></h2>
+        <p><th:block th:text="${texts.editorChooseExample}">Choose an example to fill the query textarea:</th:block></p>
         <ul>
           <li th:each="example, iter : ${examples}">
             <a th:href="${example.url}" th:attr="data-example=${iter.index}" th:text="${example.name}">example</a>
@@ -40,8 +40,8 @@
       </section>
 
       <section>
-        <h2>Sources</h2>
-        <p>The query federates over these published sources of this domain:</p>
+        <h2><th:block th:text="${texts.sourcesLabel}">Sources</th:block></h2>
+        <p><th:block th:text="${texts.editorSourcesNote}">The query federates over these published sources of this domain:</th:block></p>
         <script type="application/json" id="sources" th:utext="${sourcesJson}">[]</script>
         <ul id="sources-list">
           <li><code th:text="${editorUri}">/editor</code> — this domain's SPARQL endpoint(s), see the JSON data block</li>
@@ -49,9 +49,9 @@
       </section>
 
       <section>
-        <h2>Results</h2>
+        <h2><th:block th:text="${texts.resultsLabel}">Results</th:block></h2>
         <div id="results" aria-live="polite">
-          <p id="results-status">No query run yet.</p>
+          <p id="results-status"><th:block th:text="${texts.editorNoQueryRun}">No query run yet.</th:block></p>
           <table id="results-table" hidden>
             <thead><tr id="results-head"></tr></thead>
             <tbody id="results-body"></tbody>

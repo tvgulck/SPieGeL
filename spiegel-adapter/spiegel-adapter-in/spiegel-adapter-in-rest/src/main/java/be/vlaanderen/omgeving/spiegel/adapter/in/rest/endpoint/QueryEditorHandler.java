@@ -81,9 +81,21 @@ public class QueryEditorHandler {
    * tenant's self-hosted {@code script-url} of feature 055), the serialized source list, the
    * tenant's example queries and a default query — the {@code query} request parameter when given
    * (the no-JavaScript path of the example links), otherwise a fixed default.
+   *
+   * <p>Feature 084 (FR-HTML-12, interface texts phase 3, ADR 0112): the fixed labels of the editor
+   * template — the title and heading words, the query label, the run button, the example-queries,
+   * sources and results headings and notes — follow the negotiated page language through {@link
+   * InterfaceTexts}, carried on the view as the {@code texts} map, the same mechanism feature 074
+   * wired into {@link HtmlView}. The base bundle holds the current words, so a page in a language
+   * without a bundle renders byte-identical to before; since feature 078 (ADR 0106) the default
+   * language nl renders Dutch on purpose. The multi-line introduction paragraph, the sources-list
+   * item (its word holds an apostrophe, which {@code th:text} escapes — see ADR 0112, decision 4)
+   * and the client-side script strings stay fixed in this phase. Every key is always present: SpEL
+   * map access fails on absent keys.
    */
   private Map<String, Object> editorModel(String pageLang, String queryParam) {
     Map<String, Object> view = new LinkedHashMap<>();
+    InterfaceTexts texts = InterfaceTexts.of(pageLang);
     view.put("pageLang", pageLang);
     view.put(
         "tenantTitle",
@@ -91,6 +103,18 @@ public class QueryEditorHandler {
             ? tenant.dataset().title()
             : tenant.id());
     view.put("editorUri", tenant.base() + PATH);
+    Map<String, String> textLabels = new LinkedHashMap<>();
+    textLabels.put("editorTitle", texts.text(InterfaceTexts.EDITOR_TITLE));
+    textLabels.put("editorHeading", texts.text(InterfaceTexts.EDITOR_HEADING));
+    textLabels.put("queryLabel", texts.text(InterfaceTexts.QUERY_LABEL));
+    textLabels.put("runLabel", texts.text(InterfaceTexts.RUN_LABEL));
+    textLabels.put("exampleQueriesLabel", texts.text(InterfaceTexts.EXAMPLE_QUERIES_LABEL));
+    textLabels.put("editorChooseExample", texts.text(InterfaceTexts.EDITOR_CHOOSE_EXAMPLE));
+    textLabels.put("sourcesLabel", texts.text(InterfaceTexts.SOURCES_LABEL));
+    textLabels.put("editorSourcesNote", texts.text(InterfaceTexts.EDITOR_SOURCES_NOTE));
+    textLabels.put("resultsLabel", texts.text(InterfaceTexts.RESULTS_LABEL));
+    textLabels.put("editorNoQueryRun", texts.text(InterfaceTexts.EDITOR_NO_QUERY_RUN));
+    view.put("texts", textLabels);
     TenantConfiguration.QueryEditor queryEditor = tenant.queryEditor();
     view.put("communicaUrl", queryEditor.comunicaScriptUrl());
     view.put("communicaVersion", queryEditor.comunicaVersion());

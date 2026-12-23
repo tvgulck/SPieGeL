@@ -243,9 +243,19 @@ public class PortalEndpointHandler implements AutoCloseable {
     return HeadContentLength.respond(response, request, model, variant.mediaType());
   }
 
-  /** The portal template model: the portal URI, its language, the domains and a failure note. */
+  /**
+   * The portal template model: the portal URI, its language, the domains and a failure note.
+   *
+   * <p>Feature 084 (FR-HTML-12, interface texts phase 3, ADR 0112): the fixed text of the portal
+   * template — the note shown when the domain catalogue could not be loaded — follows the
+   * negotiated page language through {@link InterfaceTexts}, carried on the view as the {@code
+   * texts} map, the same mechanism feature 074 wired into {@link HtmlView}. The base bundle holds
+   * the current words, so a page in a language without a bundle renders byte-identical to before;
+   * since feature 078 (ADR 0106) the default language nl renders Dutch on purpose.
+   */
   private Map<String, Object> portalModel(String portalUri, LanguageNegotiator.Selection language) {
     Map<String, Object> view = new LinkedHashMap<>();
+    InterfaceTexts texts = InterfaceTexts.of(language.language());
     view.put("portalUri", portalUri);
     view.put("pageLang", language.language());
     view.put(
@@ -258,6 +268,9 @@ public class PortalEndpointHandler implements AutoCloseable {
         tenant.dataset() != null && tenant.dataset().description() != null
             ? tenant.dataset().description()
             : "");
+    Map<String, String> textLabels = new LinkedHashMap<>();
+    textLabels.put("portalDiscoveryFailed", texts.text(InterfaceTexts.PORTAL_DISCOVERY_FAILED));
+    view.put("texts", textLabels);
     view.put("domains", domainsOf());
     view.put("discoveryFailed", discoveryFailed());
     return view;

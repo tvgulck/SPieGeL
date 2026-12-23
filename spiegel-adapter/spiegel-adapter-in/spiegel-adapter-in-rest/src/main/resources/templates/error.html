@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="nl" xmlns:th="http://www.thymeleaf.org">
+<html th:attr="lang=${pageLang}" xmlns:th="http://www.thymeleaf.org">
 <head>
   <meta charset="utf-8">
   <title th:text="${status} + ' ' + ${title}">Error</title>
@@ -8,9 +8,9 @@
   <main>
     <h1 th:text="${status} + ' ' + ${title}">Error</h1>
     <p th:text="${detail}">detail</p>
-    <p th:if="${instance != null}">Request id: <span th:text="${instance}">id</span></p>
+    <p th:if="${instance != null}"><th:block th:text="${texts.requestIdLabel}">Request id:</th:block> <span th:text="${instance}">id</span></p>
     <footer th:if="${!#strings.isEmpty(licence)}">
-      Licence: <a th:href="${licence}" th:text="${licence}">licence</a>
+      <th:block th:text="${texts.licenceLabel}">Licence:</th:block> <a th:href="${licence}" th:text="${licence}">licence</a>
     </footer>
   </main>
 </body>

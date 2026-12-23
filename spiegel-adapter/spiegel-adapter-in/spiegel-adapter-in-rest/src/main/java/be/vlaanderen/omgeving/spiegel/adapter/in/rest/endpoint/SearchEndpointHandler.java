@@ -139,10 +139,21 @@ public class SearchEndpointHandler {
     return HeadContentLength.respond(response, request, model, variant.mediaType());
   }
 
-  /** The search template model: the form, the keyword, the results and the unavailable note. */
+  /**
+   * The search template model: the form, the keyword, the results and the unavailable note.
+   *
+   * <p>Feature 084 (FR-HTML-12, interface texts phase 3, ADR 0112): the fixed texts of the search
+   * template — the form's label and button, the results heading, the unavailable, failed and
+   * no-results notes — follow the negotiated page language through {@link InterfaceTexts}, carried
+   * on the view as the {@code texts} map, the same mechanism feature 074 wired into {@link
+   * HtmlView}. The base bundle holds the current words, so a page in a language without a bundle
+   * renders byte-identical to before; since feature 078 (ADR 0106) the default language nl renders
+   * Dutch on purpose. Every key is always present: SpEL map access fails on absent keys.
+   */
   private Map<String, Object> searchModel(
       String searchUri, String keyword, boolean blank, LanguageNegotiator.Selection language) {
     Map<String, Object> view = new LinkedHashMap<>();
+    InterfaceTexts texts = InterfaceTexts.of(language.language());
     view.put("pageUri", searchUri);
     view.put("pageLang", language.language());
     view.put(
@@ -153,6 +164,13 @@ public class SearchEndpointHandler {
     view.put("searchUri", searchUri);
     view.put("query", blank ? "" : keyword);
     view.put("searched", !blank);
+    Map<String, String> textLabels = new LinkedHashMap<>();
+    textLabels.put("searchLabel", texts.text(InterfaceTexts.SEARCH_LABEL));
+    textLabels.put("searchUnavailable", texts.text(InterfaceTexts.SEARCH_UNAVAILABLE));
+    textLabels.put("searchResultsFor", texts.text(InterfaceTexts.SEARCH_RESULTS_FOR));
+    textLabels.put("searchFailed", texts.text(InterfaceTexts.SEARCH_FAILED));
+    textLabels.put("searchNoResults", texts.text(InterfaceTexts.SEARCH_NO_RESULTS));
+    view.put("texts", textLabels);
     boolean unavailable = unavailable();
     view.put("unavailable", unavailable);
     SearchOutcome outcome = blank || unavailable ? null : outcomeOf(keyword);

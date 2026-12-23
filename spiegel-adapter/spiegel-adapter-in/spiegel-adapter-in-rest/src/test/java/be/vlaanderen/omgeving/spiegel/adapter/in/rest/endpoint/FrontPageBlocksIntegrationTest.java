@@ -207,7 +207,12 @@ class FrontPageBlocksIntegrationTest {
             .andExpect(status().isOk())
             .andReturn();
     String body = result.getResponse().getContentAsString();
-    assertThat(body).contains("Broken block").contains("Could not be loaded");
+    // Feature 084 (ADR 0112): the default language nl renders the Dutch note on purpose; the
+    // English word is asserted absent too, so the pin cannot pass vacuously.
+    assertThat(body)
+        .contains("Broken block")
+        .contains("Kon niet worden geladen.")
+        .doesNotContain("Could not be loaded");
     assertThat(body).contains("Catalogues");
   }
 

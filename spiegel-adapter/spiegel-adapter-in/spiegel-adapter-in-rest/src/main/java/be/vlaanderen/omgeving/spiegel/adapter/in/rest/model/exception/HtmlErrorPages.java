@@ -1,8 +1,11 @@
 package be.vlaanderen.omgeving.spiegel.adapter.in.rest.model.exception;
 
 import be.vlaanderen.omgeving.spiegel.adapter.in.rest.configuration.TenantConfiguration;
+import be.vlaanderen.omgeving.spiegel.adapter.in.rest.endpoint.InterfaceTexts;
+import be.vlaanderen.omgeving.spiegel.adapter.in.rest.endpoint.LanguageNegotiator;
 import be.vlaanderen.omgeving.spiegel.adapter.in.rest.tenant.TenantResolver;
 import jakarta.servlet.http.HttpServletRequest;
+import java.util.LinkedHashMap;
 import java.util.Locale;
 import java.util.Map;
 import org.springframework.http.HttpHeaders;
@@ -16,6 +19,19 @@ import org.thymeleaf.spring6.SpringTemplateEngine;
  * Renders an error as an HTML page for clients that prefer HTML (feature 005, ADR 0027): a browser
  * sending {@code Accept: text/html} — or no {@code Accept} at all — gets the {@code error}
  * template; every other client gets the {@code application/problem+json} body as before (FR-CN-10).
+ *
+ * <p>Feature 084 (FR-HTML-12, interface texts phase 3, ADR 0112): the fixed texts of the error
+ * template — the request-identifier label and the licence label — follow the page language through
+ * {@link InterfaceTexts}, carried on the model as the {@code texts} map, the same mechanism feature
+ * 074 wired into the description views. The page language is negotiated like on any HTML page
+ * ({@link LanguageNegotiator}: {@code ?lang=}, then {@code Accept-Language}, then the tenant's
+ * default) when the request matched a tenant; a request that matched no tenant honours {@code
+ * ?lang=} and otherwise falls back to the platform's default language, the language the template
+ * hardcoded before this feature. The problem's own title and detail stay as the callers pass them —
+ * they are the RFC 9457 problem data, shared with the problem+json answer, not interface texts. The
+ * base bundle holds the current words, so a page in a language without a bundle renders
+ * byte-identical to before; since feature 078 (ADR 0106) the default language nl renders Dutch on
+ * purpose.
  */
 public final class HtmlErrorPages {
 
@@ -42,7 +58,8 @@ public final class HtmlErrorPages {
    * Renders the error page with the {@code error} template.
    *
    * @param templateEngine the Thymeleaf engine
-   * @param request the incoming request, for the tenant's licence in the footer
+   * @param request the incoming request, for the tenant's licence in the footer and the page
+   *     language of the interface texts
    * @param status the HTTP status
    * @param title the problem title
    * @param detail the problem detail
@@ -57,25 +74,43 @@ public final class HtmlErrorPages {
       String detail,
       String instance) {
     String licence = licenceOf(request);
-    String html =
-        templateEngine.process(
-            "error",
-            new Context(
-                Locale.ENGLISH,
-                Map.of(
-                    "status",
-                    status.value(),
-                    "title",
-                    title,
-                    "detail",
-                    detail,
-                    "instance",
-                    instance == null ? "" : instance,
-                    "licence",
-                    licence == null ? "" : licence)));
+    String pageLang = pageLanguageOf(request);
+    // Feature 084 (ADR 0112): the error template's own fixed words are interface texts of the page
+    // language. Every key is always present: SpEL map access fails on absent keys.
+    InterfaceTexts texts = InterfaceTexts.of(pageLang);
+    Map<String, String> textLabels = new LinkedHashMap<>();
+    textLabels.put("requestIdLabel", texts.text(InterfaceTexts.REQUEST_ID_LABEL));
+    textLabels.put("licenceLabel", texts.text(InterfaceTexts.LICENCE_LABEL));
+    Map<String, Object> model = new LinkedHashMap<>();
+    model.put("status", status.value());
+    model.put("title", title);
+    model.put("detail", detail);
+    model.put("instance", instance == null ? "" : instance);
+    model.put("licence", licence == null ? "" : licence);
+    model.put("pageLang", pageLang);
+    model.put("texts", textLabels);
+    String html = templateEngine.process("error", new Context(Locale.ENGLISH, model));
     return ResponseEntity.status(status)
         .contentType(MediaType.TEXT_HTML)
         .header(HttpHeaders.CACHE_CONTROL, status.is5xxServerError() ? "no-store" : "")
         .body(html);
+  }
+
+  /**
+   * The page language of the error page (feature 084, ADR 0112): negotiated like on any HTML page
+   * when the request matched a tenant — {@code ?lang=}, then {@code Accept-Language} against the
+   * tenant's offered languages, then the tenant's default. A request that matched no tenant honours
+   * {@code ?lang=} and otherwise resolves to the platform's default language, the language the
+   * error template hardcoded before this feature.
+   */
+  private static String pageLanguageOf(HttpServletRequest request) {
+    Object attribute = request.getAttribute(TenantResolver.TENANT_ATTRIBUTE);
+    if (attribute instanceof TenantConfiguration tenant) {
+      return new LanguageNegotiator().negotiate(request, tenant).language();
+    }
+    String parameter = request.getParameter(LanguageNegotiator.LANGUAGE_PARAMETER);
+    return parameter != null && !parameter.isBlank()
+        ? parameter.trim().toLowerCase(Locale.ROOT)
+        : LanguageNegotiator.DEFAULT_LANGUAGE;
   }
 }

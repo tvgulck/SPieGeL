@@ -13,7 +13,7 @@
   <vl-page>
     <main>
       <h1 th:text="${title}">Portal</h1>
-      <p th:if="${discoveryFailed}">The domain catalogue could not be loaded; showing the configured domains.</p>
+      <p th:if="${discoveryFailed}"><th:block th:text="${texts.portalDiscoveryFailed}">The domain catalogue could not be loaded; showing the configured domains.</th:block></p>
       <ul>
         <li th:each="domain : ${domains}">
           <a th:href="${domain.url}" th:text="${domain.name}">domain</a>
