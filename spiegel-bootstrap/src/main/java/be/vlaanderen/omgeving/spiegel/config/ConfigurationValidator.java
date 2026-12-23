@@ -698,6 +698,21 @@ public class ConfigurationValidator {
           "hasMoreOffset",
           "countCeiling");
 
+  /**
+   * The list-request contract names (ADR 0015, decision 3) that a path-template variable of a
+   * document or collection endpoint may not take (feature 087 second review, LOW-5 follow-up):
+   * {@code property} and {@code inverse} carry the {@code _property} and {@code _inverse} request
+   * parameter values, which the handler sets only after the tenant's large-properties and
+   * inverse-properties policy checks, and which the SPARQL side reads to select the list query
+   * templates. A path segment under one of these names survives in the request's variable map
+   * whenever the parameter is absent or bare — a bare {@code _inverse} overview, for instance — so
+   * it would hijack the template selection and bypass the policy checks. Unlike the reserved names
+   * above, these are not refused as filter or sort variables: a filter key always carries its
+   * datatype prefix and a query collection's own query wins over the shipped list templates, so a
+   * filter or sort variable named {@code property} or {@code inverse} collides with nothing.
+   */
+  private static final Set<String> LIST_REQUEST_VARIABLES = Set.of("property", "inverse");
+
   /** The closed set of filter datatypes (ADR 0115). */
   private static final Set<String> FILTER_DATATYPES = Set.of("string", "integer", "date", "iri");
 
@@ -871,19 +886,25 @@ public class ConfigurationValidator {
   }
 
   /**
-   * Feature 087 review (LOW-2): a path-template variable of a document or collection endpoint lands
-   * in the request's variable map under its own name, with the client-controlled path segment as
-   * its value, and those variables are bound into the endpoint's queries. Such a name may not reuse
-   * a reserved contract name — under {@code sort} the segment would reach the repository's textual
-   * sort-clause substitution (the route feature 087 introduced; before, the key was bound as an IRI
-   * term through the parameterized substitution), and under any other reserved name it would
-   * overwrite the contract binding the handler or repository sets. Neither may it share a name with
-   * the endpoint's own filter or sort variable: both would bind the same SPARQL variable, one value
-   * silently overwriting the other, and a sort clause's variable would be re-substituted by the
-   * parameterized substitution with the client-controlled segment. Only document and collection
-   * endpoints bind path variables into queries, so the rule scopes to them. No configuration in
-   * this repository — the shipped application.yml and every test configuration — uses a colliding
-   * name, so the rule refuses no currently valid configuration.
+   * Feature 087 review (LOW-2, LOW-5 follow-up): a path-template variable of a document or
+   * collection endpoint lands in the request's variable map under its own name, with the
+   * client-controlled path segment as its value, and those variables are bound into the endpoint's
+   * queries. Such a name may not reuse a reserved contract name — under {@code sort} the segment
+   * would reach the repository's textual sort-clause substitution (the route feature 087
+   * introduced; before, the key was bound as an IRI term through the parameterized substitution),
+   * and under any other reserved name it would overwrite the contract binding the handler or
+   * repository sets. Neither may it take a list-request contract name ({@code property}, {@code
+   * inverse}): the handler sets those keys only from the {@code _property}/ {@code _inverse}
+   * request parameters, after the tenant's policy checks, and the SPARQL side reads them to select
+   * the list query templates, so a path segment under one of these names survives whenever the
+   * parameter is absent or bare — hijacking the template selection and bypassing the policy checks.
+   * Neither may it share a name with the endpoint's own filter or sort variable: both would bind
+   * the same SPARQL variable, one value silently overwriting the other, and a sort clause's
+   * variable would be re-substituted by the parameterized substitution with the client-controlled
+   * segment. Only document and collection endpoints bind path variables into queries, so the rule
+   * scopes to them. No configuration in this repository — the shipped application.yml and every
+   * test configuration — uses a colliding name, so the rule refuses no currently valid
+   * configuration.
    */
   private static void validatePathVariables(
       String ep, EndpointProperties endpoint, Set<String> pathVariables, List<String> violations) {
@@ -898,6 +919,19 @@ public class ConfigurationValidator {
                     + name
                     + "': a path-template variable may not take a reserved name (ADR 0115,"
                     + " feature 087 review LOW-2)");
+          } else if (LIST_REQUEST_VARIABLES.contains(name)) {
+            violations.add(
+                ep
+                    + "path variable '{"
+                    + name
+                    + "}' reuses the list-request contract name '"
+                    + name
+                    + "': a path segment under that name survives in the request's variable map"
+                    + " whenever the _"
+                    + name
+                    + " parameter is absent or bare, hijacks the list query template selection and"
+                    + " bypasses the tenant's policy checks (ADR 0115, feature 087 review LOW-5"
+                    + " follow-up)");
           }
         });
     FilterSortProperties filterSort = endpoint.filterSort();

@@ -817,6 +817,143 @@ class ConfigurationValidatorTest {
   }
 
   @Test
+  void aPathVariableNamedPropertyIsRefused() {
+    // Security (feature 087 second review, LOW-5 follow-up): a path segment under the name
+    // 'property' survives in the request's variable map whenever the _property parameter is
+    // absent — on a bare _inverse request, for instance — where ListQueries.queriesFor reads it
+    // and selects the property-list templates instead of the incoming-predicates overview, while
+    // the tenant's large-properties policy check never sees the segment (it inspects only the
+    // request parameter).
+    EndpointProperties document =
+        new EndpointProperties(
+            Kind.DOCUMENT,
+            "/doc/{property}/{id}",
+            null,
+            null,
+            "{base}/id/{property}/{id}",
+            null,
+            null,
+            null,
+            null,
+            null,
+            null);
+    assertThat(ConfigurationValidator.validate(properties(tenant(Map.of("doc", document)))))
+        .anyMatch(v -> v.contains("path variable '{property}'") && v.contains("list-request"));
+  }
+
+  @Test
+  void aPathVariableNamedInverseIsRefused() {
+    // Security (feature 087 second review, LOW-5 follow-up): symmetric to 'property' — on a bare
+    // _inverse request the segment survives under 'inverse' and queriesFor selects the inverse
+    // list templates instead of the overview, the inverse-properties policy check never seeing
+    // the segment.
+    EndpointProperties document =
+        new EndpointProperties(
+            Kind.DOCUMENT,
+            "/doc/{inverse}/{id}",
+            null,
+            null,
+            "{base}/id/{inverse}/{id}",
+            null,
+            null,
+            null,
+            null,
+            null,
+            null);
+    assertThat(ConfigurationValidator.validate(properties(tenant(Map.of("doc", document)))))
+        .anyMatch(v -> v.contains("path variable '{inverse}'") && v.contains("list-request"));
+  }
+
+  @Test
+  void aPathVariableNamedPropertyOnACollectionIsRefused() {
+    // Scope (feature 087 second review, LOW-5 follow-up): the reservation covers collection
+    // endpoints too — the only other kind that binds path variables into queries — so a subject-
+    // bound collection that comes to serve the profile 'list' cannot be hijacked either.
+    EndpointProperties collection = queryCollection("/collection/{property}", null);
+    assertThat(ConfigurationValidator.validate(properties(tenant(Map.of("c", collection)))))
+        .anyMatch(v -> v.contains("path variable '{property}'") && v.contains("list-request"));
+  }
+
+  @Test
+  void aPathVariableNamedInverseOnACollectionIsRefused() {
+    // Scope (feature 087 second review, LOW-5 follow-up): symmetric to 'property' on a collection
+    // endpoint.
+    EndpointProperties collection = queryCollection("/collection/{inverse}", null);
+    assertThat(ConfigurationValidator.validate(properties(tenant(Map.of("c", collection)))))
+        .anyMatch(v -> v.contains("path variable '{inverse}'") && v.contains("list-request"));
+  }
+
+  @Test
+  void aCollidingListRequestPathVariableFailsTheBoot() {
+    // Startup gate (feature 087 second review, LOW-5 follow-up): the validator is a Spring
+    // component whose constructor stops start-up on any violation (AC-5.4), so a document endpoint
+    // whose path names a list-request contract variable cannot boot — no request can ever reach
+    // the handler with a path segment under 'property' or 'inverse', and the list template
+    // selection and the policy checks cannot be hijacked through one.
+    EndpointProperties document =
+        new EndpointProperties(
+            Kind.DOCUMENT,
+            "/doc/{property}/{id}",
+            null,
+            null,
+            "{base}/id/{property}/{id}",
+            null,
+            null,
+            null,
+            null,
+            null,
+            null);
+    SpiegelProperties props = properties(tenant(Map.of("doc", document)));
+    assertThatThrownBy(() -> new ConfigurationValidator(props))
+        .isInstanceOf(InvalidConfigurationException.class)
+        .hasMessageContaining("path variable '{property}'");
+  }
+
+  @Test
+  void aDocumentEndpointWithPolicyListsAndNonCollidingPathVariablesKeepPassing() {
+    // Compatibility (feature 087 second review, LOW-5 follow-up): the shipped document endpoint
+    // shape, with the tenant's large-properties and inverse-properties lists configured, stays
+    // valid — the reservation refuses no configuration in this repository.
+    EndpointProperties document = document("/doc/{concept}/{id}", "{base}/id/{concept}/{id}");
+    assertThat(
+            ConfigurationValidator.validate(
+                properties(
+                    tenant(
+                        Map.of("doc", document),
+                        null,
+                        List.of("co:element"),
+                        List.of("imjv:stof"),
+                        null))))
+        .isEmpty();
+  }
+
+  @Test
+  void filterAndSortVariablesNamedPropertyOrInverseKeepPassing() {
+    // Compatibility (feature 087 second review, LOW-5 follow-up): the reservation scopes to path
+    // variables only. A filter key always carries its datatype prefix and a query collection's own
+    // query wins over the shipped list templates, so a filter or sort variable named 'property' or
+    // 'inverse' collides with nothing and stays valid.
+    EndpointProperties collection =
+        queryCollection(
+            filterSort(
+                Map.of("prop", new FilterProperties("property", "iri")),
+                Map.of("byInverse", new SortProperties("inverse", "desc")),
+                "byInverse"));
+    assertThat(ConfigurationValidator.validate(properties(tenant(Map.of("c", collection)))))
+        .isEmpty();
+  }
+
+  @Test
+  void aListRequestNameOnAnEndpointThatBindsNoQueryVariablesKeepPassing() {
+    // Scope (feature 087 second review, LOW-5 follow-up): only document and collection endpoints
+    // bind path variables into queries, so the reservation does not reach the other kinds — a
+    // static endpoint may keep a path variable named 'property'.
+    EndpointProperties files = staticEndpoint("/files/{property}", "classpath:/files/");
+    assertThat(ConfigurationValidator.validate(properties(tenant(Map.of("files", files)))))
+        .isEmpty();
+  }
+
+  @Test
   void twoFiltersSharingAVariableNameAreRefused() {
     // Correctness (feature 087 review, LOW-3): two filters declaring the same variable bind the
     // same SPARQL variable — one value would silently overwrite the other, and a client that
