@@ -101,3 +101,6 @@ Use [`template.md`](template.md) for new records.
 | [0093](0093-csv-large-file-reader.md) | A CSV file beyond the in-memory threshold is streamed instead of held in memory | Accepted |
 | [0094](0094-json-large-file-reader.md) | A JSON file beyond the in-memory threshold is streamed through a byte-offset index instead of held in memory | Accepted |
 | [0095](0095-head-remaining-endpoints.md) | Verify the exact Content-Length of HEAD on the remaining endpoints | Accepted |
+| [0096](0096-withdrawn-resources-phase3.md) | Withdrawn resources phase 3 — the status banner on every description view, a per-term banner in hash-URI documents, and the successor's document URL | Accepted |
+| [0097](0097-cache-refresh-parallel.md) | Parallel and prioritised cache refresh, phase 4 of the background refresh | Accepted |
+| [0098](0098-pool-connection-eviction.md) | Connections idle too long or past their maximum lifetime are evicted from both JDK-only pools | Accepted |

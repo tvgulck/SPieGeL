@@ -1096,9 +1096,10 @@ public record TenantConfiguration(
 
     /**
      * No withdrawn-status detection: no status predicate matches, so no page carries a banner. Used
-     * on the HTML views that do not wire feature 060 (the dataset description and the SPARQL result
-     * pages), exactly as the interactive map stays disabled on the overloads that do not wire
-     * feature 053.
+     * on the HTML views that do not wire the withdrawn-status features (060 and 068), exactly as
+     * the interactive map stays disabled on the overloads that do not wire feature 053. The dataset
+     * description and the SPARQL result pages have wired the tenant's status since feature 068 and
+     * no longer use this constant.
      */
     public static final WithdrawnStatus EMPTY = new WithdrawnStatus(List.of(), null);
 

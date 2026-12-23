@@ -188,6 +188,9 @@ nav:
       - 0093 A CSV file beyond the in-memory threshold is streamed instead of held in memory: adr/0093-csv-large-file-reader.md
       - 0094 A JSON file beyond the in-memory threshold is streamed through a byte-offset index instead of held in memory: adr/0094-json-large-file-reader.md
       - 0095 Verify the exact Content-Length of HEAD on the remaining endpoints: adr/0095-head-remaining-endpoints.md
+      - 0096 Withdrawn resources phase 3 — the status banner on every description view, a per-term banner in hash-URI documents, and the successor's document URL: adr/0096-withdrawn-resources-phase3.md
+      - 0097 Parallel and prioritised cache refresh, phase 4 of the background refresh: adr/0097-cache-refresh-parallel.md
+      - 0098 Connections idle too long or past their maximum lifetime are evicted from both JDK-only pools: adr/0098-pool-connection-eviction.md
       - Template: adr/template.md
   - Specifications:
       - 001 Dereference a resource as RDF:
@@ -326,3 +329,9 @@ nav:
           - Specification: specs/066-json-large-files/spec.md
       - 067 HEAD with the exact Content-Length on the remaining endpoints (FR-CN-09):
           - Specification: specs/067-head-remaining-endpoints/spec.md
+      - 068 Withdrawn resources phase 3 — the status banner on every description view, per-term banners in hash-URI documents, and the successor's document URL (FR-URI-09, phase 3):
+          - Specification: specs/068-withdrawn-phase3/spec.md
+      - 069 Parallel and prioritised cache refresh (NFR-PERF-02, phase 4):
+          - Specification: specs/069-cache-refresh-parallel/spec.md
+      - 070 Pool connection eviction (ADR 0098):
+          - Specification: specs/070-pool-eviction/spec.md
