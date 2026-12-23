@@ -168,6 +168,7 @@ class PortalExternalEntriesIntegrationTest {
           null,
           null,
           null,
+          null,
           null);
     }
 

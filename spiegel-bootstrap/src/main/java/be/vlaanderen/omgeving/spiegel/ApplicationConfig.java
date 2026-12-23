@@ -124,7 +124,8 @@ public class ApplicationConfig {
         eventStreamOf(tenant),
         searchSettingsOf(tenant),
         eventPublishingOf(tenant),
-        cacheRefreshOf(tenant));
+        cacheRefreshOf(tenant),
+        queryEditorOf(tenant));
   }
 
   /**
@@ -445,6 +446,21 @@ public class ApplicationConfig {
         cacheRefresh.maxStaleSeconds() != null
             ? cacheRefresh.maxStaleSeconds()
             : TenantConfiguration.CacheRefresh.DEFAULT_MAX_STALE_SECONDS);
+  }
+
+  /**
+   * Maps the tenant's federated query editor settings (FR-HTML-08, feature 052, phase 3, ADR 0025)
+   * to the web adapter's type; disabled when the tenant configures none, with the pinned default
+   * Comunica version when it omits one. An invalid version (not a pinned release number) fails the
+   * boot here, at the mapping, like an invalid layout rule.
+   */
+  private static TenantConfiguration.QueryEditor queryEditorOf(TenantProperties tenant) {
+    TenantProperties.QueryEditorProperties queryEditor = tenant.queryEditor();
+    if (queryEditor == null) {
+      return TenantConfiguration.QueryEditor.DEFAULT;
+    }
+    return new TenantConfiguration.QueryEditor(
+        Boolean.TRUE.equals(queryEditor.enabled()), queryEditor.comunicaVersion());
   }
 
   /**

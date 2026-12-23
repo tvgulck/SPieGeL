@@ -184,6 +184,16 @@ import java.util.List;
  *     eventPublishing}</strong> (which feature 044 appended after {@code searchSettings}) as ONE
  *     component (the {@link CacheRefresh} group record), so every existing positional argument
  *     keeps its meaning.
+ * @param queryEditor the tenant's federated query editor settings (FR-HTML-08, feature 052, phase
+ *     3, ADR 0025): when {@code enabled}, the tenant serves an editor page at {@code /editor} with
+ *     a SPARQL query textarea and a results area, wired to Comunica for client-side federated
+ *     querying over the tenant's published sources; {@link QueryEditor#DEFAULT} (disabled) when the
+ *     tenant configures none, in which case the tenant answers 404 on {@code /editor}, exactly as
+ *     before
+ *     <p>Insertion position (feature 052): {@code queryEditor} is <strong>appended after {@code
+ *     cacheRefresh}</strong> (which feature 048 appended after {@code eventPublishing}) as ONE
+ *     component (the {@link QueryEditor} group record), so every existing positional argument keeps
+ *     its meaning.
  */
 public record TenantConfiguration(
     String id,
@@ -218,7 +228,8 @@ public record TenantConfiguration(
     EventStream eventStream,
     SearchSettings searchSettings,
     EventPublishing eventPublishing,
-    CacheRefresh cacheRefresh) {
+    CacheRefresh cacheRefresh,
+    QueryEditor queryEditor) {
 
   /**
    * The dataset metadata of a tenant: the fixed facts of its dataset description at {@code
@@ -785,6 +796,59 @@ public record TenantConfiguration(
     }
   }
 
+  /**
+   * The federated query editor settings of a tenant (FR-HTML-08, feature 052, phase 3, ADR 0025):
+   * when {@code enabled}, the tenant serves an editor page at {@code /editor} — a SPARQL query
+   * textarea and a results area, wired to Comunica for client-side federated querying over the
+   * tenant's published sources, with the tenant's source list (its {@code sparql} endpoint URLs)
+   * serialized into the page as JSON. The query runs in the visitor's browser; SPieGeL runs no
+   * federated query on the server and {@code /sparql} keeps refusing {@code SERVICE} (ADR 0011).
+   * Both settings may be omitted; the bootstrap applies the defaults (disabled, the pinned {@link
+   * #DEFAULT_COMMUNICA_VERSION}).
+   *
+   * @param enabled whether the tenant serves the editor page; when {@code false} no route is
+   *     registered and the tenant answers 404 on {@code /editor}, exactly as before feature 052
+   * @param comunicaVersion the pinned Comunica release whose browser build the editor loads from
+   *     the Comunica project's build host, e.g. {@code "5.2.0"}; {@link #DEFAULT_COMMUNICA_VERSION}
+   *     when the tenant configures none. An update is a deliberate configuration change, like any
+   *     other dependency
+   */
+  public record QueryEditor(boolean enabled, String comunicaVersion) {
+
+    /**
+     * The pinned Comunica release of feature 052 (phase 3): 5.2.0, the release ADR 0025 names for
+     * its federated-query robustness over SPARQL endpoints.
+     */
+    public static final String DEFAULT_COMMUNICA_VERSION = "5.2.0";
+
+    /** The editor settings of a tenant that configures none: the editor is disabled. */
+    public static final QueryEditor DEFAULT = new QueryEditor(false, DEFAULT_COMMUNICA_VERSION);
+
+    public QueryEditor {
+      if (comunicaVersion == null || comunicaVersion.isBlank()) {
+        comunicaVersion = DEFAULT_COMMUNICA_VERSION;
+      }
+      if (!comunicaVersion.matches("\\d+\\.\\d+\\.\\d+([-.][0-9A-Za-z.-]+)?")) {
+        throw new IllegalArgumentException(
+            "queryEditor comunicaVersion must be a pinned release version such as 5.2.0: "
+                + comunicaVersion);
+      }
+    }
+
+    /**
+     * The pinned CDN URL of the Comunica browser build of {@link #comunicaVersion()}, loaded by the
+     * editor page in the visitor's browser. Phase 3 loads the build from the Comunica project's own
+     * host rather than serving it from SPieGeL's host (ADR 0025, decision 6): the editor needs
+     * network access to that host and does not work offline; serving the pinned file from SPieGeL's
+     * own host is a later phase.
+     */
+    public String comunicaScriptUrl() {
+      return "https://rdf.js.org/comunica-browser/versions/v"
+          + comunicaVersion
+          + "/engines/query-sparql-rdfjs/comunica-browser.js";
+    }
+  }
+
   /** The default front-page blocks (FR-HTML-09): DCAT catalogues, SKOS concept schemes, classes. */
   public static final List<Block> DEFAULT_BLOCKS =
       List.of(
@@ -910,6 +974,7 @@ public record TenantConfiguration(
     searchSettings = searchSettings == null ? SearchSettings.DEFAULT : searchSettings;
     eventPublishing = eventPublishing == null ? EventPublishing.DEFAULT : eventPublishing;
     cacheRefresh = cacheRefresh == null ? CacheRefresh.DEFAULT : cacheRefresh;
+    queryEditor = queryEditor == null ? QueryEditor.DEFAULT : queryEditor;
   }
 
   /** Constructor without a JSON-LD context, large properties or page size. */
@@ -963,6 +1028,7 @@ public record TenantConfiguration(
         null,
         null,
         null,
+        null,
         null);
   }
 
@@ -999,6 +1065,7 @@ public record TenantConfiguration(
         List.of(),
         null,
         List.of(),
+        null,
         null,
         null,
         null,
@@ -1056,6 +1123,7 @@ public record TenantConfiguration(
         null,
         null,
         null,
+        null,
         null);
   }
 
@@ -1091,6 +1159,7 @@ public record TenantConfiguration(
         List.of(),
         null,
         List.of(),
+        null,
         null,
         null,
         null,
@@ -1142,6 +1211,7 @@ public record TenantConfiguration(
         List.of(),
         null,
         List.of(),
+        null,
         null,
         null,
         null,
@@ -1209,6 +1279,7 @@ public record TenantConfiguration(
         null,
         null,
         null,
+        null,
         null);
   }
 
@@ -1256,6 +1327,7 @@ public record TenantConfiguration(
         null,
         List.of(),
         labelSources,
+        null,
         null,
         null,
         null,

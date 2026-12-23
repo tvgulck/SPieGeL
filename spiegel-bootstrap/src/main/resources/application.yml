@@ -290,6 +290,16 @@ spiegel:
       #   ttl-seconds: 300
       #   refresh-ahead-seconds: 30
       #   max-stale-seconds: 60
+      # Federated query editor (feature 052, FR-HTML-08 phase 3, ADR 0025): when enabled, this
+      # domain serves an editor page at /editor — a SPARQL query textarea and a results area,
+      # wired to Comunica in the visitor's browser for client-side federated querying over this
+      # domain's published sparql endpoints (serialized into the page as JSON). Comunica is
+      # loaded from a pinned CDN URL built from comunica-version (default 5.2.0); the editor needs
+      # network access to that host and does not work offline. Both settings may be omitted, in
+      # which case the editor is disabled and /editor answers 404, exactly as before.
+      # query-editor:
+      #   enabled: true
+      #   comunica-version: "5.2.0"
       endpoints:
         # The default redirect /id/{concept}/{id} -> /doc/{concept}/{id} (ADR 0031, decision 13),
         # spelled out so the static endpoint below can be added next to it.

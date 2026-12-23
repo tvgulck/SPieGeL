@@ -197,6 +197,16 @@ import java.util.Map;
  *     eventPublishing}</strong> (which feature 044 appended after {@code searchSettings}) as ONE
  *     component (the {@link CacheRefreshProperties} group record), so every existing positional
  *     argument keeps its meaning.
+ * @param queryEditor the tenant's federated query editor settings (FR-HTML-08, feature 052, phase
+ *     3, ADR 0025): when {@code enabled}, the tenant serves an editor page at {@code /editor} with
+ *     a SPARQL query textarea and a results area, wired to Comunica for client-side federated
+ *     querying over the tenant's published sources; the pinned {@code comunicaVersion} selects the
+ *     Comunica browser build loaded from the pinned CDN URL; may be omitted, in which case the
+ *     editor is disabled and the tenant answers 404 on {@code /editor}, exactly as before
+ *     <p>Insertion position (feature 052): {@code queryEditor} is <strong>appended after {@code
+ *     cacheRefresh}</strong> (which feature 048 appended after {@code eventPublishing}) as ONE
+ *     component (the {@link QueryEditorProperties} group record), so every existing positional
+ *     argument keeps its meaning.
  */
 public record TenantProperties(
     URI base,
@@ -236,7 +246,8 @@ public record TenantProperties(
     EventStreamProperties eventStream,
     SearchSettingsProperties searchSettings,
     EventPublishingProperties eventPublishing,
-    CacheRefreshProperties cacheRefresh) {
+    CacheRefreshProperties cacheRefresh,
+    QueryEditorProperties queryEditor) {
 
   /**
    * The page size of a large property's list when the tenant configures none (ADR 0015, decision
@@ -511,4 +522,19 @@ public record TenantProperties(
    */
   public record CacheRefreshProperties(
       Boolean enabled, Long ttlSeconds, Long refreshAheadSeconds, Long maxStaleSeconds) {}
+
+  /**
+   * The federated query editor settings of a tenant (FR-HTML-08, feature 052, phase 3, ADR 0025):
+   * when {@code enabled}, the tenant serves an editor page at {@code /editor} — a SPARQL query
+   * textarea and a results area, wired to Comunica for client-side federated querying over the
+   * tenant's published sources, with the tenant's source list serialized into the page as JSON.
+   * Comunica is loaded in the visitor's browser from a pinned CDN URL built from {@code
+   * comunicaVersion}; SPieGeL runs no federated query on the server. Both settings may be omitted,
+   * in which case the editor is disabled and the pinned default version applies.
+   *
+   * @param enabled whether the tenant serves the editor page; {@code false} when omitted
+   * @param comunicaVersion the pinned Comunica release whose browser build the editor loads, e.g.
+   *     {@code "5.2.0"}; the default pin when omitted
+   */
+  public record QueryEditorProperties(Boolean enabled, String comunicaVersion) {}
 }

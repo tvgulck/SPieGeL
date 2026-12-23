@@ -92,6 +92,7 @@ class ConfigurationValidatorTest {
         null,
         null,
         null,
+        null,
         null);
   }
 
@@ -213,6 +214,7 @@ class ConfigurationValidatorTest {
             null,
             null,
             null,
+            null,
             null);
     assertThat(ConfigurationValidator.validate(properties(tenant)))
         .anyMatch(v -> v.contains("default-data-source 'missing'") && v.contains("AC-5.7"));
@@ -244,6 +246,7 @@ class ConfigurationValidatorTest {
             new TenantProperties.Match("a.example.org", null),
             "store",
             Map.of(),
+            null,
             null,
             null,
             null,
@@ -676,6 +679,7 @@ class ConfigurationValidatorTest {
             null,
             null,
             List.of("depiction"),
+            null,
             null,
             null,
             null,

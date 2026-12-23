@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<html th:attr="lang=${pageLang}" xmlns:th="http://www.thymeleaf.org">
+<head>
+  <meta charset="utf-8">
+  <title th:text="'SPARQL editor — ' + ${tenantTitle}">Federated SPARQL editor</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+</head>
+<body>
+  <vl-page>
+    <main>
+      <h1 th:text="'Federated SPARQL editor — ' + ${tenantTitle}">Federated SPARQL editor</h1>
+      <p>
+        This editor runs your query in your browser with
+        <a href="https://comunica.dev/">Comunica</a>
+        <span th:text="${communicaVersion}">5.2.0</span>, federated over this domain's published
+        SPARQL sources. Nothing is sent to a server of ours; federated queries are slower than
+        queries on one store.
+      </p>
+
+      <form id="editor-form" onsubmit="return false;">
+        <label for="query">Query</label>
+        <textarea id="query" name="query" rows="12" cols="100" th:text="${defaultQuery}">SELECT * WHERE { ?s ?p ?o } LIMIT 10</textarea>
+        <button id="run" type="button">Run</button>
+      </form>
+
+      <section>
+        <h2>Sources</h2>
+        <p>The query federates over these published sources of this domain:</p>
+        <script type="application/json" id="sources" th:utext="${sourcesJson}">[]</script>
+        <ul id="sources-list">
+          <li><code th:text="${editorUri}">/editor</code> — this domain's SPARQL endpoint(s), see the JSON data block</li>
+        </ul>
+      </section>
+
+      <section>
+        <h2>Results</h2>
+        <div id="results" aria-live="polite">
+          <p id="results-status">No query run yet.</p>
+          <table id="results-table" hidden>
+            <thead><tr id="results-head"></tr></thead>
+            <tbody id="results-body"></tbody>
+          </table>
+        </div>
+      </section>
+    </main>
+  </vl-page>
+
+  <!-- The pinned Comunica browser build (feature 052, phase 3): loaded from the Comunica
+       project's build host, pinned by query-editor.comunica-version. The editor needs network
+       access to this host and does not work offline; serving the pinned file from SPieGeL's own
+       host is a later phase (ADR 0025, decision 6). -->
+  <script th:attr="src=${communicaUrl}" src="https://rdf.js.org/comunica-browser/versions/v5.2.0/engines/query-sparql-rdfjs/comunica-browser.js"></script>
+  <script>
+    (function () {
+      var sources = JSON.parse(document.getElementById('sources').textContent);
+      var status = document.getElementById('results-status');
+      var table = document.getElementById('results-table');
+      var head = document.getElementById('results-head');
+      var body = document.getElementById('results-body');
+
+      function renderBindings(bindings) {
+        var vars = [];
+        bindings.forEach(function (b) {
+          b.forEach(function (value, key) {
+            if (vars.indexOf(key) < 0) { vars.push(key); }
+          });
+        });
+        head.innerHTML = '';
+        vars.forEach(function (v) {
+          var th = document.createElement('th');
+          th.textContent = '?' + v;
+          head.appendChild(th);
+        });
+        body.innerHTML = '';
+        bindings.forEach(function (b) {
+          var tr = document.createElement('tr');
+          vars.forEach(function (v) {
+            var td = document.createElement('td');
+            var term = b.get(v);
+            if (term) {
+              if (term.termType === 'NamedNode') {
+                var a = document.createElement('a');
+                a.href = term.value;
+                a.textContent = term.value;
+                td.appendChild(a);
+              } else {
+                td.textContent = term.value;
+              }
+            }
+            tr.appendChild(td);
+          });
+          body.appendChild(tr);
+        });
+        table.hidden = false;
+        status.textContent = bindings.length + ' result(s).';
+      }
+
+      document.getElementById('run').addEventListener('click', function () {
+        var query = document.getElementById('query').value;
+        status.textContent = 'Running…';
+        table.hidden = true;
+        try {
+          var engine = new Comunica.QueryEngine();
+          engine.query(query, { sources: sources }).then(function (result) {
+            if (result.type !== 'bindings') {
+              status.textContent = 'Only SELECT queries are shown in this phase.';
+              return;
+            }
+            var bindings = [];
+            result.bindingsStream.on('data', function (b) { bindings.push(b); });
+            result.bindingsStream.on('end', function () { renderBindings(bindings); });
+            result.bindingsStream.on('error', function (e) {
+              status.textContent = 'Error: ' + e.message;
+            });
+          }).catch(function (e) {
+            status.textContent = 'Error: ' + e.message;
+          });
+        } catch (e) {
+          status.textContent = 'Error: ' + e.message;
+        }
+      });
+    })();
+  </script>
+</body>
+</html>

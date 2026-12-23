@@ -60,7 +60,8 @@ class ApplicationConfigCacheRefreshTest {
         null,
         null,
         null,
-        cacheRefresh);
+        cacheRefresh,
+        null);
   }
 
   private static TenantConfiguration.CacheRefresh map(TenantProperties tenant) {

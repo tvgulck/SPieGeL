@@ -27,9 +27,11 @@ import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandl
  * handler instance per endpoint. Each kind has its own handler class; features 001 to 003 register
  * the {@code redirect}, {@code document} and {@code static} kinds, feature 022 the {@code
  * collection} kind (FR-HTML-05), feature 038 the {@code events} kind (FR-ES-01 phase 2), feature
- * 035 the {@code search} kind (FR-SRCH-01). A {@code document} or {@code collection} handler gets
- * the {@link DescriptionCache} (feature 002) and an {@link EntityTags} for its tenant, which
- * computes the entity tags of its responses (ADR 0020).
+ * 035 the {@code search} kind (FR-SRCH-01), feature 052 the opt-in federated query editor at {@code
+ * /editor} (FR-HTML-08, ADR 0025 phase 3), registered per tenant outside the endpoint kinds like
+ * the sitemap and robots.txt. A {@code document} or {@code collection} handler gets the {@link
+ * DescriptionCache} (feature 002) and an {@link EntityTags} for its tenant, which computes the
+ * entity tags of its responses (ADR 0020).
  */
 @Component
 public class EndpointRouteRegistrar implements SmartInitializingSingleton {
@@ -95,6 +97,9 @@ public class EndpointRouteRegistrar implements SmartInitializingSingleton {
       // Feature 018 (FR-HTML-16, ADR 0019): every tenant also serves its sitemap and robots.txt.
       registerSitemap(tenant);
       registerRobots(tenant);
+      // Feature 052 (FR-HTML-08, ADR 0025, phase 3): the tenants that enable query-editor also
+      // serve the federated query editor at /editor.
+      registerQueryEditor(tenant);
     }
     registerFallback();
   }
@@ -311,6 +316,28 @@ public class EndpointRouteRegistrar implements SmartInitializingSingleton {
         ReflectionUtils.findMethod(SearchEndpointHandler.class, "serve", HttpServletRequest.class);
     RequestMappingInfo info =
         RequestMappingInfo.paths(endpoint.path())
+            .methods(RequestMethod.GET, RequestMethod.HEAD)
+            .customCondition(new TenantRequestCondition(tenant))
+            .build();
+    handlerMapping.registerMapping(info, handler, method);
+  }
+
+  /**
+   * Registers the federated query editor at {@code /editor} (FR-HTML-08, feature 052, phase 3, ADR
+   * 0025) for the tenants that enable {@code query-editor}: an HTML page with a SPARQL query
+   * textarea and a results area, wired to Comunica in the visitor's browser over the tenant's
+   * published sources. A tenant that does not enable it gets no route, so the fallback answers 404,
+   * exactly as before feature 052.
+   */
+  private void registerQueryEditor(TenantConfiguration tenant) {
+    if (!tenant.queryEditor().enabled()) {
+      return;
+    }
+    QueryEditorHandler handler = new QueryEditorHandler(tenant, templateEngine);
+    Method method =
+        ReflectionUtils.findMethod(QueryEditorHandler.class, "serve", HttpServletRequest.class);
+    RequestMappingInfo info =
+        RequestMappingInfo.paths(QueryEditorHandler.PATH)
             .methods(RequestMethod.GET, RequestMethod.HEAD)
             .customCondition(new TenantRequestCondition(tenant))
             .build();
