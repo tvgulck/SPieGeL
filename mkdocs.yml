@@ -158,6 +158,7 @@ nav:
       - 0063 Distribution links are configured per type or pattern and exposed to machines: adr/0063-distribution-links-are-configured-per-type-or-pattern-and-exposed-to-machines.md
       - 0064 Class expressions are rendered as readable member lists: adr/0064-class-expressions-are-rendered-as-readable-member-lists.md
       - 0065 The events endpoint serves the configured event query as a stream page: adr/0065-the-events-endpoint-serves-the-configured-event-query-as-a-stream-page.md
+      - 0066 HEAD responses carry the exact Content-Length of the GET: adr/0066-head-content-length.md
       - 0067 Blank nodes are published as stable Skolem genid IRIs, dereferenceable by configuration: adr/0067-genid-skolem.md
       - 0068 Keyword search within paged lists is a _search parameter, filtered in the list queries before paging: adr/0068-list-search.md
       - 0070 A CSV file is published as Linked Data through a declarative column-to-predicate mapping: adr/0070-csv-source.md
@@ -240,6 +241,8 @@ nav:
           - Specification: specs/037-class-expressions/spec.md
       - 038 A real /events endpoint (FR-ES-01 phase 2, read side):
           - Specification: specs/038-events-endpoint/spec.md
+      - 039 HEAD responses with the exact Content-Length (FR-CN-09):
+          - Specification: specs/039-head-content-length/spec.md
       - 040 Skolem genid IRIs for blank nodes (FR-URI-04):
           - Specification: specs/040-genid-skolem/spec.md
       - 041 Keyword search within paged lists (FR-HTML-05 remainder):
