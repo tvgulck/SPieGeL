@@ -770,9 +770,9 @@ public class DocumentEndpointHandler {
             vocabularyLabels,
             // FR-HTML-06 (feature 031): the tenant's rendering rules style literal values.
             tenant.renderRules(),
-            // FR-HTML-07 (feature 032): the tenant's map viewer link for geometry values.
-            tenant.mapSettings().viewerUrlTemplate(),
-            tenant.mapSettings().geometryPredicates());
+            // FR-HTML-07 (feature 032) and FR-HTML-06 (feature 053, phase 1): the tenant's map
+            // viewer link for geometry values and the interactive map island when enabled.
+            tenant.mapSettings());
     // Feature 023 (FR-HTML-05): the inverse-relations block of a document page.
     view.put("inverseRelations", inverseRelations);
     // Feature 041 (FR-HTML-05): the search form of a list page — the current keyword in the
@@ -841,8 +841,12 @@ public class DocumentEndpointHandler {
             .header(HttpHeaders.ACCESS_CONTROL_ALLOW_ORIGIN, "*")
             .header(HttpHeaders.ACCESS_CONTROL_EXPOSE_HEADERS, "Link, Location, Content-Location")
             // script-src 'unsafe-inline' allows the embedded JSON-LD block (FR-HTML-04);
-            // img-src allows the tenant's image hosts (FR-HTML-14, feature 024).
-            .header("Content-Security-Policy", ContentSecurityPolicy.of(tenant))
+            // img-src allows the tenant's image hosts (FR-HTML-14, feature 024); a page that
+            // carries the interactive map island of feature 053 also allows the pinned library
+            // host in script-src and the tile host in img-src, only on that page.
+            .header(
+                "Content-Security-Policy",
+                ContentSecurityPolicy.of(tenant, view.get("mapGeoJson") != null))
             .header(HttpHeaders.CONTENT_LANGUAGE, language.language());
     if (profileSelection.byHeader()) {
       response.header(HttpHeaders.VARY, ProfileNegotiator.ACCEPT_PROFILE_HEADER);

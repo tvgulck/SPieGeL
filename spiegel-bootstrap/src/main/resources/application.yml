@@ -344,6 +344,26 @@ spiegel:
       #   enabled: true
       #   comunica-version: "5.2.0"
       #   script-url: "https://data.example.org/comunica/comunica-browser.js"
+      # Interactive map (feature 053, FR-HTML-06 phase 1, ADR 0081): when interactive-enabled is
+      # true, the HTML document page of a resource that carries a geometry value shows an
+      # interactive map island next to the map viewer link — the geometry embedded in the page as
+      # GeoJSON derived from its WKT literal (POINT and POLYGON in phase 1; other WKT forms keep
+      # the link only), rendered in the visitor's browser with a map library loaded from the pinned
+      # library-url (default https://unpkg.com/leaflet@1.9.4/dist/leaflet.js; an unpinned or
+      # non-https URL fails the boot). The map needs network access to the library host and to
+      # tile-host and does not work offline; the page stays fully readable without JavaScript, and
+      # the geometry text and the link remain. tile-host and the library host join the page's
+      # Content-Security-Policy only on pages that carry the island. All settings may be omitted,
+      # in which case the interactive map is disabled and pages render exactly as before. The map
+      # viewer link itself (feature 032) is configured with viewer-url-template and
+      # geometry-predicates.
+      # map-settings:
+      #   viewer-url-template: "https://viewer.example.org/map?uri={uri}&wkt={wkt}"
+      #   geometry-predicates:
+      #     - "geo:hasGeometry"
+      #   interactive-enabled: true
+      #   tile-host: "https://tile.openstreetmap.org"
+      #   library-url: "https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
       endpoints:
         # The default redirect /id/{concept}/{id} -> /doc/{concept}/{id} (ADR 0031, decision 13),
         # spelled out so the static endpoint below can be added next to it.

@@ -479,9 +479,10 @@ public record TenantConfiguration(
   }
 
   /**
-   * The map settings of a tenant (FR-HTML-07, feature 032, phase 1): a server-written link to an
-   * external map viewer next to a geometry value on the HTML pages. No JavaScript map is embedded;
-   * the viewer is a separate application the tenant chooses.
+   * The map settings of a tenant (FR-HTML-07, feature 032, phase 1; FR-HTML-06, feature 053, phase
+   * 1): a server-written link to an external map viewer next to a geometry value on the HTML pages,
+   * and — when {@code interactiveEnabled} — an interactive map island on the HTML document page of
+   * a resource that carries a geometry value, next to that link.
    *
    * @param viewerUrlTemplate the URL template of the map viewer, with the {@code {uri}} placeholder
    *     replaced by the subject URI of the described resource and the {@code {wkt}} placeholder
@@ -497,16 +498,80 @@ public record TenantConfiguration(
    *     {@code <http://www.opengis.net/ont/geosparql#wktLiteral>}, whatever its predicate. A
    *     predicate whose prefix is not configured matches nothing — a misconfiguration the page must
    *     not fail on, as with the image properties of FR-HTML-14
+   * @param tileHost the host that serves the map tiles of the interactive map, as a CSP host source
+   *     with its scheme, e.g. {@code https://tile.openstreetmap.org}; the wiring script requests
+   *     tiles at {@code <tileHost>/{z}/{x}/{y}.png} and the host is added to the page's {@code
+   *     img-src} only on pages that carry the map island; {@code null} when the tenant configures
+   *     none, in which case the map renders the geometry without a tile layer
+   * @param libraryUrl the pinned URL of the browser map library (a Leaflet build) that the map
+   *     island loads in the visitor's browser; defaults to {@link #DEFAULT_LIBRARY_URL} when the
+   *     tenant configures none. Must be a pinned {@code https} URL — a moving target such as {@code
+   *     latest} fails the boot, like the invalid version of ADR 0079. The map needs network access
+   *     to this host and does not work offline; the page stays fully readable without it
+   * @param interactiveEnabled whether the HTML document page of a resource that carries a geometry
+   *     value shows an interactive map island next to the map viewer link (FR-HTML-06, feature 053,
+   *     phase 1); {@code false} when the tenant configures none, in which case pages render exactly
+   *     as before feature 053
+   *     <p>Insertion position (feature 053): {@code tileHost}, {@code libraryUrl} and {@code
+   *     interactiveEnabled} are <strong>appended at the END</strong> of the {@link MapSettings}
+   *     group record (after {@code geometryPredicates}), so every existing positional argument
+   *     keeps its meaning.
    */
-  public record MapSettings(String viewerUrlTemplate, List<String> geometryPredicates) {
+  public record MapSettings(
+      String viewerUrlTemplate,
+      List<String> geometryPredicates,
+      String tileHost,
+      String libraryUrl,
+      boolean interactiveEnabled) {
 
-    /** No map viewer configured: geometry values render as today, without a map link. */
-    public static final MapSettings EMPTY = new MapSettings(null, List.of());
+    /**
+     * The pinned browser map library of feature 053 (phase 1): Leaflet 1.9.4, loaded from the unpkg
+     * CDN. Phase 1 loads the pinned build from a third-party host rather than serving it from
+     * SPieGeL's own host: the map needs network access to that host and does not work offline;
+     * serving the pinned file from SPieGeL's own host is a later phase (the deviation and its
+     * offline limitation follow ADR 0079).
+     */
+    public static final String DEFAULT_LIBRARY_URL =
+        "https://unpkg.com/leaflet@1.9.4/dist/leaflet.js";
+
+    /**
+     * No map settings configured: geometry values render as today, without a map link and without
+     * an interactive map.
+     */
+    public static final MapSettings EMPTY = new MapSettings(null, List.of(), null, null, false);
 
     public MapSettings {
       viewerUrlTemplate =
           viewerUrlTemplate == null || viewerUrlTemplate.isBlank() ? null : viewerUrlTemplate;
       geometryPredicates = geometryPredicates == null ? List.of() : List.copyOf(geometryPredicates);
+      tileHost = tileHost == null || tileHost.isBlank() ? null : tileHost.trim();
+      if (libraryUrl == null || libraryUrl.isBlank()) {
+        libraryUrl = DEFAULT_LIBRARY_URL;
+      }
+      if (!isPinnedHttpsUrl(libraryUrl)) {
+        throw new IllegalArgumentException(
+            "mapSettings libraryUrl must be a pinned https URL such as "
+                + DEFAULT_LIBRARY_URL
+                + ": "
+                + libraryUrl);
+      }
+    }
+
+    /**
+     * Whether a library URL is a pinned {@code https} URL: an absolute https URL with a host, and
+     * not a moving target such as {@code latest} — an update of the pin is a deliberate
+     * configuration change, like any other dependency (ADR 0079).
+     */
+    private static boolean isPinnedHttpsUrl(String url) {
+      if (url.contains("latest")) {
+        return false;
+      }
+      try {
+        URI uri = URI.create(url);
+        return "https".equals(uri.getScheme()) && uri.getHost() != null;
+      } catch (IllegalArgumentException exception) {
+        return false;
+      }
     }
   }
 

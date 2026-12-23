@@ -299,7 +299,7 @@ public record TenantProperties(
       renderRules = new RenderRulesProperties(List.of());
     }
     if (mapSettings == null) {
-      mapSettings = new MapSettingsProperties(null, List.of());
+      mapSettings = new MapSettingsProperties(null, List.of(), null, null, false);
     }
     if (portalEntries == null) {
       portalEntries = new PortalEntriesProperties(List.of());
@@ -402,9 +402,10 @@ public record TenantProperties(
   public record LayoutRuleProperties(String template, String type, String pattern) {}
 
   /**
-   * The map settings of a tenant (FR-HTML-07, feature 032, phase 1): a server-written link to an
-   * external map viewer next to a geometry value on the HTML pages. No JavaScript map is embedded;
-   * the viewer is a separate application the tenant chooses.
+   * The map settings of a tenant (FR-HTML-07, feature 032, phase 1; FR-HTML-06, feature 053, phase
+   * 1): a server-written link to an external map viewer next to a geometry value on the HTML pages,
+   * and — when {@code interactiveEnabled} — an interactive map island on the HTML document page of
+   * a resource that carries a geometry value, next to that link.
    *
    * @param viewerUrlTemplate the URL template of the map viewer, with the {@code {uri}} placeholder
    *     replaced by the subject URI of the described resource and the {@code {wkt}} placeholder
@@ -415,8 +416,27 @@ public record TenantProperties(
    *     names expanded with the tenant's prefix map, e.g. {@code geo:hasGeometry}; empty when the
    *     tenant configures none. A literal value also counts as a geometry when its datatype is
    *     {@code <http://www.opengis.net/ont/geosparql#wktLiteral>}, whatever its predicate
+   * @param tileHost the host that serves the map tiles of the interactive map, as a CSP host source
+   *     with its scheme, e.g. {@code https://tile.openstreetmap.org}; may be omitted, in which case
+   *     the map renders the geometry without a tile layer
+   * @param libraryUrl the pinned URL of the browser map library (a Leaflet build) that the map
+   *     island loads in the visitor's browser; may be omitted, in which case the pinned default of
+   *     the web adapter applies. Must be a pinned {@code https} URL — a moving target such as
+   *     {@code latest} fails the boot at the mapping in the bootstrap
+   * @param interactiveEnabled whether the HTML document page of a resource that carries a geometry
+   *     value shows an interactive map island next to the map viewer link; may be omitted, in which
+   *     case the map is disabled and pages render exactly as before feature 053
+   *     <p>Insertion position (feature 053): {@code tileHost}, {@code libraryUrl} and {@code
+   *     interactiveEnabled} are <strong>appended at the END</strong> of the {@link
+   *     MapSettingsProperties} group record (after {@code geometryPredicates}), so every existing
+   *     positional argument keeps its meaning.
    */
-  public record MapSettingsProperties(String viewerUrlTemplate, List<String> geometryPredicates) {
+  public record MapSettingsProperties(
+      String viewerUrlTemplate,
+      List<String> geometryPredicates,
+      String tileHost,
+      String libraryUrl,
+      Boolean interactiveEnabled) {
     public MapSettingsProperties {
       geometryPredicates = geometryPredicates == null ? List.of() : List.copyOf(geometryPredicates);
     }

@@ -32,6 +32,7 @@
                 <a th:if="${value.image != null}" th:href="${value.link}"><img th:src="${value.image}" th:alt="${value.alt}"></a>
                 <span th:if="${value.link == null}" th:text="${value.text}">value</span>
                 <a th:if="${value.map != null}" th:href="${value.map}">View on map</a>
+                <div th:if="${value.mapIsland}" id="map" class="map-island" th:attr="data-tiles=${mapTileUrl}"></div>
                 <th:block th:if="${value.members != null}"><span th:each="member, memberIter : ${value.members}"><a th:href="${member.link}" th:text="${member.text}">member</a><span th:if="${!memberIter.last}">, </span></span></th:block>
                 <ul th:if="${value.nested != null}">
                   <li th:each="nested : ${value.nested}">
@@ -90,5 +91,35 @@
       Licence: <a th:href="${licence}" th:text="${licence}">licence</a>
     </footer>
   </vl-page>
+
+  <!--/* Feature 053 (FR-HTML-06, phase 1): the interactive map island. The geometry travels as a
+       GeoJSON data block; the pinned map library is loaded from the tenant's configured URL and
+       needs network access to that host — offline the page stays fully readable (NFR-UI-04) and
+       the map viewer link remains. The island is an addition, not a replacement. This comment is
+       prototype-only: it never reaches the rendered page. */-->
+  <th:block th:if="${mapGeoJson != null}">
+    <script type="application/json" id="map-geojson" th:utext="${mapGeoJson}">{}</script>
+    <script th:attr="src=${mapLibraryUrl}" src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    <script>
+      (function () {
+        if (typeof L === 'undefined') {
+          // The pinned library did not load (offline): the page stays readable without the map.
+          return;
+        }
+        var container = document.getElementById('map');
+        var geoJson = JSON.parse(document.getElementById('map-geojson').textContent);
+        // No external stylesheet in phase 1: the island's size is set from the script.
+        container.style.height = '24rem';
+        container.style.overflow = 'hidden';
+        var map = L.map(container);
+        var tiles = container.getAttribute('data-tiles');
+        if (tiles) {
+          L.tileLayer(tiles).addTo(map);
+        }
+        var layer = L.geoJSON(geoJson).addTo(map);
+        map.fitBounds(layer.getBounds(), { maxZoom: 16 });
+      })();
+    </script>
+  </th:block>
 </body>
 </html>

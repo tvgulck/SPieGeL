@@ -328,10 +328,12 @@ public class ApplicationConfig {
   }
 
   /**
-   * Maps the tenant's map settings (FR-HTML-07, feature 032, phase 1) to the web adapter's type:
-   * the URL template of the map viewer and the predicates whose literal values count as geometries;
-   * {@link TenantConfiguration.MapSettings#EMPTY} when the tenant configures none, in which case
-   * the HTML pages render exactly as before.
+   * Maps the tenant's map settings (FR-HTML-07, feature 032, phase 1; FR-HTML-06, feature 053,
+   * phase 1) to the web adapter's type: the URL template of the map viewer, the predicates whose
+   * literal values count as geometries, and the interactive map settings (tile host, pinned library
+   * URL, enabled flag); {@link TenantConfiguration.MapSettings#EMPTY} when the tenant configures
+   * none, in which case the HTML pages render exactly as before. An invalid library URL fails the
+   * boot here, at the mapping, like an invalid layout rule.
    */
   private static TenantConfiguration.MapSettings mapSettingsOf(TenantProperties tenant) {
     TenantProperties.MapSettingsProperties mapSettings = tenant.mapSettings();
@@ -339,7 +341,11 @@ public class ApplicationConfig {
       return TenantConfiguration.MapSettings.EMPTY;
     }
     return new TenantConfiguration.MapSettings(
-        mapSettings.viewerUrlTemplate(), mapSettings.geometryPredicates());
+        mapSettings.viewerUrlTemplate(),
+        mapSettings.geometryPredicates(),
+        mapSettings.tileHost(),
+        mapSettings.libraryUrl(),
+        Boolean.TRUE.equals(mapSettings.interactiveEnabled()));
   }
 
   /**

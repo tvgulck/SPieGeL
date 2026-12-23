@@ -8,7 +8,9 @@ import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
+import org.apache.jena.rdf.model.Literal;
 import org.apache.jena.rdf.model.Model;
 import org.apache.jena.rdf.model.Property;
 import org.apache.jena.rdf.model.RDFNode;
@@ -48,6 +50,15 @@ import org.apache.jena.vocabulary.SKOS;
  * {wkt}} = the URL-encoded lexical form of the literal). The template renders a 'View on map' link
  * written on the server, so the map shows without JavaScript; without a configured template no link
  * is added and the page renders exactly as before.
+ *
+ * <p>Feature 053 (FR-HTML-06, phase 1): when the tenant enables the interactive map, the HTML
+ * document page of a resource that carries a geometry value shows an interactive map island next to
+ * the map viewer link of feature 032. The island's geometry is embedded in the page as GeoJSON
+ * derived from the WKT literal ({@link WktGeoJson}: {@code POINT} and {@code POLYGON} in phase 1;
+ * unsupported forms degrade to the link only), and the map renders with a browser library loaded
+ * from the tenant's pinned, configurable URL. The page stays fully readable without JavaScript
+ * (NFR-UI-04): the geometry text and the link remain — the island is an addition, not a
+ * replacement.
  *
  * <p>Feature 036 (FR-HTML-13): the 'Also available as' section holds the matches of the tenant's
  * distribution rules ({@link DistributionLinks}); the document handler puts them in the view, this
@@ -241,6 +252,49 @@ public final class HtmlView {
       TenantConfiguration.RenderRules renderRules,
       String mapViewerUrlTemplate,
       List<String> geometryPredicates) {
+    // Feature 053: the interactive map stays disabled on this overload; the document handler passes
+    // the tenant's full map settings to the overload below.
+    return of(
+        model,
+        rootUri,
+        documentUri,
+        licence,
+        languages,
+        pageLang,
+        imageProperties,
+        imageUrlTemplate,
+        prefixes,
+        vocabularyLabels,
+        renderRules,
+        new TenantConfiguration.MapSettings(
+            mapViewerUrlTemplate, geometryPredicates, null, null, false));
+  }
+
+  /**
+   * The template model of the description or list page of {@code rootUri}, with the tenant's full
+   * map settings (FR-HTML-07, feature 032, phase 1; FR-HTML-06, feature 053, phase 1) next to the
+   * rendering rules: the map viewer link of feature 032 for every geometry value, and — when the
+   * tenant enables the interactive map — the map island of feature 053 on the first geometry value
+   * whose WKT parses to a supported form. The island's page-level keys {@code mapGeoJson} (the
+   * geometry embedded as a GeoJSON feature collection), {@code mapLibraryUrl} (the pinned library
+   * URL) and {@code mapTileUrl} (the tile URL template) are {@code null} when the page carries no
+   * island, so the page renders exactly as before.
+   */
+  public static Map<String, Object> of(
+      Model model,
+      String rootUri,
+      String documentUri,
+      String licence,
+      List<String> languages,
+      String pageLang,
+      List<String> imageProperties,
+      String imageUrlTemplate,
+      Map<String, String> prefixes,
+      VocabularyLabels vocabularyLabels,
+      TenantConfiguration.RenderRules renderRules,
+      TenantConfiguration.MapSettings mapSettings) {
+    TenantConfiguration.MapSettings maps =
+        mapSettings == null ? TenantConfiguration.MapSettings.EMPTY : mapSettings;
     Map<String, Object> view = new LinkedHashMap<>();
     view.put("resourceUri", rootUri);
     view.put("documentUri", documentUri);
@@ -250,6 +304,24 @@ public final class HtmlView {
     Resource root = model.createResource(rootUri);
     view.put("title", labelOf(model, root, priority, vocabularyLabels, prefixes));
     view.put("types", typeLabels(model, root, priority, vocabularyLabels, prefixes));
+    Set<String> geometryIris = geometryIris(maps.geometryPredicates(), prefixes);
+    // Feature 053 (FR-HTML-06, phase 1): the interactive map island hangs on the first geometry
+    // value of the described resource whose WKT parses to a supported form; a resource without such
+    // a value gets no island, and the page renders exactly as before.
+    Statement mapTarget = null;
+    String mapGeoJson = null;
+    if (maps.interactiveEnabled()) {
+      for (Statement statement : model.listStatements(root, null, (RDFNode) null).toList()) {
+        if (statement.getObject().isLiteral() && isGeometry(statement, geometryIris)) {
+          String geometry = WktGeoJson.toGeoJson(statement.getObject().asLiteral().getString());
+          if (geometry != null) {
+            mapTarget = statement;
+            mapGeoJson = featureCollection(rootUri, geometry);
+            break;
+          }
+        }
+      }
+    }
     view.put(
         "rows",
         propertyRows(
@@ -261,8 +333,10 @@ public final class HtmlView {
             vocabularyLabels,
             prefixes,
             renderRules,
-            mapViewerUrlTemplate,
-            geometryIris(geometryPredicates, prefixes)));
+            maps,
+            geometryIris,
+            mapTarget,
+            mapGeoJson));
     view.put("listLinks", listLinks(model, documentUri));
     // Feature 023 (FR-HTML-05): the inverse-relations block; the document handler overrides this
     // with the block of the page when the tenant declares inverse-able predicates.
@@ -283,6 +357,14 @@ public final class HtmlView {
     if (HydraListPage.isListPage(model)) {
       view.put("members", memberLabels(model, root, priority, vocabularyLabels, prefixes));
     }
+    // Feature 053: the island's page-level keys, null when the page carries no island.
+    view.put("mapGeoJson", mapGeoJson);
+    view.put("mapLibraryUrl", mapGeoJson != null ? maps.libraryUrl() : null);
+    view.put(
+        "mapTileUrl",
+        mapGeoJson != null && maps.tileHost() != null
+            ? maps.tileHost() + "/{z}/{x}/{y}.png"
+            : null);
     return view;
   }
 
@@ -400,8 +482,10 @@ public final class HtmlView {
       VocabularyLabels vocabularyLabels,
       Map<String, String> prefixes,
       TenantConfiguration.RenderRules renderRules,
-      String mapViewerUrlTemplate,
-      Set<String> geometryIris) {
+      TenantConfiguration.MapSettings mapSettings,
+      Set<String> geometryIris,
+      Statement mapTarget,
+      String mapGeoJson) {
     List<Map<String, Object>> rows = new ArrayList<>();
     for (Statement statement : model.listStatements(root, null, (RDFNode) null).toList()) {
       if (statement.getPredicate().equals(RDF.type)) {
@@ -422,8 +506,10 @@ public final class HtmlView {
               vocabularyLabels,
               prefixes,
               renderRules,
-              mapViewerUrlTemplate,
-              geometryIris));
+              mapSettings,
+              geometryIris,
+              mapTarget,
+              mapGeoJson));
       rows.add(row);
     }
     return rows;
@@ -438,8 +524,10 @@ public final class HtmlView {
       VocabularyLabels vocabularyLabels,
       Map<String, String> prefixes,
       TenantConfiguration.RenderRules renderRules,
-      String mapViewerUrlTemplate,
-      Set<String> geometryIris) {
+      TenantConfiguration.MapSettings mapSettings,
+      Set<String> geometryIris,
+      Statement mapTarget,
+      String mapGeoJson) {
     List<Map<String, Object>> views = new ArrayList<>();
     Map<String, Object> view = new LinkedHashMap<>();
     // Every key is always present (null when unused): SpEL map access fails on absent keys.
@@ -450,6 +538,7 @@ public final class HtmlView {
     view.put("image", null);
     view.put("alt", null);
     view.put("map", null);
+    view.put("mapIsland", false);
     RDFNode value = statement.getObject();
     if (value.isLiteral()) {
       // FR-HTML-06 (feature 031): the tenant's rendering rules, then the shipped defaults, decide
@@ -463,15 +552,20 @@ public final class HtmlView {
       // rendered text, so a rendering rule never changes the geometry the viewer receives. The
       // subject of a nested row is a blank node without a URI, so only a row of the described
       // resource itself carries the link in phase 1.
-      if (mapViewerUrlTemplate != null
+      if (mapSettings.viewerUrlTemplate() != null
           && statement.getSubject().isURIResource()
           && isGeometry(statement, geometryIris)) {
         view.put(
             "map",
             mapUrl(
-                mapViewerUrlTemplate,
+                mapSettings.viewerUrlTemplate(),
                 statement.getSubject().getURI(),
                 value.asLiteral().getString()));
+      }
+      // Feature 053 (FR-HTML-06, phase 1): the first geometry value whose WKT parses to a supported
+      // form carries the interactive map island next to its map viewer link.
+      if (mapGeoJson != null && isMapTarget(statement, mapTarget)) {
+        view.put("mapIsland", true);
       }
     } else if (value.isResource() && value.asResource().isURIResource()) {
       String uri = value.asResource().getURI();
@@ -504,8 +598,10 @@ public final class HtmlView {
                 vocabularyLabels,
                 prefixes,
                 renderRules,
-                mapViewerUrlTemplate,
-                geometryIris));
+                mapSettings,
+                geometryIris,
+                mapTarget,
+                mapGeoJson));
       }
     }
     views.add(view);
@@ -643,6 +739,52 @@ public final class HtmlView {
     return viewerUrlTemplate
         .replace("{uri}", subjectUri)
         .replace("{wkt}", URLEncoder.encode(wkt, StandardCharsets.UTF_8));
+  }
+
+  /**
+   * Whether a statement is the geometry value that carries the interactive map island (feature
+   * 053): the same subject, predicate and literal as the target found in the pre-pass. The
+   * comparison is by content, because the row pass iterates the model again; a graph holds no
+   * duplicate triples, so at most one value matches.
+   */
+  private static boolean isMapTarget(Statement statement, Statement target) {
+    if (!statement.getSubject().isURIResource()
+        || !statement.getSubject().getURI().equals(target.getSubject().getURI())
+        || !statement.getPredicate().getURI().equals(target.getPredicate().getURI())
+        || !statement.getObject().isLiteral()) {
+      return false;
+    }
+    Literal value = statement.getObject().asLiteral();
+    Literal targetValue = target.getObject().asLiteral();
+    return value.getString().equals(targetValue.getString())
+        && Objects.equals(value.getDatatypeURI(), targetValue.getDatatypeURI())
+        && Objects.equals(value.getLanguage(), targetValue.getLanguage());
+  }
+
+  /**
+   * The GeoJSON of the map island (feature 053): a feature collection with one feature — the parsed
+   * geometry of the target value, its {@code id} the subject URI — so a later phase can add the
+   * resource's other geometry values as more features without changing the shape. The subject URI
+   * is escaped for embedding in a JSON data block inside a {@code <script>} element.
+   */
+  private static String featureCollection(String subjectUri, String geometryJson) {
+    return "{\"type\":\"FeatureCollection\",\"features\":[{\"type\":\"Feature\",\"id\":\""
+        + escapeJson(subjectUri)
+        + "\",\"properties\":{},\"geometry\":"
+        + geometryJson
+        + "}]}";
+  }
+
+  /** Escapes a string for embedding in a JSON data block inside a {@code <script>} element. */
+  private static String escapeJson(String value) {
+    return value
+        .replace("\\", "\\\\")
+        .replace("\"", "\\\"")
+        // keep the data block from breaking out of its <script> element
+        .replace("<", "\\u003C")
+        .replace(">", "\\u003E")
+        .replace("\n", "\\n")
+        .replace("\r", "\\r");
   }
 
   /**

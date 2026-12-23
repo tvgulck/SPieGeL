@@ -1,6 +1,7 @@
 package be.vlaanderen.omgeving.spiegel.adapter.in.rest.endpoint;
 
 import be.vlaanderen.omgeving.spiegel.adapter.in.rest.configuration.TenantConfiguration;
+import java.net.URI;
 
 /**
  * The Content-Security-Policy of the server-rendered HTML pages (NFR-UI-03).
@@ -9,6 +10,10 @@ import be.vlaanderen.omgeving.spiegel.adapter.in.rest.configuration.TenantConfig
  * 'unsafe-inline'} (the embedded JSON-LD block of FR-HTML-04), the pages that render a description
  * carry an {@code img-src} directive: {@code 'self'} plus the host names the tenant configures as
  * its image hosts, so the images of a subject page may be served from another host.
+ *
+ * <p>Feature 053 (FR-HTML-06, phase 1): a page that carries the interactive map island also allows
+ * the pinned map library host in {@code script-src} and the tenant's tile host in {@code img-src} —
+ * only on that page, so a page without geometry keeps its policy exactly as before.
  */
 public final class ContentSecurityPolicy {
 
@@ -19,13 +24,39 @@ public final class ContentSecurityPolicy {
    * 'unsafe-inline'; img-src 'self'} followed by the tenant's configured image hosts.
    */
   public static String of(TenantConfiguration tenant) {
-    StringBuilder policy =
-        new StringBuilder("default-src 'self'; script-src 'unsafe-inline'; img-src 'self'");
+    return of(tenant, false);
+  }
+
+  /**
+   * The policy of a page that renders a description, with the interactive map island of feature 053
+   * when the page carries one: the host of the tenant's pinned map library in {@code script-src}
+   * and the tenant's tile host in {@code img-src}. Without an island ({@code interactiveMap} false)
+   * the policy is exactly the one of {@link #of(TenantConfiguration)}.
+   */
+  public static String of(TenantConfiguration tenant, boolean interactiveMap) {
+    StringBuilder policy = new StringBuilder("default-src 'self'; script-src 'unsafe-inline'");
+    if (interactiveMap) {
+      policy.append(' ').append(hostSource(tenant.mapSettings().libraryUrl()));
+    }
+    policy.append("; img-src 'self'");
     for (String host : tenant.imageHosts()) {
       if (host != null && !host.isBlank()) {
         policy.append(' ').append(host.trim());
       }
     }
+    if (interactiveMap && tenant.mapSettings().tileHost() != null) {
+      policy.append(' ').append(tenant.mapSettings().tileHost());
+    }
     return policy.toString();
+  }
+
+  /**
+   * The CSP host source of a URL: its scheme and host, with the port when the URL carries one, e.g.
+   * {@code https://unpkg.com} for the pinned Leaflet build.
+   */
+  private static String hostSource(String url) {
+    URI uri = URI.create(url);
+    String source = uri.getScheme() + "://" + uri.getHost();
+    return uri.getPort() < 0 ? source : source + ":" + uri.getPort();
   }
 }
