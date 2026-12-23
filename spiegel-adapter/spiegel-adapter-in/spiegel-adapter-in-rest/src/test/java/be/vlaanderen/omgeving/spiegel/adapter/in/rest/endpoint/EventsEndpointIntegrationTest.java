@@ -39,6 +39,7 @@ import org.apache.jena.rdf.model.Statement;
 import org.apache.jena.riot.Lang;
 import org.apache.jena.riot.RDFDataMgr;
 import org.apache.jena.vocabulary.RDF;
+import org.apache.jena.vocabulary.XSD;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.SpringBootConfiguration;
@@ -645,5 +646,233 @@ class EventsEndpointIntegrationTest {
         .perform(
             get("/events?_page=abc").with(serverName("paged.example.org")).accept("text/turtle"))
         .andExpect(status().isBadRequest());
+  }
+
+  /** The object of the collection's single {@code <ns>:shape} triple: the member shape. */
+  private static Resource shapeNode(Model model, Resource collection, String ns) {
+    List<Statement> shapes =
+        model
+            .listStatements(collection, model.createProperty(ns, "shape"), (RDFNode) null)
+            .toList();
+    assertThat(shapes).as("the collection carries one %sshape triple", ns).hasSize(1);
+    return shapes.get(0).getObject().asResource();
+  }
+
+  /** The {@code sh:property} constraint of the shape with the given {@code sh:path}. */
+  private static Resource propertyShapeOf(Model model, Resource shape, String path) {
+    List<Statement> properties =
+        model
+            .listStatements(
+                shape, model.createProperty(LdesTreePage.SH_NS, "property"), (RDFNode) null)
+            .toList();
+    List<Resource> matching =
+        properties.stream()
+            .map(Statement::getObject)
+            .map(RDFNode::asResource)
+            .filter(
+                property ->
+                    model.contains(
+                        property,
+                        model.createProperty(LdesTreePage.SH_NS, "path"),
+                        model.createProperty(path)))
+            .toList();
+    assertThat(matching).as("the shape carries one property constraint for %s", path).hasSize(1);
+    return matching.get(0);
+  }
+
+  @Test
+  void turtleStreamCarriesTheTreeCollectionTypeAndMemberShape() throws Exception {
+    // Feature 083 (ADR 0111): next to the feature-051 profile the stream states explicitly that it
+    // is a tree:Collection and links — when it has members — with tree:shape and ldes:shape to an
+    // inline SHACL shape of its members. All feature-051 triples stay in place.
+    Model model = getRdf("/events", "paged.example.org", "text/turtle", Lang.TURTLE);
+    Resource stream = model.createResource(PAGED_BASE + "/events");
+    // (a) the TREE collection type, next to ldes:EventStream and hydra:Collection
+    assertThat(
+            model.contains(
+                stream, RDF.type, model.createResource(LdesTreePage.TREE_NS + "Collection")))
+        .isTrue();
+    assertThat(
+            model.contains(
+                stream, RDF.type, model.createResource(LdesTreePage.LDES_NS + "EventStream")))
+        .isTrue();
+    assertThat(
+            model.contains(stream, RDF.type, model.createResource(HydraListPage.NS + "Collection")))
+        .isTrue();
+    // (b) tree:shape and ldes:shape point at the same inline shape node
+    Resource shape = shapeNode(model, stream, LdesTreePage.TREE_NS);
+    assertThat(shapeNode(model, stream, LdesTreePage.LDES_NS)).isEqualTo(shape);
+    // (c) the shape describes what every member carries: a spiegel:Event with exactly one
+    // spiegel:eventType literal, at most one dct:date literal and exactly one spiegel:about link
+    assertThat(
+            model.contains(shape, RDF.type, model.createResource(LdesTreePage.SH_NS + "NodeShape")))
+        .isTrue();
+    assertThat(
+            model.contains(
+                shape,
+                model.createProperty(LdesTreePage.SH_NS, "targetClass"),
+                model.createResource(EventsEndpointHandler.SPIEGEL_NS + "Event")))
+        .isTrue();
+    Resource eventType =
+        propertyShapeOf(model, shape, EventsEndpointHandler.SPIEGEL_NS + "eventType");
+    assertThat(
+            model.contains(
+                eventType,
+                model.createProperty(LdesTreePage.SH_NS, "minCount"),
+                model.createTypedLiteral("1", XSD.integer.getURI())))
+        .isTrue();
+    assertThat(
+            model.contains(
+                eventType,
+                model.createProperty(LdesTreePage.SH_NS, "maxCount"),
+                model.createTypedLiteral("1", XSD.integer.getURI())))
+        .isTrue();
+    assertThat(
+            model.contains(
+                eventType,
+                model.createProperty(LdesTreePage.SH_NS, "nodeKind"),
+                model.createResource(LdesTreePage.SH_NS + "Literal")))
+        .isTrue();
+    Resource date = propertyShapeOf(model, shape, "http://purl.org/dc/terms/date");
+    assertThat(
+            model
+                .listStatements(
+                    date, model.createProperty(LdesTreePage.SH_NS, "minCount"), (RDFNode) null)
+                .toList())
+        .as("dct:date is optional on a member")
+        .isEmpty();
+    assertThat(
+            model.contains(
+                date,
+                model.createProperty(LdesTreePage.SH_NS, "maxCount"),
+                model.createTypedLiteral("1", XSD.integer.getURI())))
+        .isTrue();
+    Resource about = propertyShapeOf(model, shape, EventsEndpointHandler.SPIEGEL_NS + "about");
+    assertThat(
+            model.contains(
+                about,
+                model.createProperty(LdesTreePage.SH_NS, "minCount"),
+                model.createTypedLiteral("1", XSD.integer.getURI())))
+        .isTrue();
+    assertThat(
+            model.contains(
+                about,
+                model.createProperty(LdesTreePage.SH_NS, "nodeKind"),
+                model.createResource(LdesTreePage.SH_NS + "IRI")))
+        .isTrue();
+    // (d) the pre-existing member and profile triples are untouched
+    assertThat(
+            model
+                .listStatements(
+                    stream, model.createProperty(HydraListPage.NS, "member"), (RDFNode) null)
+                .toList())
+        .hasSize(1);
+    assertThat(
+            model.contains(
+                stream,
+                model.createProperty(LdesTreePage.LDES_NS, "timestampPath"),
+                model.createResource("http://purl.org/dc/terms/date")))
+        .isTrue();
+  }
+
+  @Test
+  void theCollectionMetadataAppearsInEveryNegotiatedRdfFormat() throws Exception {
+    // Feature 083: the tree:Collection type and the tree:shape/ldes:shape link to the member shape
+    // appear in all five negotiated RDF formats, not only in Turtle.
+    Map<String, Lang> formats = new LinkedHashMap<>();
+    formats.put("text/turtle", Lang.TURTLE);
+    formats.put("application/ld+json", Lang.JSONLD);
+    formats.put("application/n-triples", Lang.NTRIPLES);
+    formats.put("application/rdf+xml", Lang.RDFXML);
+    formats.put("application/rdf+json", Lang.RDFJSON);
+    for (Map.Entry<String, Lang> format : formats.entrySet()) {
+      Model model = getRdf("/events", "paged.example.org", format.getKey(), format.getValue());
+      Resource stream = model.createResource(PAGED_BASE + "/events");
+      assertThat(
+              model.contains(
+                  stream, RDF.type, model.createResource(LdesTreePage.TREE_NS + "Collection")))
+          .as("tree:Collection type in %s", format.getKey())
+          .isTrue();
+      Resource shape = shapeNode(model, stream, LdesTreePage.TREE_NS);
+      assertThat(shapeNode(model, stream, LdesTreePage.LDES_NS))
+          .as("ldes:shape points at the same node in %s", format.getKey())
+          .isEqualTo(shape);
+      assertThat(
+              model.contains(
+                  shape, RDF.type, model.createResource(LdesTreePage.SH_NS + "NodeShape")))
+          .as("the shape is a sh:NodeShape in %s", format.getKey())
+          .isTrue();
+      assertThat(
+              model.contains(
+                  shape,
+                  model.createProperty(LdesTreePage.SH_NS, "targetClass"),
+                  model.createResource(EventsEndpointHandler.SPIEGEL_NS + "Event")))
+          .as("the shape targets spiegel:Event in %s", format.getKey())
+          .isTrue();
+      assertThat(
+              model
+                  .listStatements(
+                      shape, model.createProperty(LdesTreePage.SH_NS, "property"), (RDFNode) null)
+                  .toList())
+          .as("the shape carries its three property constraints in %s", format.getKey())
+          .hasSize(3);
+    }
+  }
+
+  @Test
+  void theSecondPageCarriesTheShapeAndKeepsItsPagingLinks() throws Exception {
+    // Feature 083: every page describes itself as a TREE collection with the member shape, and the
+    // paging links of feature 051 remain correct — page 2 has a tree:previous to the bare stream
+    // URI and no next link.
+    Model model = getRdf("/events?_page=2", "paged.example.org", "text/turtle", Lang.TURTLE);
+    Resource page = model.createResource(PAGED_BASE + "/events?_page=2");
+    assertThat(
+            model.contains(
+                page, RDF.type, model.createResource(LdesTreePage.TREE_NS + "Collection")))
+        .isTrue();
+    Resource shape = shapeNode(model, page, LdesTreePage.TREE_NS);
+    assertThat(
+            model.contains(
+                shape,
+                model.createProperty(LdesTreePage.SH_NS, "targetClass"),
+                model.createResource(EventsEndpointHandler.SPIEGEL_NS + "Event")))
+        .isTrue();
+    Resource node = viewNode(model, page, LdesTreePage.TREE_NS);
+    assertThat(
+            model.contains(
+                node,
+                model.createProperty(LdesTreePage.TREE_NS, "previous"),
+                model.createResource(PAGED_BASE + "/events")))
+        .isTrue();
+    assertThat(
+            model
+                .listStatements(
+                    node, model.createProperty(LdesTreePage.TREE_NS, "next"), (RDFNode) null)
+                .toList())
+        .isEmpty();
+  }
+
+  @Test
+  void anEmptyStreamDeclaresTheCollectionTypeButNoShape() throws Exception {
+    // Feature 083: an empty stream is still a tree:Collection (like it is an ldes:EventStream),
+    // but declares no tree:shape or ldes:shape — there are no members to conform to the shape.
+    Model model = getRdf("/events", "empty.example.org", "text/turtle", Lang.TURTLE);
+    Resource stream = model.createResource(EMPTY_BASE + "/events");
+    assertThat(
+            model.contains(
+                stream, RDF.type, model.createResource(LdesTreePage.TREE_NS + "Collection")))
+        .isTrue();
+    assertThat(
+            model
+                .listStatements(
+                    stream, model.createProperty(LdesTreePage.TREE_NS, "shape"), (RDFNode) null)
+                .toList())
+        .isEmpty();
+    assertThat(
+            model
+                .listStatements(
+                    stream, model.createProperty(LdesTreePage.LDES_NS, "shape"), (RDFNode) null)
+                .toList())
+        .isEmpty();
   }
 }

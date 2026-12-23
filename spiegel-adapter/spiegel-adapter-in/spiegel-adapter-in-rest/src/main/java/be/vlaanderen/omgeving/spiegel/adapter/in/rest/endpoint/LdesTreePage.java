@@ -1,11 +1,13 @@
 package be.vlaanderen.omgeving.spiegel.adapter.in.rest.endpoint;
 
 import java.util.List;
+import org.apache.jena.rdf.model.Literal;
 import org.apache.jena.rdf.model.Model;
 import org.apache.jena.rdf.model.Property;
 import org.apache.jena.rdf.model.Resource;
 import org.apache.jena.vocabulary.DCTerms;
 import org.apache.jena.vocabulary.RDF;
+import org.apache.jena.vocabulary.XSD;
 
 /**
  * Renders the LDES/TREE profile of one page of an event stream on a Jena {@link Model} (feature
@@ -31,12 +33,20 @@ import org.apache.jena.vocabulary.RDF;
  *   <li>{@code <collection> ldes:versionOfPath spiegel:about} when the stream has members: the
  *       predicate under which the query's first (member) variable lands on each member, pointing at
  *       the affected resource
+ *   <li>{@code <collection> rdf:type tree:Collection} — stated explicitly next to {@code
+ *       ldes:EventStream}, which is a subclass of {@code tree:Collection} (feature 083, ADR 0111)
+ *   <li>{@code <collection> tree:shape _:shape} and {@code <collection> ldes:shape _:shape} when
+ *       the stream has members, to a blank {@code sh:NodeShape} that describes what every member
+ *       carries: a {@code spiegel:Event} with exactly one {@code spiegel:eventType} literal, at
+ *       most one {@code dct:date} literal and exactly one {@code spiegel:about} link (feature 083,
+ *       ADR 0111)
  * </ul>
  *
  * <p>The event members stay blank nodes (ADR 0023, decision 3): SPieGeL adds no triples about the
- * affected resources themselves. The two paths are emitted only when the stream actually has
- * members carrying the values they point at; an empty stream declares no paths. The view nodes are
- * blank nodes, like the {@code hydra:view} of {@link HydraListPage}.
+ * affected resources themselves. The two paths and the shape are emitted only when the stream
+ * actually has members carrying the values they point at; an empty stream declares neither. The
+ * view nodes and the shape are blank nodes, like the {@code hydra:view} of {@link HydraListPage}:
+ * the stream describes itself inline, without a new endpoint or configuration.
  */
 public final class LdesTreePage {
 
@@ -45,6 +55,9 @@ public final class LdesTreePage {
 
   /** The TREE hypermedia vocabulary namespace. */
   public static final String TREE_NS = "https://w3id.org/tree#";
+
+  /** The SHACL vocabulary namespace, of the shape the stream's members conform to. */
+  public static final String SH_NS = "http://www.w3.org/ns/shacl#";
 
   private LdesTreePage() {}
 
@@ -72,8 +85,11 @@ public final class LdesTreePage {
       boolean hasMembers,
       boolean timestamped) {
     Resource collection = model.createResource(collectionUri);
-    // The stream is a Linked Data Event Stream, next to the hydra:Collection.
+    // The stream is a Linked Data Event Stream, next to the hydra:Collection, and — stated
+    // explicitly since feature 083 (ADR 0111) — a TREE collection: ldes:EventStream is a subclass
+    // of tree:Collection.
     model.add(collection, RDF.type, model.createResource(LDES_NS + "EventStream"));
+    model.add(collection, RDF.type, model.createResource(TREE_NS + "Collection"));
     // The members of the page, next to the existing hydra:member triples.
     Property treeMember = model.createProperty(TREE_NS, "member");
     for (Resource member : members) {
@@ -130,6 +146,60 @@ public final class LdesTreePage {
           collection,
           model.createProperty(LDES_NS, "versionOfPath"),
           model.createProperty(EventsEndpointHandler.SPIEGEL_NS + "about"));
+      // Feature 083 (ADR 0111): the shape every member conforms to, linked with tree:shape (TREE)
+      // and ldes:shape (LDES) — the collection/member metadata the profile already implies, now
+      // stated explicitly. Like versionOfPath it is declared only when the stream has members; an
+      // empty stream declares no shape.
+      renderShape(model, collection);
     }
+  }
+
+  /**
+   * Renders the SHACL node shape of the stream's members and links it to the collection with {@code
+   * tree:shape} and {@code ldes:shape} (feature 083, ADR 0111). The shape is a blank node, like the
+   * view nodes: it is described inline in the page graph, so the stream describes itself without a
+   * new endpoint or configuration. It states what the writer already emits per member: a {@code
+   * spiegel:Event} with exactly one {@code spiegel:eventType} literal, at most one {@code dct:date}
+   * literal and exactly one {@code spiegel:about} link to the affected resource. The placeholder
+   * {@code spiegel:} event vocabulary itself is deliberately not replaced (ADR 0078).
+   */
+  private static void renderShape(Model model, Resource collection) {
+    Resource shape = model.createResource();
+    model.add(collection, model.createProperty(TREE_NS, "shape"), shape);
+    model.add(collection, model.createProperty(LDES_NS, "shape"), shape);
+    model.add(shape, RDF.type, model.createResource(SH_NS + "NodeShape"));
+    model.add(
+        shape,
+        model.createProperty(SH_NS, "targetClass"),
+        model.createResource(EventsEndpointHandler.SPIEGEL_NS + "Event"));
+    addPropertyShape(model, shape, EventsEndpointHandler.SPIEGEL_NS + "eventType", 1, "Literal");
+    addPropertyShape(model, shape, DCTerms.getURI() + "date", 0, "Literal");
+    addPropertyShape(model, shape, EventsEndpointHandler.SPIEGEL_NS + "about", 1, "IRI");
+  }
+
+  /**
+   * One {@code sh:property} constraint of the member shape: its {@code sh:path}, its {@code
+   * sh:minCount} (omitted when {@code 0}, so the property is optional) and its {@code sh:nodeKind}.
+   * Every property carries at most one value, as the writer emits.
+   */
+  private static void addPropertyShape(
+      Model model, Resource shape, String path, int minCount, String nodeKind) {
+    Resource property = model.createResource();
+    model.add(shape, model.createProperty(SH_NS, "property"), property);
+    model.add(property, model.createProperty(SH_NS, "path"), model.createProperty(path));
+    if (minCount > 0) {
+      model.add(property, model.createProperty(SH_NS, "minCount"), integerLiteral(model, minCount));
+    }
+    model.add(property, model.createProperty(SH_NS, "maxCount"), integerLiteral(model, 1));
+    model.add(
+        property, model.createProperty(SH_NS, "nodeKind"), model.createResource(SH_NS + nodeKind));
+  }
+
+  /**
+   * An {@code xsd:integer} literal, the datatype SHACL requires for {@code sh:minCount} and {@code
+   * sh:maxCount}.
+   */
+  private static Literal integerLiteral(Model model, int value) {
+    return model.createTypedLiteral(Integer.toString(value), XSD.integer.getURI());
   }
 }

@@ -44,6 +44,11 @@ import org.thymeleaf.spring6.SpringTemplateEngine;
  * page links as {@code tree:next}/{@code tree:previous}. The RDF stream is paged over the boot's
  * cached events with {@code _page} (parsed like a query collection, feature 042) and the tenant's
  * page size; the HTML page is unchanged and lists the boot's events whole.
+ *
+ * <p>Feature 083 (ADR 0111) adds the TREE/LDES collection metadata on top, additively: the stream
+ * is also typed {@code tree:Collection} and, when it has members, links with {@code tree:shape} and
+ * {@code ldes:shape} to an inline SHACL shape of its members. The placeholder {@code spiegel:}
+ * event vocabulary, the endpoint, its configuration and the HTML page are deliberately unchanged.
  */
 public class EventsEndpointHandler {
 
@@ -224,9 +229,9 @@ public class EventsEndpointHandler {
    * optional date ({@code dct:date}) and a link to the affected resource ({@code spiegel:about}).
    * The event nodes are blank nodes: SPieGeL adds no triples about the affected resources
    * themselves (ADR 0023, decision 3). Next to the Hydra shape the page carries the LDES/TREE
-   * profile of feature 051 ({@link LdesTreePage}). The events are paged over the boot's cached list
-   * with the tenant's page size — the query itself still runs once per boot, bounded by {@code
-   * max-events}.
+   * profile of feature 051 and the collection metadata of feature 083 ({@link LdesTreePage}). The
+   * events are paged over the boot's cached list with the tenant's page size — the query itself
+   * still runs once per boot, bounded by {@code max-events}.
    */
   private Model eventsGraph(String eventsUri, ListRequest list) {
     Model model = ModelFactory.createDefaultModel();
@@ -235,6 +240,7 @@ public class EventsEndpointHandler {
     model.setNsPrefix("dct", DCTerms.getURI());
     model.setNsPrefix("ldes", LdesTreePage.LDES_NS);
     model.setNsPrefix("tree", LdesTreePage.TREE_NS);
+    model.setNsPrefix("sh", LdesTreePage.SH_NS);
     List<Map<String, String>> stream = eventsOf();
     String collectionUri = list.uri(eventsUri);
     Resource collection = model.createResource(collectionUri);
