@@ -452,10 +452,11 @@ public class ApplicationConfig {
   }
 
   /**
-   * Maps the tenant's federated query editor settings (FR-HTML-08, feature 052, phase 3, ADR 0025)
-   * to the web adapter's type; disabled when the tenant configures none, with the pinned default
-   * Comunica version when it omits one. An invalid version (not a pinned release number) fails the
-   * boot here, at the mapping, like an invalid layout rule.
+   * Maps the tenant's federated query editor settings (FR-HTML-08, feature 052, phase 3, ADR 0025;
+   * self-hosting option of feature 055, phase 4, ADR 0083) to the web adapter's type; disabled when
+   * the tenant configures none, with the pinned default Comunica version when it omits one. An
+   * invalid version (not a pinned release number) or an invalid script URL (not an absolute https
+   * URL) fails the boot here, at the mapping, like an invalid layout rule.
    */
   private static TenantConfiguration.QueryEditor queryEditorOf(TenantProperties tenant) {
     TenantProperties.QueryEditorProperties queryEditor = tenant.queryEditor();
@@ -463,7 +464,9 @@ public class ApplicationConfig {
       return TenantConfiguration.QueryEditor.DEFAULT;
     }
     return new TenantConfiguration.QueryEditor(
-        Boolean.TRUE.equals(queryEditor.enabled()), queryEditor.comunicaVersion());
+        Boolean.TRUE.equals(queryEditor.enabled()),
+        queryEditor.comunicaVersion(),
+        queryEditor.scriptUrl());
   }
 
   /**

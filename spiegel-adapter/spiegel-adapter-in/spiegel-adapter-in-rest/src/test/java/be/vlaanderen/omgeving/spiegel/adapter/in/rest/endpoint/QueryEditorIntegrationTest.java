@@ -36,12 +36,17 @@ import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.request.RequestPostProcessor;
 
 /**
- * Feature 052 (FR-HTML-08, ADR 0025, phase 3): a tenant that enables {@code query-editor} serves
- * the federated query editor at {@code /editor} — an HTML page with a SPARQL query textarea and a
- * results area, the pinned Comunica browser build URL and the tenant's source list (its {@code
- * sparql} endpoint URLs) serialized as JSON. A tenant that does not enable it gets no route and
- * answers 404, exactly as before feature 052. The client-side federation itself is verified
- * manually in a browser; these tests are server-side only.
+ * Feature 052 (FR-HTML-08, ADR 0025, phase 3) and feature 055 (phase 4, ADR 0083): a tenant that
+ * enables {@code query-editor} serves the federated query editor at {@code /editor} — an HTML page
+ * with a SPARQL query textarea and a results area, the pinned Comunica browser build URL (or the
+ * tenant's self-hosted {@code script-url}) and the tenant's source list (its {@code sparql}
+ * endpoint URLs) serialized as JSON. Phase 4 adds the tenant's example queries next to the textarea
+ * — a server-rendered list of links that pre-fill the textarea via {@code /editor?query=…} without
+ * JavaScript, plus a small script that fills it from a JSON data block — and the self-hosting
+ * option {@code script-url}, which overrides the pinned CDN URL in the page and in its
+ * Content-Security-Policy. A tenant that does not enable it gets no route and answers 404, exactly
+ * as before feature 052. The client-side federation itself is verified manually in a browser; these
+ * tests are server-side only.
  */
 @SpringBootTest(
     classes = QueryEditorIntegrationTest.TestApp.class,
@@ -56,6 +61,7 @@ class QueryEditorIntegrationTest {
   private static final String BASE = "https://data.example.org";
   private static final String FEDERATED_BASE = "https://federated.example.org";
   private static final String CUSTOM_BASE = "https://custom.example.org";
+  private static final String SELF_HOSTED_BASE = "https://selfhosted.example.org";
 
   @Autowired private MockMvc mockMvc;
 
@@ -135,9 +141,15 @@ class QueryEditorIntegrationTest {
               "store",
               Map.of(),
               List.of("nl"),
+              List.of(
+                  new TenantConfiguration.ExampleQuery(
+                      "All triples",
+                      "Every triple, 25 at a time",
+                      "SELECT ?s ?p ?o WHERE { ?s ?p ?o } LIMIT 25"),
+                  new TenantConfiguration.ExampleQuery(
+                      "Classes", null, "SELECT DISTINCT ?class WHERE { ?s a ?class }")),
               List.of(),
               List.of(),
-              List.of(),
               null,
               null,
               List.of(),
@@ -154,7 +166,7 @@ class QueryEditorIntegrationTest {
               null,
               null,
               null,
-              new TenantConfiguration.QueryEditor(true, null));
+              new TenantConfiguration.QueryEditor(true, null, null));
       // A tenant that enables the editor with its own pinned Comunica version.
       TenantConfiguration custom =
           new TenantConfiguration(
@@ -193,8 +205,50 @@ class QueryEditorIntegrationTest {
               null,
               null,
               null,
-              new TenantConfiguration.QueryEditor(true, "4.1.0"));
-      return new WebAdapterConfiguration(List.of(plain, federated, custom), List.of(), false);
+              new TenantConfiguration.QueryEditor(true, "4.1.0", null));
+      // A tenant that self-hosts the Comunica bundle (feature 055, phase 4): script-url overrides
+      // the pinned CDN URL, and the page's CSP allows that host instead.
+      TenantConfiguration selfHosted =
+          new TenantConfiguration(
+              "selfhosted",
+              URI.create(SELF_HOSTED_BASE),
+              "selfhosted.example.org",
+              null,
+              List.of(
+                  new EndpointConfiguration(
+                      EndpointConfiguration.Kind.SPARQL, "/sparql", null, 0, null)),
+              null,
+              List.of(),
+              List.of(),
+              TenantConfiguration.DEFAULT_PAGE_SIZE,
+              Map.of(),
+              null,
+              "store",
+              Map.of(),
+              List.of("nl"),
+              List.of(),
+              List.of(),
+              List.of(),
+              null,
+              null,
+              List.of(),
+              null,
+              List.of(),
+              null,
+              null,
+              null,
+              null,
+              null,
+              null,
+              null,
+              null,
+              null,
+              null,
+              null,
+              new TenantConfiguration.QueryEditor(
+                  true, null, "https://cdn.example.org/comunica/comunica-browser.js"));
+      return new WebAdapterConfiguration(
+          List.of(plain, federated, custom, selfHosted), List.of(), false);
     }
 
     @Bean
@@ -281,5 +335,59 @@ class QueryEditorIntegrationTest {
             .andReturn();
     assertThat(result.getResponse().getContentAsString()).isEmpty();
     assertThat(result.getResponse().getHeader("Content-Length")).isNotNull();
+  }
+
+  @Test
+  void editorPageListsTheTenantExampleQueriesWithTheirNamesAndQueries() throws Exception {
+    MvcResult result =
+        mockMvc
+            .perform(get("/editor").with(serverName("federated.example.org")).accept("text/html"))
+            .andExpect(status().isOk())
+            .andReturn();
+    assertThat(result.getResponse().getContentAsString())
+        // the server-rendered list: each example with its name and its SPARQL
+        .contains("Example queries")
+        .contains("All triples")
+        .contains("Every triple, 25 at a time")
+        .contains("SELECT ?s ?p ?o WHERE { ?s ?p ?o } LIMIT 25")
+        .contains("Classes")
+        .contains("SELECT DISTINCT ?class WHERE { ?s a ?class }")
+        // the JSON data block the small script reads to fill the textarea
+        .contains(
+            "{\"name\":\"All triples\",\"query\":\"SELECT ?s ?p ?o WHERE { ?s ?p ?o } LIMIT 25\"}")
+        // the no-JavaScript path: each example is a link back at /editor?query=…
+        .contains("/editor?query=SELECT%20")
+        .contains("data-example=\"0\"")
+        .contains("data-example=\"1\"");
+  }
+
+  @Test
+  void editorPagePrefillsTheTextareaFromTheQueryParameterWithoutJavaScript() throws Exception {
+    MvcResult result =
+        mockMvc
+            .perform(
+                get("/editor")
+                    .with(serverName("federated.example.org"))
+                    .param("query", "SELECT ?s WHERE { ?s ?p ?o } LIMIT 5")
+                    .accept("text/html"))
+            .andExpect(status().isOk())
+            .andReturn();
+    assertThat(result.getResponse().getContentAsString())
+        .contains(">SELECT ?s WHERE { ?s ?p ?o } LIMIT 5</textarea>");
+  }
+
+  @Test
+  void selfHostedTenantServesItsOwnScriptUrlAndAllowsItsHostInTheCsp() throws Exception {
+    MvcResult result =
+        mockMvc
+            .perform(get("/editor").with(serverName("selfhosted.example.org")).accept("text/html"))
+            .andExpect(status().isOk())
+            .andReturn();
+    assertThat(result.getResponse().getContentAsString())
+        .contains("https://cdn.example.org/comunica/comunica-browser.js")
+        .doesNotContain("rdf.js.org");
+    assertThat(result.getResponse().getHeader("Content-Security-Policy"))
+        .contains("https://cdn.example.org")
+        .doesNotContain("rdf.js.org");
   }
 }

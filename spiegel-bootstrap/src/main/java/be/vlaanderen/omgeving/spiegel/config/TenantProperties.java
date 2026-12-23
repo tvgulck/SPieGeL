@@ -529,12 +529,16 @@ public record TenantProperties(
    * textarea and a results area, wired to Comunica for client-side federated querying over the
    * tenant's published sources, with the tenant's source list serialized into the page as JSON.
    * Comunica is loaded in the visitor's browser from a pinned CDN URL built from {@code
-   * comunicaVersion}; SPieGeL runs no federated query on the server. Both settings may be omitted,
-   * in which case the editor is disabled and the pinned default version applies.
+   * comunicaVersion}, unless {@code scriptUrl} overrides it (feature 055, phase 4, ADR 0083);
+   * SPieGeL runs no federated query on the server. All settings may be omitted, in which case the
+   * editor is disabled and the pinned default version applies.
    *
    * @param enabled whether the tenant serves the editor page; {@code false} when omitted
    * @param comunicaVersion the pinned Comunica release whose browser build the editor loads, e.g.
    *     {@code "5.2.0"}; the default pin when omitted
+   * @param scriptUrl the self-hosting option (feature 055, phase 4): an absolute {@code https} URL
+   *     of the Comunica browser build, served from the deployment's own host instead of the pinned
+   *     CDN URL; {@code null} when omitted, which keeps the CDN behaviour of feature 052 exactly
    */
-  public record QueryEditorProperties(Boolean enabled, String comunicaVersion) {}
+  public record QueryEditorProperties(Boolean enabled, String comunicaVersion, String scriptUrl) {}
 }

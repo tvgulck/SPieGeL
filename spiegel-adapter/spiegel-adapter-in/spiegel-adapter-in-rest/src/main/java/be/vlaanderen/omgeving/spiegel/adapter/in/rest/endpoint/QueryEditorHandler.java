@@ -4,6 +4,7 @@ import be.vlaanderen.omgeving.spiegel.adapter.in.rest.configuration.EndpointConf
 import be.vlaanderen.omgeving.spiegel.adapter.in.rest.configuration.TenantConfiguration;
 import jakarta.servlet.http.HttpServletRequest;
 import java.net.URI;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -11,6 +12,7 @@ import java.util.Locale;
 import java.util.Map;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.ResponseEntity;
+import org.springframework.web.util.UriUtils;
 import org.thymeleaf.context.Context;
 import org.thymeleaf.spring6.SpringTemplateEngine;
 
@@ -23,12 +25,21 @@ import org.thymeleaf.spring6.SpringTemplateEngine;
  *
  * <p>The page loads Comunica from a pinned CDN URL built from the tenant's {@code
  * query-editor.comunica-version} (default {@link
- * TenantConfiguration.QueryEditor#DEFAULT_COMMUNICA_VERSION}), and carries the tenant's source list
- * — the URLs of its {@code sparql} endpoints — as a JSON data block the client script reads. Phase
- * 3 loads the pinned build from the Comunica project's own host rather than from SPieGeL's host
- * (ADR 0025, decision 6): the editor needs network access to that host and does not work offline;
- * serving the pinned file from SPieGeL's own host is a later phase. A tenant that does not enable
- * {@code query-editor} gets no route at all and answers 404, exactly as before feature 052.
+ * TenantConfiguration.QueryEditor#DEFAULT_COMMUNICA_VERSION}), unless the tenant overrides it with
+ * the self-hosting option {@code query-editor.script-url} (feature 055, phase 4, ADR 0083), and
+ * carries the tenant's source list — the URLs of its {@code sparql} endpoints — as a JSON data
+ * block the client script reads. Phase 3 loaded the pinned build from the Comunica project's own
+ * host rather than from SPieGeL's host (ADR 0025, decision 6): the editor needs network access to
+ * that host and does not work offline; {@code script-url} now lets a deployment serve the pinned
+ * file from its own host, while bundling the engine binary itself into the jar remains a later
+ * phase. A tenant that does not enable {@code query-editor} gets no route at all and answers 404,
+ * exactly as before feature 052.
+ *
+ * <p>Phase 4 (feature 055, ADR 0083) also lists the tenant's configured example queries (feature
+ * 034, FR-SPARQL-04) next to the textarea: a server-rendered list of links plus a small script that
+ * fills the textarea with the chosen example's SPARQL. Without JavaScript the page remains usable
+ * as a list of links — each link points back at {@code /editor?query=…}, which pre-fills the
+ * textarea server-side.
  */
 public class QueryEditorHandler {
 
@@ -49,7 +60,9 @@ public class QueryEditorHandler {
     LanguageNegotiator.Selection language = languageNegotiator.negotiate(request, tenant);
     String html =
         templateEngine.process(
-            "editor", new Context(Locale.ENGLISH, editorModel(language.language())));
+            "editor",
+            new Context(
+                Locale.ENGLISH, editorModel(language.language(), request.getParameter("query"))));
     ResponseEntity.BodyBuilder response =
         ResponseEntity.ok()
             .contentType(ContentNegotiator.HTML_MEDIA_TYPE)
@@ -64,10 +77,12 @@ public class QueryEditorHandler {
   }
 
   /**
-   * The model of the editor page: the tenant's title, the pinned Comunica URL, the serialized
-   * source list and a default query.
+   * The model of the editor page: the tenant's title, the Comunica URL (the pinned CDN URL, or the
+   * tenant's self-hosted {@code script-url} of feature 055), the serialized source list, the
+   * tenant's example queries and a default query — the {@code query} request parameter when given
+   * (the no-JavaScript path of the example links), otherwise a fixed default.
    */
-  private Map<String, Object> editorModel(String pageLang) {
+  private Map<String, Object> editorModel(String pageLang, String queryParam) {
     Map<String, Object> view = new LinkedHashMap<>();
     view.put("pageLang", pageLang);
     view.put(
@@ -80,8 +95,57 @@ public class QueryEditorHandler {
     view.put("communicaUrl", queryEditor.comunicaScriptUrl());
     view.put("communicaVersion", queryEditor.comunicaVersion());
     view.put("sourcesJson", sourcesJson());
-    view.put("defaultQuery", "SELECT * WHERE { ?s ?p ?o } LIMIT 10");
+    view.put(
+        "defaultQuery",
+        queryParam != null && !queryParam.isBlank()
+            ? queryParam
+            : "SELECT * WHERE { ?s ?p ?o } LIMIT 10");
+    view.put("examples", exampleViews());
+    view.put("examplesJson", examplesJson());
     return view;
+  }
+
+  /**
+   * The tenant's example queries (feature 034, FR-SPARQL-04) as view objects for the editor page:
+   * name, description and a link back at {@code /editor?query=…} that pre-fills the textarea
+   * server-side, so the list remains usable without JavaScript.
+   */
+  private List<Map<String, String>> exampleViews() {
+    List<Map<String, String>> exampleViews = new ArrayList<>();
+    for (TenantConfiguration.ExampleQuery example : tenant.examples()) {
+      Map<String, String> exampleView = new LinkedHashMap<>();
+      exampleView.put("name", example.name());
+      exampleView.put("description", example.description() != null ? example.description() : "");
+      exampleView.put(
+          "url",
+          tenant.base()
+              + PATH
+              + "?query="
+              + UriUtils.encodeQueryParam(example.query(), StandardCharsets.UTF_8));
+      exampleViews.add(exampleView);
+    }
+    return exampleViews;
+  }
+
+  /**
+   * The tenant's example queries as JSON, ready for the small client script that fills the textarea
+   * when a visitor chooses an example: one {@code {"name":…,"query":…}} object per example, in the
+   * same order as the server-rendered list.
+   */
+  private String examplesJson() {
+    StringBuilder json = new StringBuilder("[");
+    List<TenantConfiguration.ExampleQuery> examples = tenant.examples();
+    for (int i = 0; i < examples.size(); i++) {
+      if (i > 0) {
+        json.append(',');
+      }
+      json.append("{\"name\":\"")
+          .append(escapeJson(examples.get(i).name()))
+          .append("\",\"query\":\"")
+          .append(escapeJson(examples.get(i).query()))
+          .append("\"}");
+    }
+    return json.append(']').toString();
   }
 
   /**
@@ -124,8 +188,10 @@ public class QueryEditorHandler {
 
   /**
    * The Content-Security-Policy of the editor page (NFR-UI-03): scripts from SPieGeL's own host,
-   * the inline wiring script and the pinned Comunica build host; connections to SPieGeL's own host
-   * and to the https SPARQL endpoints Comunica federates over.
+   * the inline wiring script and the Comunica build host — the pinned CDN host by default, or the
+   * host of the tenant's self-hosted {@code script-url} when it overrides the CDN URL (feature 055,
+   * phase 4); connections to SPieGeL's own host and to the https SPARQL endpoints Comunica
+   * federates over.
    */
   private String contentSecurityPolicy() {
     String communicaHost = URI.create(tenant.queryEditor().comunicaScriptUrl()).getHost();

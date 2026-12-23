@@ -803,8 +803,8 @@ public record TenantConfiguration(
    * tenant's published sources, with the tenant's source list (its {@code sparql} endpoint URLs)
    * serialized into the page as JSON. The query runs in the visitor's browser; SPieGeL runs no
    * federated query on the server and {@code /sparql} keeps refusing {@code SERVICE} (ADR 0011).
-   * Both settings may be omitted; the bootstrap applies the defaults (disabled, the pinned {@link
-   * #DEFAULT_COMMUNICA_VERSION}).
+   * All settings may be omitted; the bootstrap applies the defaults (disabled, the pinned {@link
+   * #DEFAULT_COMMUNICA_VERSION}, the pinned CDN URL).
    *
    * @param enabled whether the tenant serves the editor page; when {@code false} no route is
    *     registered and the tenant answers 404 on {@code /editor}, exactly as before feature 052
@@ -812,8 +812,17 @@ public record TenantConfiguration(
    *     the Comunica project's build host, e.g. {@code "5.2.0"}; {@link #DEFAULT_COMMUNICA_VERSION}
    *     when the tenant configures none. An update is a deliberate configuration change, like any
    *     other dependency
+   * @param scriptUrl the self-hosting option of feature 055 (phase 4, ADR 0083): an absolute {@code
+   *     https} URL from which the editor loads the Comunica browser build instead of the pinned CDN
+   *     URL, so a deployment can serve the bundle from its own host; the editor page's
+   *     Content-Security-Policy allows that host instead of the CDN host. {@code null} (the
+   *     default) keeps the pinned CDN URL of feature 052 exactly. Bundling the engine binary itself
+   *     into the jar remains a later phase
+   *     <p>Insertion position (feature 055): {@code scriptUrl} is <strong>appended after {@code
+   *     comunicaVersion}</strong> as the LAST component, so every existing positional argument
+   *     keeps its meaning.
    */
-  public record QueryEditor(boolean enabled, String comunicaVersion) {
+  public record QueryEditor(boolean enabled, String comunicaVersion, String scriptUrl) {
 
     /**
      * The pinned Comunica release of feature 052 (phase 3): 5.2.0, the release ADR 0025 names for
@@ -822,7 +831,8 @@ public record TenantConfiguration(
     public static final String DEFAULT_COMMUNICA_VERSION = "5.2.0";
 
     /** The editor settings of a tenant that configures none: the editor is disabled. */
-    public static final QueryEditor DEFAULT = new QueryEditor(false, DEFAULT_COMMUNICA_VERSION);
+    public static final QueryEditor DEFAULT =
+        new QueryEditor(false, DEFAULT_COMMUNICA_VERSION, null);
 
     public QueryEditor {
       if (comunicaVersion == null || comunicaVersion.isBlank()) {
@@ -833,16 +843,33 @@ public record TenantConfiguration(
             "queryEditor comunicaVersion must be a pinned release version such as 5.2.0: "
                 + comunicaVersion);
       }
+      if (scriptUrl != null && scriptUrl.isBlank()) {
+        scriptUrl = null;
+      }
+      if (scriptUrl != null) {
+        URI uri = URI.create(scriptUrl);
+        if (!"https".equals(uri.getScheme()) || uri.getHost() == null) {
+          throw new IllegalArgumentException(
+              "queryEditor scriptUrl must be an absolute https URL such as"
+                  + " https://cdn.example.org/comunica-browser.js: "
+                  + scriptUrl);
+        }
+      }
     }
 
     /**
-     * The pinned CDN URL of the Comunica browser build of {@link #comunicaVersion()}, loaded by the
-     * editor page in the visitor's browser. Phase 3 loads the build from the Comunica project's own
-     * host rather than serving it from SPieGeL's host (ADR 0025, decision 6): the editor needs
-     * network access to that host and does not work offline; serving the pinned file from SPieGeL's
-     * own host is a later phase.
+     * The URL of the Comunica browser build the editor page loads in the visitor's browser: the
+     * configured {@link #scriptUrl()} when the tenant self-hosts the bundle (feature 055, phase 4),
+     * otherwise the pinned CDN URL built from {@link #comunicaVersion()}. Phase 3 loaded the build
+     * from the Comunica project's own host rather than serving it from SPieGeL's host (ADR 0025,
+     * decision 6): the editor needs network access to that host and does not work offline; {@code
+     * scriptUrl} now lets a deployment serve the pinned file from its own host, without bundling
+     * the engine binary into the jar (still a later phase).
      */
     public String comunicaScriptUrl() {
+      if (scriptUrl != null) {
+        return scriptUrl;
+      }
       return "https://rdf.js.org/comunica-browser/versions/v"
           + comunicaVersion
           + "/engines/query-sparql-rdfjs/comunica-browser.js";

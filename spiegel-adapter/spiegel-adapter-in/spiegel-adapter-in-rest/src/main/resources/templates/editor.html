@@ -23,6 +23,22 @@
         <button id="run" type="button">Run</button>
       </form>
 
+      <!-- The tenant's example queries (feature 034, listed in the editor since feature 055,
+           phase 4): a server-rendered list of links, usable without JavaScript — each link points
+           back at /editor?query=… and pre-fills the textarea server-side. With JavaScript, the
+           small wiring script below fills the textarea from the JSON data block instead. -->
+      <section id="examples" th:if="${!examples.isEmpty()}">
+        <h2>Example queries</h2>
+        <p>Choose an example to fill the query textarea:</p>
+        <ul>
+          <li th:each="example, iter : ${examples}">
+            <a th:href="${example.url}" th:attr="data-example=${iter.index}" th:text="${example.name}">example</a>
+            <span th:if="${!#strings.isEmpty(example.description)}" th:text="' — ' + ${example.description}"></span>
+          </li>
+        </ul>
+        <script type="application/json" id="example-queries" th:utext="${examplesJson}">[]</script>
+      </section>
+
       <section>
         <h2>Sources</h2>
         <p>The query federates over these published sources of this domain:</p>
@@ -45,10 +61,11 @@
     </main>
   </vl-page>
 
-  <!-- The pinned Comunica browser build (feature 052, phase 3): loaded from the Comunica
-       project's build host, pinned by query-editor.comunica-version. The editor needs network
-       access to this host and does not work offline; serving the pinned file from SPieGeL's own
-       host is a later phase (ADR 0025, decision 6). -->
+  <!-- The Comunica browser build: loaded from the tenant's self-hosted script-url when
+       configured (feature 055, phase 4), otherwise from the pinned CDN URL built from
+       query-editor.comunica-version (feature 052, phase 3). Without an override the editor needs
+       network access to the CDN host and does not work offline; bundling the engine binary into
+       the jar remains a later phase (ADR 0025, decision 6; ADR 0083). -->
   <script th:attr="src=${communicaUrl}" src="https://rdf.js.org/comunica-browser/versions/v5.2.0/engines/query-sparql-rdfjs/comunica-browser.js"></script>
   <script>
     (function () {
@@ -57,6 +74,24 @@
       var table = document.getElementById('results-table');
       var head = document.getElementById('results-head');
       var body = document.getElementById('results-body');
+
+      // Feature 055 (phase 4): choosing an example query fills the textarea with its SPARQL.
+      // Without JavaScript the example links still work: they point back at /editor?query=…,
+      // which pre-fills the textarea server-side.
+      var exampleData = document.getElementById('example-queries');
+      if (exampleData) {
+        var examples = JSON.parse(exampleData.textContent);
+        var exampleLinks = document.querySelectorAll('#examples a[data-example]');
+        for (var i = 0; i < exampleLinks.length; i++) {
+          exampleLinks[i].addEventListener('click', function (event) {
+            event.preventDefault();
+            var example = examples[Number(this.getAttribute('data-example'))];
+            if (example) {
+              document.getElementById('query').value = example.query;
+            }
+          });
+        }
+      }
 
       function renderBindings(bindings) {
         var vars = [];
