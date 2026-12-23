@@ -1,0 +1,23 @@
+# 0070. A CSV file is published as Linked Data through a declarative column-to-predicate mapping
+
+- **Status:** Accepted (implemented in feature 043, branch `feature/043-csv-source`)
+- **Date:** 2026-12-23
+
+## Context
+
+FR-DS-02 asks for a read-only CSV file as a data source next to the SPARQL endpoints. Until now only kind `sparql` was supported (feature 001) and the configuration validator refused every other kind. Not every domain runs a triple store: a small, read-only extract is often kept as a CSV file, and forcing such a domain to load it into a store just to publish it adds a moving part SPieGeL does not need. The forces at play: the hexagonal rule that outbound adapters implement the application's ports and define their own configuration types (ADR 0028, decision 4); the insertion-position rule that new configuration groups are appended at the END of the records; the project's dependency-convergence rule; and the wish to keep phase 1 small and read-only.
+
+## Decision
+
+- A new **data source kind `csv`**, declared once under `spiegel.data-sources` like every source: `url` is a **file path** or a **`classpath:` location** of the CSV file, and one new **`mapping`** group is **appended at the END** of `DataSourceProperties` (after `levelCredentialKeys`), per the insertion-position rule. The mapping holds a **`subject-template`** — e.g. `https://example.org/id/{col1}`, with `{column}` placeholders replaced by the row's cell values — and a list of **column-to-predicate mappings**, each with a `column`, a `predicate` and an optional `datatype` **or** `language`, never both. The validator refuses a csv source without a mapping, without a subject template, without column mappings, or with a column lacking a column or predicate.
+- A new **outbound adapter module `spiegel-adapter-out-csv`** implements `ResourceRepository`. **`CsvTable` reads the whole file into memory once, at boot** — the deliberate phase-1 trade-off: the files behind a declarative mapping are small read-only extracts, and an in-memory table keeps the adapter simple and fast. A missing or unreadable file fails the boot as a `SourceException`, like a missing example query; a later phase can swap in a streaming or indexed reader without changing the port. **`CsvResourceRepository`** renders every row's subject IRI from the template at construction, indexes the rows by it, and answers `findByResource` by looking up the requested resource IRI — built exactly like the SPARQL endpoint adapter builds it — and converting each **non-empty** mapped cell into a **literal** triple (plain, typed, or language-tagged). Rows that render the same subject **merge** into one description; an empty cell emits no triple; an unknown id answers `Optional.empty()`, which the web layer turns into the existing 404.
+- Phase 1 keeps the mapping **literal-only**: a cell value never becomes an IRI. The adapter declares its own **`CsvColumnMapping`** record and the bootstrap maps the YAML properties to it (ADR 0028, decision 4), so the adapter never depends on the bootstrap's configuration records.
+- **Wiring**: `ApplicationConfig` builds the CSV repository when the tenant's **default data source** has kind `csv` (the same single-repository wiring as feature 001; per-endpoint routing is a later phase), and `application.yml` carries a commented example. The **health indicator** probes a csv source by reading its file. The SPARQL-only features — the query port bindings, the search ports, the dataset's SPARQL access point — ignore csv sources.
+- **Parser**: no CSV parser was declared in any pom, but Apache Jena 6.2 already brings **commons-csv 1.14.1** in transitively via `jena-base`. The module therefore declares **commons-csv 1.14.1** explicitly, with `commons-io` **excluded** (the parent pom excludes it from `jena-arq` the same way) and pinned to the project's **commons-io 2.22.0**, so the enforcer's dependency-convergence rule holds.
+
+## Consequences
+
+- A domain publishes Linked Data by **configuration alone**, with no triple store in between; the CSV file stays the source of truth and SPieGeL stays read-only over it.
+- **A restart is needed to pick up file changes**: the file is read once per boot, the same per-boot trade-off as the description cache (ADR 0020) and the other per-boot caches (NFR-OPS-03).
+- **The whole file lives in memory**: right for small extracts, wrong for large dumps; a later phase can replace the reader without touching the port, the mapping or the wiring.
+- Literal-only objects and the single default-data-source wiring keep phase 1 small; IRI-valued columns, per-endpoint data-source routing and reload-without-restart are explicitly later phases, not silent gaps.
