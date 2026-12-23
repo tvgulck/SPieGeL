@@ -76,5 +76,15 @@
       <artifactId>spring-boot-starter-webmvc-test</artifactId>
       <scope>test</scope>
     </dependency>
+    <!-- Feature 089 (ADR 0117, decision 1): jsoup parses the rendered HTML in the MockMvc tests,
+         so the shared structural assertions of HtmlStructureAsserts can check the language
+         declaration, the skip link, the landmark names and the table structure. Test-scoped only;
+         the only pom change of this feature. -->
+    <dependency>
+      <groupId>org.jsoup</groupId>
+      <artifactId>jsoup</artifactId>
+      <version>1.18.3</version>
+      <scope>test</scope>
+    </dependency>
   </dependencies>
 </project>

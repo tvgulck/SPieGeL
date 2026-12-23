@@ -356,9 +356,10 @@ class WithdrawnResourcesIntegrationTest {
         .doesNotContain("Opvolger:")
         .doesNotContain("Successor:")
         // The banner sits flush against <main> and keeps the original whitespace before <table>,
-        // so a page without a status triple renders byte-identical to before feature 060: not one
-        // byte is added where the banner would stand.
-        .contains("<main>\n      <table>");
+        // so a page without a status triple adds not one byte where the banner would stand.
+        // Feature 089 (ADR 0117, decision 4) deliberately moved the baseline — the skip link, the
+        // <main id> and the table <caption> — but the banner still adds no bytes of its own.
+        .contains("<main id=\"main-content\">\n      <table>");
   }
 
   @Test

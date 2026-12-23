@@ -10,8 +10,10 @@
   <script th:if="${schemaOrgJson != null}" id="schema-org" type="application/ld+json" th:utext="${schemaOrgJson}">{}</script>
 </head>
 <body>
+  <!--/* Feature 089 (ADR 0117, decision 4; AC-2.1): the skip link. This comment is prototype-only. */-->
+  <a class="skip-link" href="#main-content"><th:block th:text="${texts.skipToContentLabel}">Skip to content</th:block></a>
   <vl-page>
-    <main>
+    <main id="main-content">
       <h1 th:text="${title}">Portal</h1>
       <p th:if="${discoveryFailed}"><th:block th:text="${texts.portalDiscoveryFailed}">The domain catalogue could not be loaded; showing the configured domains.</th:block></p>
       <ul>

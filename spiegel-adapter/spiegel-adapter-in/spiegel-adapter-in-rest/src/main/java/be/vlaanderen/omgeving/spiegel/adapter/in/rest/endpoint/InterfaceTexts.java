@@ -173,6 +173,30 @@ public final class InterfaceTexts {
   /** The key of the error page's request-identifier label ("Request id:"). */
   public static final String REQUEST_ID_LABEL = "requestId.label";
 
+  // Feature 089 (ADR 0117, decision 4): the accessibility structure texts — the skip link, the
+  // property-table caption and the accessible names of the navigation landmarks.
+
+  /** The key of the skip link's text ("Skip to content"). */
+  public static final String SKIP_TO_CONTENT_LABEL = "skipToContent.label";
+
+  /** The key of the caption of the property table ("Properties"). */
+  public static final String PROPERTIES_CAPTION = "properties.caption";
+
+  /** The key of the accessible name of the lists navigation landmark ("Lists"). */
+  public static final String NAV_LISTS_LABEL = "nav.lists.label";
+
+  /** The key of the accessible name of the inverse-relations navigation landmark. */
+  public static final String NAV_INVERSE_RELATIONS_LABEL = "nav.inverseRelations.label";
+
+  /** The key of the accessible name of the distributions navigation landmark. */
+  public static final String NAV_DISTRIBUTIONS_LABEL = "nav.distributions.label";
+
+  /** The key of the accessible name of the fragments navigation landmark ("Fragments"). */
+  public static final String NAV_FRAGMENTS_LABEL = "nav.fragments.label";
+
+  /** The key of the accessible name of the front page's navigation landmark ("Domain links"). */
+  public static final String NAV_FRONT_PAGE_LABEL = "nav.frontPage.label";
+
   /**
    * The lookup control that refuses the JVM-default-locale fallback: a language without a bundle
    * falls back straight to the base bundle, so the texts never depend on the locale of the host.

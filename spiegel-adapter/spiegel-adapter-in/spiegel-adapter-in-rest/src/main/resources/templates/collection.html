@@ -9,12 +9,14 @@
   <script th:if="${jsonld != null}" type="application/ld+json" th:utext="${jsonld}">{}</script>
 </head>
 <body th:attr="about=${subjectUri}">
+  <!--/* Feature 089 (ADR 0117, decision 4; AC-2.1): the skip link. This comment is prototype-only. */-->
+  <a class="skip-link" href="#main-content"><th:block th:text="${texts.skipToContentLabel}">Skip to content</th:block></a>
   <vl-page>
     <header>
       <h1 th:text="${title}">Collection</h1>
       <p><a th:href="${resourceUri}" th:text="${resourceUri}">collection</a></p>
     </header>
-    <main>
+    <main id="main-content">
       <section>
         <h2><th:block th:text="${texts.membersLabel}">Members</th:block></h2>
         <ul th:if="${!members.isEmpty()}">

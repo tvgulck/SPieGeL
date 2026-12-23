@@ -17,6 +17,9 @@
   <script th:if="${schemaOrgJson != null}" id="schema-org" type="application/ld+json" th:utext="${schemaOrgJson}">{}</script>
 </head>
 <body th:attr="about=${subjectUri}">
+  <!--/* Feature 089 (ADR 0117, decision 4; AC-2.1): the skip link, as in description.html. This
+       comment is prototype-only: it never reaches the rendered page. */-->
+  <a class="skip-link" href="#main-content"><th:block th:text="${texts.skipToContentLabel}">Skip to content</th:block></a>
   <vl-page>
     <header>
       <h1 th:text="${title}">Resource</h1>
@@ -24,7 +27,7 @@
         <th:block th:text="${texts.typeLabel}">Type:</th:block> <span th:each="type, iter : ${types}" th:text="${type} + (${!iter.last} ? ', ' : '')">type</span>
       </p>
     </header>
-    <main><section th:if="${statusBanner != null}" class="status-banner">
+    <main id="main-content"><section th:if="${statusBanner != null}" class="status-banner">
       <!--/* Feature 068 (FR-URI-09, phase 3, ADR 0096): the status banner of a withdrawn or ended
            resource, as in description.html — phase 2 left the compact layout (ADR 0055) with
            WithdrawnStatus.EMPTY. The section sits flush against <main> and keeps the original
@@ -38,9 +41,12 @@
       <p th:if="${statusBanner.successor != null}"><th:block th:text="${statusBanner.successorLabel}">Successor:</th:block> <a th:href="${statusBanner.successor.link}" th:text="${statusBanner.successor.text}">successor</a></p>
     </section>
       <table class="description-compact" th:if="${!isList}">
+        <!--/* Feature 089 (ADR 0117, decision 4; AC-3.1): caption and scoped row headers, as in
+             description.html. This comment is prototype-only. */-->
+        <caption><th:block th:text="${texts.propertiesCaption}">Properties</th:block></caption>
         <tbody>
           <tr th:each="row : ${rows}">
-            <th th:text="${row.predicate}">predicate</th>
+            <th scope="row" th:text="${row.predicate}">predicate</th>
             <td>
               <span th:each="value, iter : ${row.values}"><a th:if="${value.link != null}" th:href="${value.link}" th:text="${value.text}">value</a><span th:if="${value.link == null}" th:text="${value.text}">value</span><th:block th:if="${value.members != null}"><span th:each="member, memberIter : ${value.members}"><a th:href="${member.link}" th:text="${member.text}">member</a><span th:if="${!memberIter.last}">, </span></span></th:block><span th:if="${!iter.last}">, </span></span>
             </td>
@@ -62,7 +68,7 @@
            renders byte-identical. Feature 072 (FR-HTML-12, phase 2, ADR 0100): the per-term
            "Status:"/"Successor:" words are the same interface texts of the negotiated page
            language as the document-level banner. */-->
-      <nav th:if="${!fragments.isEmpty()}">
+      <nav th:if="${!fragments.isEmpty()}" th:attr="aria-label=${texts.navFragmentsLabel}">
         <h2><th:block th:text="${texts.fragmentsLabel}">Fragments</th:block></h2>
         <ul>
           <li th:each="fragment : ${fragments}">

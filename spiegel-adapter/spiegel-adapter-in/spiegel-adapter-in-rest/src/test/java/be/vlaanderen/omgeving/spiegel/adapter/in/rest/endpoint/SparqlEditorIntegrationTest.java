@@ -277,4 +277,32 @@ class SparqlEditorIntegrationTest {
         .andExpect(status().isOk())
         .andExpect(header().string("Content-Language", "en"));
   }
+
+  @Test
+  void theSparqlPageCarriesItsStructuralAccessibility() throws Exception {
+    // Feature 089 (ADR 0117, decision 1/4; AC-2.1, AC-4.1/AC-4.2): the SPARQL endpoint page offers
+    // a skip link whose text comes from the bundles, declares a language equal to
+    // Content-Language, and carries no inline executable script. The results table holds only
+    // column headers, so the property-table rule does not apply to it.
+    MvcResult editor =
+        mockMvc
+            .perform(get(SPARQL).with(serverName("data.example.org")).header("Accept", "text/html"))
+            .andExpect(status().isOk())
+            .andExpect(content().contentTypeCompatibleWith("text/html"))
+            .andReturn();
+    HtmlStructureAsserts.assertAccessiblePage(editor);
+
+    MvcResult results =
+        mockMvc
+            .perform(
+                get(SPARQL)
+                    .with(serverName("data.example.org"))
+                    .param("query", "SELECT ?s ?label WHERE { ?s ?p ?label }")
+                    .accept("text/html"))
+            .andExpect(status().isOk())
+            .andExpect(content().contentTypeCompatibleWith("text/html"))
+            .andReturn();
+    HtmlStructureAsserts.assertAccessiblePage(results);
+    HtmlStructureAsserts.assertTableStructure(results);
+  }
 }

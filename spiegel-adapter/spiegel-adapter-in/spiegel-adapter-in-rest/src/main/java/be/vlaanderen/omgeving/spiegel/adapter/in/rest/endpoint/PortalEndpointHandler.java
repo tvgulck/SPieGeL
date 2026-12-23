@@ -270,6 +270,8 @@ public class PortalEndpointHandler implements AutoCloseable {
             : "");
     Map<String, String> textLabels = new LinkedHashMap<>();
     textLabels.put("portalDiscoveryFailed", texts.text(InterfaceTexts.PORTAL_DISCOVERY_FAILED));
+    // Feature 089 (ADR 0117, decision 4): the skip link's text is an interface text too.
+    textLabels.put("skipToContentLabel", texts.text(InterfaceTexts.SKIP_TO_CONTENT_LABEL));
     view.put("texts", textLabels);
     view.put("domains", domainsOf());
     view.put("discoveryFailed", discoveryFailed());

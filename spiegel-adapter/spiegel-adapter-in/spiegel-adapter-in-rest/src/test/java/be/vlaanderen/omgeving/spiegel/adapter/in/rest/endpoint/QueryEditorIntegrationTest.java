@@ -402,4 +402,19 @@ class QueryEditorIntegrationTest {
         .contains("https://cdn.example.org")
         .doesNotContain("rdf.js.org");
   }
+
+  @Test
+  void theEditorPageCarriesItsStructuralAccessibilityWithItsDocumentedInlineScript()
+      throws Exception {
+    // Feature 089 (ADR 0117, decision 1/6; AC-2.1, AC-4.1, AC-4.3): the Comunica editor page offers
+    // a skip link and declares a language equal to Content-Language. Its inline Comunica wiring
+    // script is on the documented exception list of HtmlStructureAsserts, so the inline-script
+    // guard lets exactly this known script through — and would fail on any new one.
+    MvcResult result =
+        mockMvc
+            .perform(get("/editor").with(serverName("federated.example.org")).accept("text/html"))
+            .andExpect(status().isOk())
+            .andReturn();
+    HtmlStructureAsserts.assertAccessiblePage(result);
+  }
 }

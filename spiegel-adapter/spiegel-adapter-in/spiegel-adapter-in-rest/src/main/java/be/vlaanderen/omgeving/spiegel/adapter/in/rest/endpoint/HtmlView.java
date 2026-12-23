@@ -116,13 +116,15 @@ import org.apache.jena.vocabulary.SKOS;
  * hierarchyLabel}, {@code distributionsLabel}, {@code fragmentsLabel}, {@code licenceLabel}), which
  * the templates render through {@code th:block} — stripped without a trace, so the base-bundle
  * words keep every existing page byte-identical while its language resolves to the base bundle.
- * Every overload chains to the full one, so the dataset description and the SPARQL result pages,
- * which hardcode {@code pageLang} {@code "nl"}, resolve the same bundles as any other page.
+ * Every overload chains to the full one, so every handler that renders a description template
+ * resolves the same bundles as any other page. The short overloads that default {@code pageLang} to
+ * {@code "nl"} remain for compatibility; since feature 089 (ADR 0117, decision 2) the dataset
+ * description and the SPARQL result pages negotiate their page language instead of hardcoding
+ * {@code "nl"}.
  *
  * <p>Feature 078 (FR-HTML-12, ADR 0106): a bundle for the default language ships — {@code
  * interface-texts_nl.properties} — because the product owner decided that Dutch pages render Dutch
- * instead of the base bundle's English words on purpose. Every page negotiated in {@code nl},
- * including the dataset description and the SPARQL result pages that hardcode {@code "nl"}, now
+ * instead of the base bundle's English words on purpose. Every page negotiated in {@code nl} now
  * renders the Dutch words; a page in a language without its own bundle still renders the base
  * bundle's words, byte-identical to before. No signature and no fallback rule changed.
  */
@@ -517,6 +519,16 @@ public final class HtmlView {
     textLabels.put("distributionsLabel", texts.text(InterfaceTexts.DISTRIBUTIONS_LABEL));
     textLabels.put("fragmentsLabel", texts.text(InterfaceTexts.FRAGMENTS_LABEL));
     textLabels.put("licenceLabel", texts.text(InterfaceTexts.LICENCE_LABEL));
+    // Feature 089 (ADR 0117, decision 4): the accessibility structure texts — the skip link, the
+    // property-table caption and the accessible names of the navigation landmarks — are interface
+    // texts of the page language too, carried on the same texts map.
+    textLabels.put("skipToContentLabel", texts.text(InterfaceTexts.SKIP_TO_CONTENT_LABEL));
+    textLabels.put("propertiesCaption", texts.text(InterfaceTexts.PROPERTIES_CAPTION));
+    textLabels.put("navListsLabel", texts.text(InterfaceTexts.NAV_LISTS_LABEL));
+    textLabels.put(
+        "navInverseRelationsLabel", texts.text(InterfaceTexts.NAV_INVERSE_RELATIONS_LABEL));
+    textLabels.put("navDistributionsLabel", texts.text(InterfaceTexts.NAV_DISTRIBUTIONS_LABEL));
+    textLabels.put("navFragmentsLabel", texts.text(InterfaceTexts.NAV_FRAGMENTS_LABEL));
     view.put("texts", textLabels);
     List<String> priority = languages == null ? List.of() : languages;
     Resource root = model.createResource(rootUri);

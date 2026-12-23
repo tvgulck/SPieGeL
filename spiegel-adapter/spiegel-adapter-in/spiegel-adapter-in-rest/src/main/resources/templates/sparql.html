@@ -6,8 +6,13 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
 </head>
 <body>
+  <!--/* Feature 089 (ADR 0117, decision 4; AC-2.1): the skip link. Its text comes from the
+       InterfaceTexts bundles (AC-2.2); the handler carries it on the texts map. The remaining fixed
+       chrome of this template stays phased per family (ADR 0102, decision 5). This comment is
+       prototype-only: it never reaches the rendered page. */-->
+  <a class="skip-link" href="#main-content"><th:block th:text="${texts.skipToContentLabel}">Skip to content</th:block></a>
   <vl-page>
-    <main>
+    <main id="main-content">
       <h1>SPARQL endpoint</h1>
       <p><code th:text="${endpointUri}">/sparql</code></p>
 

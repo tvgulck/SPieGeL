@@ -229,4 +229,23 @@ class PageLayoutsIntegrationTest {
     // Neither the type nor the URI matches a rule: the default description template renders.
     assertThat(body).doesNotContain(COMPACT_MARKER).contains("Resource 42");
   }
+
+  @Test
+  void bothLayoutsCarryTheirStructuralAccessibility() throws Exception {
+    // Feature 089 (ADR 0117, decision 1; AC-4.1/AC-4.2): the shared jsoup assertions run inside the
+    // existing MockMvc tests. On both the default (description) and the compact layout the page
+    // declares a language equal to Content-Language, offers a skip link as the first focusable
+    // element with an existing target, names its landmarks, and carries a captioned property table
+    // with scoped row headers.
+    for (String path : new String[] {"/doc/ander/42", "/doc/organisatie/42"}) {
+      MvcResult result =
+          mockMvc
+              .perform(get(path).with(serverName("data.example.org")).header("Accept", "text/html"))
+              .andExpect(status().isOk())
+              .andExpect(content().contentTypeCompatibleWith("text/html"))
+              .andReturn();
+      HtmlStructureAsserts.assertAccessiblePage(result);
+      HtmlStructureAsserts.assertTableStructure(result);
+    }
+  }
 }

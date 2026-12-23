@@ -5,7 +5,10 @@
   <title th:text="${status} + ' ' + ${title}">Error</title>
 </head>
 <body>
-  <main>
+  <!--/* Feature 089 (ADR 0117, decision 4; AC-2.1): the skip link, as on every page. This comment
+       is prototype-only: it never reaches the rendered page. */-->
+  <a class="skip-link" href="#main-content"><th:block th:text="${texts.skipToContentLabel}">Skip to content</th:block></a>
+  <main id="main-content">
     <h1 th:text="${status} + ' ' + ${title}">Error</h1>
     <p th:text="${detail}">detail</p>
     <p th:if="${instance != null}"><th:block th:text="${texts.requestIdLabel}">Request id:</th:block> <span th:text="${instance}">id</span></p>

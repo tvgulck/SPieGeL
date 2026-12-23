@@ -202,4 +202,22 @@ class LanguageNegotiationIntegrationTest {
         .andExpect(status().isOk())
         .andExpect(header().doesNotExist("Content-Language"));
   }
+
+  @Test
+  void theNegotiatedPageDeclaresItsLanguageStructurally() throws Exception {
+    // Feature 089 (ADR 0117, decision 1; AC-4.1/AC-4.2): the shared jsoup assertions run inside the
+    // existing MockMvc tests. In every negotiated language the <html lang> attribute equals the
+    // Content-Language header, the skip link is the first focusable element with an existing
+    // target, and the property table carries a caption and scoped row headers.
+    for (String url : new String[] {DOCUMENT, DOCUMENT + "?lang=en"}) {
+      MvcResult result =
+          mockMvc
+              .perform(get(url).with(serverName("data.example.org")).header("Accept", "text/html"))
+              .andExpect(status().isOk())
+              .andExpect(content().contentTypeCompatibleWith("text/html"))
+              .andReturn();
+      HtmlStructureAsserts.assertAccessiblePage(result);
+      HtmlStructureAsserts.assertTableStructure(result);
+    }
+  }
 }

@@ -57,10 +57,15 @@ import org.springframework.test.web.servlet.request.RequestPostProcessor;
  * feature 078 (ADR 0106) — {@code nl}. The data labels keep following the tenant's language
  * priority (ADR 0039) — only the interface texts follow the page language. Feature 078 decided by
  * the product owner that the default language renders Dutch on purpose, so the pins of the default
- * language assert the Dutch words; a page in a language without a bundle ({@code es}, {@code en})
- * still renders the base bundle's words, byte-identical to before feature 084 — pinned here on the
- * exact byte sequences, and verified directly by rendering every page before and after the change
- * and diffing the output.
+ * language assert the Dutch words; a page in a language without a bundle still renders the base
+ * bundle's words, byte-identical to before feature 084 — pinned here on the exact byte sequences,
+ * and verified directly by rendering every page before and after the change and diffing the output.
+ *
+ * <p>Feature 089 (ADR 0117, decision 3; AC-1.5) validates {@code ?lang=} against the tenant's
+ * offered languages, so the base-fallback pins below use {@code en} — offered but shipping no
+ * bundle — instead of {@code es}: {@code es} is well-formed but not offered by this tenant, so it
+ * is now ignored and falls back to the default language instead of reaching the page. The {@code
+ * es}/{@code en}/{@code qaa} pins on a tenant that offers no languages are unaffected (AC-1.6).
  *
  * <p>The editor's multi-line introduction paragraph, its sources-list item (its word holds an
  * apostrophe, which {@code th:text} escapes) and its client-side script strings stay fixed in this
@@ -357,9 +362,9 @@ class InterfaceTextsRemainingTemplatesIntegrationTest {
 
     // A language without a bundle falls back to the base bundle: the current words, byte-identical
     // to before feature 084.
-    String spanish = htmlOf(COLLECTION, "data.example.org", "es");
-    assertThat(spanish)
-        .contains("lang=\"es\"")
+    String english = htmlOf(COLLECTION, "data.example.org", "en");
+    assertThat(english)
+        .contains("lang=\"en\"")
         .contains("        <h2>Members</h2>")
         .contains("      Licence: <a href=\"" + LICENCE + "\">" + LICENCE + "</a>")
         .doesNotContain("Leden")
@@ -381,7 +386,7 @@ class InterfaceTextsRemainingTemplatesIntegrationTest {
         .contains("        <p>Diese Kollektion hat keine Mitglieder.</p>")
         .doesNotContain("This collection has no members.");
     // The base fallback keeps the current word, byte-identical.
-    assertThat(htmlOf(EMPTY_COLLECTION, "data.example.org", "es"))
+    assertThat(htmlOf(EMPTY_COLLECTION, "data.example.org", "en"))
         .contains("        <p>This collection has no members.</p>")
         .doesNotContain("geen leden");
   }
@@ -436,9 +441,9 @@ class InterfaceTextsRemainingTemplatesIntegrationTest {
         .doesNotContain("Licence:");
 
     // The base fallback keeps the current words, byte-identical to before feature 084.
-    String spanish = htmlOf("/", "data.example.org", "es");
-    assertThat(spanish)
-        .contains("lang=\"es\"")
+    String english = htmlOf("/", "data.example.org", "en");
+    assertThat(english)
+        .contains("lang=\"en\"")
         .contains(">Dataset description</a>")
         .contains(">Documents</a>")
         .contains(">SPARQL endpoint</a>")
@@ -469,7 +474,7 @@ class InterfaceTextsRemainingTemplatesIntegrationTest {
                 + " werden angezeigt.</p>")
         .doesNotContain("The domain catalogue could not be loaded");
     // The base fallback keeps the current words, byte-identical.
-    assertThat(htmlOf("/portal", "data.example.org", "es"))
+    assertThat(htmlOf("/portal", "data.example.org", "en"))
         .contains(
             "      <p>The domain catalogue could not be loaded; showing the configured domains.</p>")
         .doesNotContain("domeincatalogus")
@@ -512,9 +517,9 @@ class InterfaceTextsRemainingTemplatesIntegrationTest {
         .doesNotContain("Results for");
 
     // The base fallback keeps the current words, byte-identical to before feature 084.
-    String spanish = htmlOf("/search?q=catalogue", "data.example.org", "es");
-    assertThat(spanish)
-        .contains("lang=\"es\"")
+    String english = htmlOf("/search?q=catalogue", "data.example.org", "en");
+    assertThat(english)
+        .contains("lang=\"en\"")
         .contains("  <title>Search — Example domain</title>")
         .contains("        <label for=\"q\">Search</label>")
         .contains("        <button type=\"submit\">Search</button>")
@@ -536,7 +541,7 @@ class InterfaceTextsRemainingTemplatesIntegrationTest {
     assertThat(htmlOf("/search?q=broken", "data.example.org", "de"))
         .contains("        <p>Die Suche konnte nicht abgeschlossen werden.</p>")
         .doesNotContain("Search could not be completed");
-    assertThat(htmlOf("/search?q=broken", "data.example.org", "es"))
+    assertThat(htmlOf("/search?q=broken", "data.example.org", "en"))
         .contains("        <p>Search could not be completed.</p>")
         .doesNotContain("zoekopdracht");
 
@@ -550,7 +555,7 @@ class InterfaceTextsRemainingTemplatesIntegrationTest {
     assertThat(htmlOf("/search?q=nothing", "data.example.org", "de"))
         .contains("        <p>Keine Ergebnisse.</p>")
         .doesNotContain("No results.");
-    assertThat(htmlOf("/search?q=nothing", "data.example.org", "es"))
+    assertThat(htmlOf("/search?q=nothing", "data.example.org", "en"))
         .contains("        <p>No results.</p>")
         .doesNotContain("Geen resultaten");
 
@@ -564,7 +569,7 @@ class InterfaceTextsRemainingTemplatesIntegrationTest {
     assertThat(htmlOf("/search?q=catalogue", "empty.example.org", "de"))
         .contains("      <p>Die Suche ist für diese Domäne nicht verfügbar.</p>")
         .doesNotContain("Search is unavailable");
-    assertThat(htmlOf("/search?q=catalogue", "empty.example.org", "es"))
+    assertThat(htmlOf("/search?q=catalogue", "empty.example.org", "en"))
         .contains("      <p>Search is unavailable for this domain.</p>")
         .doesNotContain("Zoeken is niet");
   }
@@ -631,9 +636,9 @@ class InterfaceTextsRemainingTemplatesIntegrationTest {
         .doesNotContain("Exécuter");
 
     // The base fallback keeps the current words, byte-identical to before feature 084.
-    String spanish = htmlOf("/editor", "data.example.org", "es");
-    assertThat(spanish)
-        .contains("lang=\"es\"")
+    String english = htmlOf("/editor", "data.example.org", "en");
+    assertThat(english)
+        .contains("lang=\"en\"")
         .contains("  <title>SPARQL editor — Example domain</title>")
         .contains("      <h1>Federated SPARQL editor — Example domain</h1>")
         .contains("        <label for=\"query\">Query</label>")
@@ -654,7 +659,7 @@ class InterfaceTextsRemainingTemplatesIntegrationTest {
     // ADR 0112, decision 4: the multi-line introduction paragraph, the sources-list item (its word
     // holds an apostrophe, which th:text escapes) and the client-side script strings stay fixed in
     // this phase — they read the same in every language.
-    for (String language : new String[] {null, "fr", "de", "es"}) {
+    for (String language : new String[] {null, "fr", "de", "en"}) {
       String body = htmlOf("/editor", "data.example.org", language);
       assertThat(body)
           .as("editor page in %s", language)
@@ -708,9 +713,9 @@ class InterfaceTextsRemainingTemplatesIntegrationTest {
     // A language without a bundle keeps the current words, byte-identical. The error template
     // hardcoded lang="nl" before feature 084; it now negotiates the page language like any other
     // HTML page, so the lang attribute follows the negotiated language (ADR 0112, decision 5).
-    String spanish = htmlOfError("/doc/organisatie/999", "es");
-    assertThat(spanish)
-        .contains("lang=\"es\"")
+    String english = htmlOfError("/doc/organisatie/999", "en");
+    assertThat(english)
+        .contains("lang=\"en\"")
         .contains("    <p>Request id: <span>urn:uuid:")
         .contains("      Licence: <a href=\"" + LICENCE + "\">" + LICENCE + "</a>")
         .doesNotContain("Aanvraag-id:")

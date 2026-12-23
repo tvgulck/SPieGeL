@@ -107,7 +107,11 @@ public class DatasetDescriptionHandler {
     }
     if (negotiation.html()) {
       // FR-HTML-14 (feature 024): a value of one of the tenant's image properties renders as an
-      // <img>; the page language and label priority stay as they were (no negotiation here).
+      // <img>. Feature 089 (ADR 0117, decision 2; AC-1.3): the page language is negotiated like on
+      // any other HTML page instead of being hardcoded "nl" — ?lang=, then Accept-Language, then
+      // the tenant's default. The label priority stays as it was (no label-selection change); the
+      // language affects rendering only, never the ETag or the RDF answers.
+      LanguageNegotiator.Selection language = languageNegotiator.negotiate(request, tenant);
       Map<String, Object> view =
           HtmlView.of(
               model,
@@ -115,7 +119,7 @@ public class DatasetDescriptionHandler {
               datasetUri,
               licenceOfTenant(),
               List.of(),
-              "nl",
+              language.language(),
               tenant.imageProperties(),
               tenant.imageUrlTemplate(),
               tenant.prefixes(),
@@ -144,7 +148,13 @@ public class DatasetDescriptionHandler {
               .header(HttpHeaders.ACCESS_CONTROL_ALLOW_ORIGIN, "*")
               // script-src 'unsafe-inline' allows the embedded JSON-LD block (FR-HTML-04);
               // img-src allows the tenant's image hosts (FR-HTML-14, feature 024).
-              .header("Content-Security-Policy", ContentSecurityPolicy.of(tenant));
+              .header("Content-Security-Policy", ContentSecurityPolicy.of(tenant))
+              // ADR 0039: every HTML response carries Content-Language; a header-negotiated
+              // language also carries Vary: Accept-Language.
+              .header(HttpHeaders.CONTENT_LANGUAGE, language.language());
+      if (language.byHeader()) {
+        response.header(HttpHeaders.VARY, HttpHeaders.ACCEPT_LANGUAGE);
+      }
       if (negotiation.byAccept()) {
         response
             .header(HttpHeaders.VARY, HttpHeaders.ACCEPT)

@@ -258,4 +258,64 @@ class MetaOpsIntegrationTest {
                 .header("If-None-Match", etag))
         .andExpect(status().isNotModified());
   }
+
+  @Test
+  void theDatasetDescriptionAndTheErrorPageCarryTheirStructuralAccessibility() throws Exception {
+    // Feature 089 (ADR 0117, decision 1/2; AC-1.3, AC-4.1/AC-4.2): the dataset description now
+    // negotiates its page language and carries Content-Language, and the shared jsoup assertions
+    // run inside the existing MockMvc tests on both it and the HTML error page.
+    MvcResult dataset =
+        mockMvc
+            .perform(get(VOID).with(serverName("data.example.org")).header("Accept", "text/html"))
+            .andExpect(status().isOk())
+            .andExpect(content().contentTypeCompatibleWith("text/html"))
+            .andExpect(header().string("Content-Language", "nl"))
+            .andReturn();
+    HtmlStructureAsserts.assertAccessiblePage(dataset);
+    HtmlStructureAsserts.assertTableStructure(dataset);
+
+    MvcResult error =
+        mockMvc
+            .perform(
+                get("/doc/organisatie/999")
+                    .with(serverName("data.example.org"))
+                    .header("Accept", "text/html"))
+            .andExpect(status().isNotFound())
+            .andExpect(content().contentTypeCompatibleWith("text/html"))
+            .andExpect(header().string("Content-Language", "nl"))
+            .andReturn();
+    HtmlStructureAsserts.assertAccessiblePage(error);
+  }
+
+  @Test
+  void theDatasetDescriptionNegotiatesItsPageLanguage() throws Exception {
+    // Feature 089 (ADR 0117, decision 2; AC-1.3): the dataset description negotiates its page
+    // language instead of hardcoding "nl". The default renders the Dutch words with
+    // Content-Language nl; ?lang=en renders the base-bundle English words with Content-Language
+    // en — the footer licence label tells the two apart ("Licentie:" versus "Licence:").
+    MvcResult dutch =
+        mockMvc
+            .perform(get(VOID).with(serverName("data.example.org")).header("Accept", "text/html"))
+            .andExpect(status().isOk())
+            .andExpect(header().string("Content-Language", "nl"))
+            .andReturn();
+    assertThat(dutch.getResponse().getContentAsString())
+        .contains("lang=\"nl\"")
+        .contains("Licentie:");
+
+    MvcResult english =
+        mockMvc
+            .perform(
+                get(VOID)
+                    .with(serverName("data.example.org"))
+                    .header("Accept", "text/html")
+                    .param("lang", "en"))
+            .andExpect(status().isOk())
+            .andExpect(header().string("Content-Language", "en"))
+            .andReturn();
+    assertThat(english.getResponse().getContentAsString())
+        .contains("lang=\"en\"")
+        .contains("Licence:")
+        .doesNotContain("Licentie:");
+  }
 }

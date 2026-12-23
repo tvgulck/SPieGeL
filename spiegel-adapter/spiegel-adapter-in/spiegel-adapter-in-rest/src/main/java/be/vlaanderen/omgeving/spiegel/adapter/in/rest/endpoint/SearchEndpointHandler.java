@@ -170,6 +170,8 @@ public class SearchEndpointHandler {
     textLabels.put("searchResultsFor", texts.text(InterfaceTexts.SEARCH_RESULTS_FOR));
     textLabels.put("searchFailed", texts.text(InterfaceTexts.SEARCH_FAILED));
     textLabels.put("searchNoResults", texts.text(InterfaceTexts.SEARCH_NO_RESULTS));
+    // Feature 089 (ADR 0117, decision 4): the skip link's text is an interface text too.
+    textLabels.put("skipToContentLabel", texts.text(InterfaceTexts.SKIP_TO_CONTENT_LABEL));
     view.put("texts", textLabels);
     boolean unavailable = unavailable();
     view.put("unavailable", unavailable);

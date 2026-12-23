@@ -114,6 +114,8 @@ public class QueryEditorHandler {
     textLabels.put("editorSourcesNote", texts.text(InterfaceTexts.EDITOR_SOURCES_NOTE));
     textLabels.put("resultsLabel", texts.text(InterfaceTexts.RESULTS_LABEL));
     textLabels.put("editorNoQueryRun", texts.text(InterfaceTexts.EDITOR_NO_QUERY_RUN));
+    // Feature 089 (ADR 0117, decision 4): the skip link's text is an interface text too.
+    textLabels.put("skipToContentLabel", texts.text(InterfaceTexts.SKIP_TO_CONTENT_LABEL));
     view.put("texts", textLabels);
     TenantConfiguration.QueryEditor queryEditor = tenant.queryEditor();
     view.put("communicaUrl", queryEditor.comunicaScriptUrl());

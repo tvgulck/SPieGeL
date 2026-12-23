@@ -13,11 +13,15 @@
   <script th:if="${schemaOrgJson != null}" id="schema-org" type="application/ld+json" th:utext="${schemaOrgJson}">{}</script>
 </head>
 <body th:attr="about=${subjectUri}">
+  <!--/* Feature 089 (ADR 0117, decision 4; AC-2.1): the skip link. This comment is prototype-only. */-->
+  <a class="skip-link" href="#main-content"><th:block th:text="${texts.skipToContentLabel}">Skip to content</th:block></a>
   <vl-page>
-    <main>
+    <main id="main-content">
       <h1 th:text="${title}">Domain</h1>
       <p th:if="${!#strings.isEmpty(description)}" th:text="${description}">description</p>
-      <nav>
+      <!--/* Feature 089 (AC-3.2): the front page's single navigation landmark gets an accessible
+           name, so it is distinguishable to assistive technology. */-->
+      <nav th:attr="aria-label=${texts.navFrontPageLabel}">
         <ul>
           <li th:each="link : ${links}">
             <a th:href="${link.uri}" th:text="${link.label}">link</a>

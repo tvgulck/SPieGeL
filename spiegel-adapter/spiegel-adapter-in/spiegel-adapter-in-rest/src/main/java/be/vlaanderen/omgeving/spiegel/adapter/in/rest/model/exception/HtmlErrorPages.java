@@ -74,13 +74,16 @@ public final class HtmlErrorPages {
       String detail,
       String instance) {
     String licence = licenceOf(request);
-    String pageLang = pageLanguageOf(request);
+    LanguageNegotiator.Selection language = pageLanguageOf(request);
+    String pageLang = language.language();
     // Feature 084 (ADR 0112): the error template's own fixed words are interface texts of the page
     // language. Every key is always present: SpEL map access fails on absent keys.
     InterfaceTexts texts = InterfaceTexts.of(pageLang);
     Map<String, String> textLabels = new LinkedHashMap<>();
     textLabels.put("requestIdLabel", texts.text(InterfaceTexts.REQUEST_ID_LABEL));
     textLabels.put("licenceLabel", texts.text(InterfaceTexts.LICENCE_LABEL));
+    // Feature 089 (ADR 0117, decision 4): the skip link's text is an interface text too.
+    textLabels.put("skipToContentLabel", texts.text(InterfaceTexts.SKIP_TO_CONTENT_LABEL));
     Map<String, Object> model = new LinkedHashMap<>();
     model.put("status", status.value());
     model.put("title", title);
@@ -89,28 +92,37 @@ public final class HtmlErrorPages {
     model.put("licence", licence == null ? "" : licence);
     model.put("pageLang", pageLang);
     model.put("texts", textLabels);
-    String html = templateEngine.process("error", new Context(Locale.ENGLISH, model));
-    return ResponseEntity.status(status)
-        .contentType(MediaType.TEXT_HTML)
-        .header(HttpHeaders.CACHE_CONTROL, status.is5xxServerError() ? "no-store" : "")
-        .body(html);
+    // Feature 089 (ADR 0117, decision 2; AC-1.1/AC-1.2): the Thymeleaf Locale matches the
+    // negotiated page language instead of being fixed at English, and the response carries the same
+    // language in Content-Language — the declared language and the content agree.
+    String html =
+        templateEngine.process("error", new Context(Locale.forLanguageTag(pageLang), model));
+    ResponseEntity.BodyBuilder response =
+        ResponseEntity.status(status)
+            .contentType(MediaType.TEXT_HTML)
+            .header(HttpHeaders.CONTENT_LANGUAGE, pageLang)
+            .header(HttpHeaders.CACHE_CONTROL, status.is5xxServerError() ? "no-store" : "");
+    if (language.byHeader()) {
+      response.header(HttpHeaders.VARY, HttpHeaders.ACCEPT_LANGUAGE);
+    }
+    return response.body(html);
   }
 
   /**
    * The page language of the error page (feature 084, ADR 0112): negotiated like on any HTML page
    * when the request matched a tenant — {@code ?lang=}, then {@code Accept-Language} against the
    * tenant's offered languages, then the tenant's default. A request that matched no tenant honours
-   * {@code ?lang=} and otherwise resolves to the platform's default language, the language the
-   * error template hardcoded before this feature.
+   * a well-formed {@code ?lang=} (validated since feature 089, ADR 0117 decision 3) and otherwise
+   * resolves to the platform's default language, the language the error template hardcoded before
+   * feature 084.
    */
-  private static String pageLanguageOf(HttpServletRequest request) {
+  private static LanguageNegotiator.Selection pageLanguageOf(HttpServletRequest request) {
     Object attribute = request.getAttribute(TenantResolver.TENANT_ATTRIBUTE);
     if (attribute instanceof TenantConfiguration tenant) {
-      return new LanguageNegotiator().negotiate(request, tenant).language();
+      return new LanguageNegotiator().negotiate(request, tenant);
     }
-    String parameter = request.getParameter(LanguageNegotiator.LANGUAGE_PARAMETER);
-    return parameter != null && !parameter.isBlank()
-        ? parameter.trim().toLowerCase(Locale.ROOT)
-        : LanguageNegotiator.DEFAULT_LANGUAGE;
+    String tag = LanguageNegotiator.validatedLanguageParameter(request);
+    return new LanguageNegotiator.Selection(
+        tag != null ? tag : LanguageNegotiator.DEFAULT_LANGUAGE, false);
   }
 }

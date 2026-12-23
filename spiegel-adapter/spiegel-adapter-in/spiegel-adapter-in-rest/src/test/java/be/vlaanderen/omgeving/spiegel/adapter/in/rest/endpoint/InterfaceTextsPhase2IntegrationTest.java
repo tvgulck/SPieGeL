@@ -542,9 +542,12 @@ class InterfaceTextsPhase2IntegrationTest {
 
   @Test
   void aLanguageWithoutABundleKeepsTheCurrentWords() throws Exception {
-    // es ships no bundle; en ships none either — both fall back to the base bundle, so their
-    // pages carry the current words, byte-identical to the default language's page.
-    for (String language : new String[] {"es", "en"}) {
+    // Feature 089 (ADR 0117, decision 3; AC-1.5): ?lang= is validated against the tenant's offered
+    // languages. en is offered but ships no bundle, so it falls back to the base bundle and its
+    // page carries the current words, byte-identical to before. (es is well-formed but not offered
+    // by this tenant, so it is ignored and falls back to the default — pinned in
+    // LanguageNegotiatorTest and MultilingualInterfaceTextsIntegrationTest.)
+    for (String language : new String[] {"en"}) {
       MvcResult result =
           mockMvc
               .perform(
@@ -615,8 +618,9 @@ class InterfaceTextsPhase2IntegrationTest {
         .doesNotContain("<h2>Collection</h2>")
         .doesNotContain("Search this list:");
 
-    // A language without a bundle falls back to the current words.
-    assertThat(htmlOfList("es"))
+    // A language without a bundle falls back to the current words. Feature 089 (AC-1.5): en is
+    // offered but ships no bundle; es is not offered and would fall back to the default instead.
+    assertThat(htmlOfList("en"))
         .contains("<h2>Collection</h2>")
         .contains("Search this list: <input type=\"search\" name=\"_search\"")
         .contains("<button type=\"submit\">Search</button>");
@@ -644,7 +648,8 @@ class InterfaceTextsPhase2IntegrationTest {
         .contains("Topconcept")
         .doesNotContain("<h2>Hierarchy</h2>");
 
-    assertThat(htmlOf(SCHEME_DOCUMENT + "?lang=es")).contains("<h2>Hierarchy</h2>");
+    // Feature 089 (AC-1.5): en is offered but ships no bundle, so it renders the base word.
+    assertThat(htmlOf(SCHEME_DOCUMENT + "?lang=en")).contains("<h2>Hierarchy</h2>");
   }
 
   @Test
@@ -674,7 +679,8 @@ class InterfaceTextsPhase2IntegrationTest {
         .contains("; Nachfolger: <a href=\"" + BASE + "/ns/co#term1\">Term een</a>")
         .doesNotContain("<h2>Fragments</h2>");
 
-    assertThat(htmlOf(NS_DOCUMENT + "?lang=es"))
+    // Feature 089 (AC-1.5): en is offered but ships no bundle, so it renders the base words.
+    assertThat(htmlOf(NS_DOCUMENT + "?lang=en"))
         .contains("<h2>Fragments</h2>")
         .contains(" (Status: ");
   }

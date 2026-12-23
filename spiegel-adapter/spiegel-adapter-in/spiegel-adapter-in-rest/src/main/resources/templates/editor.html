@@ -6,8 +6,10 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
 </head>
 <body>
+  <!--/* Feature 089 (ADR 0117, decision 4; AC-2.1): the skip link. This comment is prototype-only. */-->
+  <a class="skip-link" href="#main-content"><th:block th:text="${texts.skipToContentLabel}">Skip to content</th:block></a>
   <vl-page>
-    <main>
+    <main id="main-content">
       <h1 th:text="${texts.editorHeading} + ' — ' + ${tenantTitle}">Federated SPARQL editor</h1>
       <p>
         This editor runs your query in your browser with

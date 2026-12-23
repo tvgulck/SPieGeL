@@ -623,6 +623,8 @@ public class CollectionEndpointHandler {
     textLabels.put("membersLabel", texts.text(InterfaceTexts.MEMBERS_LABEL));
     textLabels.put("collectionEmpty", texts.text(InterfaceTexts.COLLECTION_EMPTY));
     textLabels.put("licenceLabel", texts.text(InterfaceTexts.LICENCE_LABEL));
+    // Feature 089 (ADR 0117, decision 4): the skip link's text is an interface text too.
+    textLabels.put("skipToContentLabel", texts.text(InterfaceTexts.SKIP_TO_CONTENT_LABEL));
     view.put("texts", textLabels);
     List<Map<String, String>> memberViews = new ArrayList<>();
     for (Resource member : members) {

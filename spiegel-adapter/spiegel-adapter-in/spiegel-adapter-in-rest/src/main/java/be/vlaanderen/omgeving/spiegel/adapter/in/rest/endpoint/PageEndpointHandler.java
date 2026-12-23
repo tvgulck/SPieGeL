@@ -283,6 +283,10 @@ public class PageEndpointHandler implements AutoCloseable {
     Map<String, String> textLabels = new LinkedHashMap<>();
     textLabels.put("blockFailed", texts.text(InterfaceTexts.BLOCK_FAILED));
     textLabels.put("licenceLabel", texts.text(InterfaceTexts.LICENCE_LABEL));
+    // Feature 089 (ADR 0117, decision 4): the skip link's text and the accessible name of the front
+    // page's navigation landmark are interface texts too.
+    textLabels.put("skipToContentLabel", texts.text(InterfaceTexts.SKIP_TO_CONTENT_LABEL));
+    textLabels.put("navFrontPageLabel", texts.text(InterfaceTexts.NAV_FRONT_PAGE_LABEL));
     view.put("texts", textLabels);
     view.put("links", linksOf(texts));
     view.put("blocks", blocksOf());

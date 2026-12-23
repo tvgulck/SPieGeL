@@ -138,6 +138,14 @@ public class EventsEndpointHandler {
         tenant.dataset() != null && tenant.dataset().title() != null
             ? tenant.dataset().title()
             : tenant.id());
+    // Feature 089 (ADR 0117, decision 4; AC-2.2): the skip link's text comes from the interface
+    // text bundles of the negotiated page language, carried on a texts map like on the other
+    // templates. The remaining fixed chrome of this template stays phased per family (ADR 0102,
+    // decision 5).
+    InterfaceTexts texts = InterfaceTexts.of(language.language());
+    Map<String, String> textLabels = new LinkedHashMap<>();
+    textLabels.put("skipToContentLabel", texts.text(InterfaceTexts.SKIP_TO_CONTENT_LABEL));
+    view.put("texts", textLabels);
     view.put("events", eventsOf());
     view.put("failed", failed());
     return view;

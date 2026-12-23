@@ -164,13 +164,16 @@ class VocabularyLabelsIntegrationTest {
   void propertyInTheExtractShowsItsLabelByLanguagePriority() throws Exception {
     // dct:title has labels "titel"@nl and "title"@en in the extract; the tenant's priority is
     // nl, then en.
-    assertThat(html()).contains("<th>titel</th>");
+    // Feature 089 (ADR 0117, decision 4): the predicate row headers carry scope="row".
+    assertThat(html()).contains("<th scope=\"row\">titel</th>");
   }
 
   @Test
   void labelInTheDescriptionGraphWinsOverTheExtract() throws Exception {
     // dct:creator has the label "maker"@nl in the extract, but the graph holds "Vervaardiger"@nl.
-    assertThat(html()).contains("<th>Vervaardiger</th>").doesNotContain("<th>maker</th>");
+    assertThat(html())
+        .contains("<th scope=\"row\">Vervaardiger</th>")
+        .doesNotContain("<th scope=\"row\">maker</th>");
   }
 
   @Test
@@ -178,13 +181,13 @@ class VocabularyLabelsIntegrationTest {
     // dct:description is in no extract and has no label in the graph, but the prefix map knows
     // the dct namespace.
     assertThat(html())
-        .contains("<th>dct:description</th>")
-        .doesNotContain("<th>" + DCT + "description</th>");
+        .contains("<th scope=\"row\">dct:description</th>")
+        .doesNotContain("<th scope=\"row\">" + DCT + "description</th>");
   }
 
   @Test
   void unknownIriShowsTheFullIri() throws Exception {
-    assertThat(html()).contains("<th>http://example.org/p</th>");
+    assertThat(html()).contains("<th scope=\"row\">http://example.org/p</th>");
   }
 
   @Test

@@ -433,9 +433,10 @@ class WithdrawnPhase3IntegrationTest {
         .doesNotContain("Opvolger:")
         .doesNotContain("Successor:")
         // The banner sits flush against <main> and keeps the original whitespace before <table>,
-        // so a page without a status triple renders byte-identical: not one byte is added where
-        // the banner would stand.
-        .contains("<main>\n      <table class=\"description-compact\">");
+        // so a page without a status triple adds not one byte where the banner would stand.
+        // Feature 089 (ADR 0117, decision 4) deliberately moved the baseline — the skip link, the
+        // <main id> and the table <caption> — but the banner still adds no bytes of its own.
+        .contains("<main id=\"main-content\">\n      <table class=\"description-compact\">");
   }
 
   @Test
@@ -446,8 +447,10 @@ class WithdrawnPhase3IntegrationTest {
         .doesNotContain("status-banner")
         .doesNotContain("Status:")
         // The dataset description wires the tenant's withdrawn-status settings since phase 3;
-        // without a status triple on the dataset the page renders exactly as before.
-        .contains("<main>\n      <table>");
+        // without a status triple on the dataset the banner adds no bytes where it would stand.
+        // Feature 089 (ADR 0117, decision 4) deliberately moved the baseline — the skip link, the
+        // <main id> and the table <caption> — but the banner still adds no bytes of its own.
+        .contains("<main id=\"main-content\">\n      <table>");
   }
 
   @Test
@@ -498,7 +501,9 @@ class WithdrawnPhase3IntegrationTest {
         .contains("Organisatie 42")
         .doesNotContain("status-banner")
         .doesNotContain("Status:")
-        .contains("<main>\n      <table>");
+        // Feature 089 (ADR 0117, decision 4) deliberately moved the baseline — the skip link, the
+        // <main id> and the table <caption> — but the banner still adds no bytes of its own.
+        .contains("<main id=\"main-content\">\n      <table>");
   }
 
   @Test

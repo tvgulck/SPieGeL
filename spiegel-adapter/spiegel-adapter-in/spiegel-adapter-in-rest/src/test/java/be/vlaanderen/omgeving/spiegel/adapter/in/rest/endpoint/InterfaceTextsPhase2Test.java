@@ -89,6 +89,32 @@ class InterfaceTextsPhase2Test {
     WORDS.put(
         InterfaceTexts.LICENCE_LABEL,
         new String[] {"Licence:", "Licence:", "Lizenz:", "Licentie:"});
+    // Feature 089 (ADR 0117, decision 4): the accessibility structure texts — the skip link, the
+    // property-table caption and the navigation-landmark names. The fr and de bundles fall back to
+    // the base bundle per key until translated (ADR 0117, decision 4), so their columns carry the
+    // base word; the nl bundle carries the Dutch words on purpose, as feature 078 decided.
+    WORDS.put(
+        InterfaceTexts.SKIP_TO_CONTENT_LABEL,
+        new String[] {
+          "Skip to content", "Skip to content", "Skip to content", "Direct naar inhoud"
+        });
+    WORDS.put(
+        InterfaceTexts.PROPERTIES_CAPTION,
+        new String[] {"Properties", "Properties", "Properties", "Eigenschappen"});
+    WORDS.put(InterfaceTexts.NAV_LISTS_LABEL, new String[] {"Lists", "Lists", "Lists", "Lijsten"});
+    WORDS.put(
+        InterfaceTexts.NAV_INVERSE_RELATIONS_LABEL,
+        new String[] {
+          "Incoming relations", "Incoming relations", "Incoming relations", "Inkomende relaties"
+        });
+    WORDS.put(
+        InterfaceTexts.NAV_DISTRIBUTIONS_LABEL,
+        new String[] {
+          "Also available as", "Also available as", "Also available as", "Ook beschikbaar als"
+        });
+    WORDS.put(
+        InterfaceTexts.NAV_FRAGMENTS_LABEL,
+        new String[] {"Fragments", "Fragments", "Fragments", "Fragmenten"});
   }
 
   /**
@@ -109,6 +135,14 @@ class InterfaceTextsPhase2Test {
     VIEW_KEYS.put("distributionsLabel", InterfaceTexts.DISTRIBUTIONS_LABEL);
     VIEW_KEYS.put("fragmentsLabel", InterfaceTexts.FRAGMENTS_LABEL);
     VIEW_KEYS.put("licenceLabel", InterfaceTexts.LICENCE_LABEL);
+    // Feature 089 (ADR 0117, decision 4): the accessibility structure texts, in the order HtmlView
+    // resolves them onto the view.
+    VIEW_KEYS.put("skipToContentLabel", InterfaceTexts.SKIP_TO_CONTENT_LABEL);
+    VIEW_KEYS.put("propertiesCaption", InterfaceTexts.PROPERTIES_CAPTION);
+    VIEW_KEYS.put("navListsLabel", InterfaceTexts.NAV_LISTS_LABEL);
+    VIEW_KEYS.put("navInverseRelationsLabel", InterfaceTexts.NAV_INVERSE_RELATIONS_LABEL);
+    VIEW_KEYS.put("navDistributionsLabel", InterfaceTexts.NAV_DISTRIBUTIONS_LABEL);
+    VIEW_KEYS.put("navFragmentsLabel", InterfaceTexts.NAV_FRAGMENTS_LABEL);
   }
 
   /** The expected words of one language: index 0 base, 1 fr, 2 de, 3 nl (feature 078). */

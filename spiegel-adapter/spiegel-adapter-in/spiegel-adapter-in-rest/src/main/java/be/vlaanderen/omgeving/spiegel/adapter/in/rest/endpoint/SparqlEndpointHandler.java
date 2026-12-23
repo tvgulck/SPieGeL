@@ -476,7 +476,9 @@ public class SparqlEndpointHandler {
     Model model = graphMapper.toJenaModel(result.graph());
     if (negotiation.html()) {
       // FR-HTML-14 (feature 024): a value of one of the tenant's image properties renders as an
-      // <img>; the page language and label priority stay as they were (no negotiation here).
+      // <img>. Feature 089 (ADR 0117, decision 2; AC-1.3): the page language is negotiated like on
+      // any other HTML page instead of being hardcoded "nl"; the label priority stays as it was.
+      LanguageNegotiator.Selection language = languageNegotiator.negotiate(request, tenant);
       Map<String, Object> view =
           HtmlView.of(
               model,
@@ -484,7 +486,7 @@ public class SparqlEndpointHandler {
               serviceUri,
               licenceOfTenant(),
               List.of(),
-              "nl",
+              language.language(),
               tenant.imageProperties(),
               tenant.imageUrlTemplate(),
               tenant.prefixes(),
@@ -505,7 +507,13 @@ public class SparqlEndpointHandler {
           ResponseEntity.ok()
               .contentType(ContentNegotiator.HTML_MEDIA_TYPE)
               // img-src allows the tenant's image hosts (FR-HTML-14, feature 024).
-              .header("Content-Security-Policy", ContentSecurityPolicy.of(tenant));
+              .header("Content-Security-Policy", ContentSecurityPolicy.of(tenant))
+              // ADR 0039: every HTML response carries Content-Language; a header-negotiated
+              // language also carries Vary: Accept-Language.
+              .header(HttpHeaders.CONTENT_LANGUAGE, language.language());
+      if (language.byHeader()) {
+        response.header(HttpHeaders.VARY, HttpHeaders.ACCEPT_LANGUAGE);
+      }
       if (negotiation.byAccept()) {
         response.header(HttpHeaders.VARY, HttpHeaders.ACCEPT);
       }
@@ -787,6 +795,14 @@ public class SparqlEndpointHandler {
     Map<String, Object> view = new LinkedHashMap<>();
     view.put("endpointUri", serviceUri);
     view.put("pageLang", language.language());
+    // Feature 089 (ADR 0117, decision 4; AC-2.2): the skip link's text comes from the interface
+    // text bundles of the negotiated page language, carried on a texts map like on the other
+    // templates. The remaining fixed chrome of this template stays phased per family (ADR 0102,
+    // decision 5).
+    InterfaceTexts texts = InterfaceTexts.of(language.language());
+    Map<String, String> textLabels = new LinkedHashMap<>();
+    textLabels.put("skipToContentLabel", texts.text(InterfaceTexts.SKIP_TO_CONTENT_LABEL));
+    view.put("texts", textLabels);
     List<TenantConfiguration.ExampleQuery> examples = tenant.examples();
     String defaultQuery =
         query != null

@@ -371,9 +371,11 @@ class MultilingualInterfaceTextsIntegrationTest {
 
   @Test
   void aLanguageWithoutABundleKeepsTheCurrentWords() throws Exception {
-    // es ships no bundle; en ships none either — both fall back to the base bundle, so their
-    // pages carry the current words, byte-identical to the default language's page.
-    for (String language : new String[] {"es", "en"}) {
+    // Feature 089 (ADR 0117, decision 3; AC-1.5): ?lang= is now validated against the tenant's
+    // offered languages. en is offered but ships no bundle, so it falls back to the base bundle
+    // and its page carries the current words, byte-identical to before. (es is well-formed but not
+    // offered by this tenant, so it no longer reaches the page — see the validation test below.)
+    for (String language : new String[] {"en"}) {
       MvcResult result =
           mockMvc
               .perform(
@@ -392,6 +394,50 @@ class MultilingualInterfaceTextsIntegrationTest {
               "<p>Successor: <a href=\"" + BASE + "/doc/organisatie/44\">Organisatie 44</a></p>");
       assertThat(body).doesNotContain("Statut:").doesNotContain("Nachfolger:");
     }
+  }
+
+  @Test
+  void theLangParameterIsValidatedBeforeItIsReflected() throws Exception {
+    // AC-1.5: es is well-formed but not offered by this tenant (nl,en,fr,de), so it is ignored and
+    // negotiation falls back to the tenant's default nl — the value never reaches lang or
+    // Content-Language, and the page renders the default language's Dutch words.
+    MvcResult unoffered =
+        mockMvc
+            .perform(
+                get(DOCUMENT)
+                    .with(serverName("data.example.org"))
+                    .header("Accept", "text/html")
+                    .param("lang", "es"))
+            .andExpect(status().isOk())
+            .andExpect(header().string("Content-Language", "nl"))
+            .andReturn();
+    assertThat(bodyOf(unoffered)).contains("lang=\"nl\"").contains("<span>ja</span>");
+
+    // AC-1.5: a regional tag resolves to its offered base language — nl-BE falls back to nl.
+    MvcResult regional =
+        mockMvc
+            .perform(
+                get(DOCUMENT)
+                    .with(serverName("data.example.org"))
+                    .header("Accept", "text/html")
+                    .param("lang", "nl-BE"))
+            .andExpect(status().isOk())
+            .andExpect(header().string("Content-Language", "nl"))
+            .andReturn();
+    assertThat(bodyOf(regional)).contains("lang=\"nl\"");
+
+    // AC-1.4: an ill-formed tag is ignored and negotiation continues with the tenant's default.
+    MvcResult illFormed =
+        mockMvc
+            .perform(
+                get(DOCUMENT)
+                    .with(serverName("data.example.org"))
+                    .header("Accept", "text/html")
+                    .param("lang", "<script>"))
+            .andExpect(status().isOk())
+            .andExpect(header().string("Content-Language", "nl"))
+            .andReturn();
+    assertThat(bodyOf(illFormed)).contains("lang=\"nl\"").doesNotContain("<script>");
   }
 
   @Test
@@ -438,6 +484,26 @@ class MultilingualInterfaceTextsIntegrationTest {
     // The term's own label keeps following the tenant's language priority (ADR 0039).
     assertThat(body).contains("<a href=\"" + BASE + "/ns/co#old\">Oude term</a>");
     assertThat(body).doesNotContain(" (Status: ");
+  }
+
+  @Test
+  void theDescriptionPageNamesItsNavigationLandmarks() throws Exception {
+    // Feature 089 (ADR 0117, decision 4; AC-3.2/AC-3.3, AC-4.1): a page with a navigation landmark
+    // names it, so the landmark is distinguishable to assistive technology. The hash-URI document
+    // renders the fragments landmark; the shared jsoup assertions verify it carries an accessible
+    // name (and that the page otherwise satisfies the structural rules).
+    MvcResult result =
+        mockMvc
+            .perform(
+                get(NS_DOCUMENT).with(serverName("data.example.org")).header("Accept", "text/html"))
+            .andExpect(status().isOk())
+            .andExpect(content().contentTypeCompatibleWith("text/html"))
+            .andReturn();
+    // A landmark is actually rendered, so the naming assertion is not vacuous.
+    assertThat(bodyOf(result)).contains("<nav");
+    HtmlStructureAsserts.assertAccessiblePage(result);
+    HtmlStructureAsserts.assertNamedLandmarks(result);
+    HtmlStructureAsserts.assertTableStructure(result);
   }
 
   @Test
