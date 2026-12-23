@@ -165,7 +165,8 @@ class PortalExternalEntriesIntegrationTest {
           null,
           portalEntries,
           null,
-          null, null);
+          null,
+          null);
     }
 
     @Bean

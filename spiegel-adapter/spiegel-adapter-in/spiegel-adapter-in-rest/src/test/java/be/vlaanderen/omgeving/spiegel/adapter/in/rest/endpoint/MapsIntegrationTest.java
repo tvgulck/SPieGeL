@@ -122,7 +122,8 @@ class MapsIntegrationTest {
               new TenantConfiguration.MapSettings(TEMPLATE, List.of("ex:geometry")),
               null,
               null,
-              null, null);
+              null,
+              null);
       TenantConfiguration plain =
           new TenantConfiguration(
               "plain",
@@ -162,7 +163,8 @@ class MapsIntegrationTest {
               null,
               null,
               null,
-              null, null);
+              null,
+              null);
       return new WebAdapterConfiguration(List.of(example, plain), List.of());
     }
 

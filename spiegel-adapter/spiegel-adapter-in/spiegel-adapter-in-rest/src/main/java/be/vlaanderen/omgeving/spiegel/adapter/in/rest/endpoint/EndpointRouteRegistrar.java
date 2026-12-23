@@ -297,8 +297,8 @@ public class EndpointRouteRegistrar implements SmartInitializingSingleton {
    * Registers a {@code search} endpoint (FR-SRCH-01, feature 035): keyword search over the
    * endpoint's data source through its own full-text index, behind the {@link SearchPort} the
    * bootstrap wired for this tenant and endpoint (keyed {@code tenantId:endpointPath}, like the
-   * query catalog). The handler gets the endpoint's data-source binding for its time-out and
-   * result ceiling; without a data source or port the page answers that search is unavailable.
+   * query catalog). The handler gets the endpoint's data-source binding for its time-out and result
+   * ceiling; without a data source or port the page answers that search is unavailable.
    */
   private void registerSearch(TenantConfiguration tenant, EndpointConfiguration endpoint) {
     String dataSourceName =

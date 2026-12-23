@@ -172,8 +172,7 @@ import java.util.Map;
  *     template that runs the data source's own full-text index, with the {@code {query}}
  *     placeholder replaced by the escaped keyword, and the maximum number of results per search;
  *     may be omitted, in which case the shipped defaults apply (the Virtuoso {@code bif:contains}
- *     template on labels, 50 results). Only read on the tenant that has the {@code search}
- *     endpoint
+ *     template on labels, 50 results). Only read on the tenant that has the {@code search} endpoint
  *     <p>Insertion position (feature 035): {@code searchSettings} is <strong>appended after {@code
  *     eventStream}</strong> (which feature 038 appended after {@code distributions}, which feature
  *     036 appended after {@code portalEntries}) as ONE component (the {@link
@@ -445,8 +444,8 @@ public record TenantProperties(
   public record EventStreamProperties(String query, Integer maxEvents) {}
 
   /**
-   * The keyword-search settings of a tenant (FR-SRCH-01, feature 035): the query template that
-   * runs the data source's own full-text index behind the search port, with the {@code {query}}
+   * The keyword-search settings of a tenant (FR-SRCH-01, feature 035): the query template that runs
+   * the data source's own full-text index behind the search port, with the {@code {query}}
    * placeholder (inside a double-quoted string literal) replaced by the escaped keyword, and the
    * maximum number of results per search. Both may be omitted; the bootstrap applies the defaults
    * (the Virtuoso {@code bif:contains} template on labels, 50 results).

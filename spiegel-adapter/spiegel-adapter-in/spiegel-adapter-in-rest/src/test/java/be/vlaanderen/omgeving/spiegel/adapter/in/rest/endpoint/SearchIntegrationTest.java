@@ -113,7 +113,9 @@ class SearchIntegrationTest {
               null,
               null,
               null,
-              null, null, null);
+              null,
+              null,
+              null);
       TenantConfiguration withoutStore =
           new TenantConfiguration(
               "empty",
@@ -146,7 +148,9 @@ class SearchIntegrationTest {
               null,
               null,
               null,
-              null, null, null);
+              null,
+              null,
+              null);
       return new WebAdapterConfiguration(List.of(example, withoutStore), List.of());
     }
 

@@ -119,7 +119,8 @@ class EventsEndpointIntegrationTest {
               null,
               null,
               null,
-              null, null);
+              null,
+              null);
       TenantConfiguration empty =
           new TenantConfiguration(
               "empty",
@@ -154,7 +155,8 @@ class EventsEndpointIntegrationTest {
               null,
               null,
               new TenantConfiguration.EventStream(
-                  "SELECT ?s ?date ?type WHERE { ?s ?p ?o } # EMPTY-STREAM", 50), null);
+                  "SELECT ?s ?date ?type WHERE { ?s ?p ?o } # EMPTY-STREAM", 50),
+              null);
       return new WebAdapterConfiguration(List.of(example, empty), List.of());
     }
 

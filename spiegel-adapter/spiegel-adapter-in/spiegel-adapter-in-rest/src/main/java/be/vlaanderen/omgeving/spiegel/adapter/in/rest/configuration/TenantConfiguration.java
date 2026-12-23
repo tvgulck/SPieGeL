@@ -643,15 +643,14 @@ public record TenantConfiguration(
   }
 
   /**
-   * The keyword-search settings of a tenant (FR-SRCH-01, feature 035): the query template that
-   * runs the data source's own full-text index behind the {@code SearchPort}, and the maximum
-   * number of results per search. The template holds a {@code {query}} placeholder — inside a
-   * double-quoted string literal, so the template still parses as SPARQL and the adapter can
-   * escape the caller's keyword into it — replaced by the escaped keyword at search time. The
-   * shipped default uses the Virtuoso full-text predicate {@code bif:contains} on {@code
-   * rdfs:label}; another store configures its own template. The template's first result variable
-   * is the matching subject, {@code ?label} its optional label, like the front-page blocks
-   * (FR-HTML-09).
+   * The keyword-search settings of a tenant (FR-SRCH-01, feature 035): the query template that runs
+   * the data source's own full-text index behind the {@code SearchPort}, and the maximum number of
+   * results per search. The template holds a {@code {query}} placeholder — inside a double-quoted
+   * string literal, so the template still parses as SPARQL and the adapter can escape the caller's
+   * keyword into it — replaced by the escaped keyword at search time. The shipped default uses the
+   * Virtuoso full-text predicate {@code bif:contains} on {@code rdfs:label}; another store
+   * configures its own template. The template's first result variable is the matching subject,
+   * {@code ?label} its optional label, like the front-page blocks (FR-HTML-09).
    *
    * @param queryTemplate the search query template with the {@code {query}} placeholder; {@link
    *     #DEFAULT_QUERY_TEMPLATE} when the tenant configures none
@@ -678,9 +677,7 @@ public record TenantConfiguration(
 
     public SearchSettings {
       queryTemplate =
-          queryTemplate == null || queryTemplate.isBlank()
-              ? DEFAULT_QUERY_TEMPLATE
-              : queryTemplate;
+          queryTemplate == null || queryTemplate.isBlank() ? DEFAULT_QUERY_TEMPLATE : queryTemplate;
       if (maxResults < 1 || maxResults > 10000) {
         throw new IllegalArgumentException(
             "search maxResults must be between 1 and 10000: " + maxResults);
@@ -861,7 +858,8 @@ public record TenantConfiguration(
         null,
         null,
         null,
-        null, null);
+        null,
+        null);
   }
 
   /** Constructor without a prefix map. */
@@ -904,7 +902,8 @@ public record TenantConfiguration(
         null,
         null,
         null,
-        null, null);
+        null,
+        null);
   }
 
   /** Constructor without dataset metadata. */
@@ -948,7 +947,8 @@ public record TenantConfiguration(
         null,
         null,
         null,
-        null, null);
+        null,
+        null);
   }
 
   /** Constructor with large properties and the default page size. */
@@ -990,7 +990,8 @@ public record TenantConfiguration(
         null,
         null,
         null,
-        null, null);
+        null,
+        null);
   }
 
   /**
@@ -1038,7 +1039,8 @@ public record TenantConfiguration(
         null,
         null,
         null,
-        null, null);
+        null,
+        null);
   }
 
   /**
@@ -1092,7 +1094,8 @@ public record TenantConfiguration(
         null,
         null,
         null,
-        null, null);
+        null,
+        null);
   }
 
   /**
@@ -1145,6 +1148,7 @@ public record TenantConfiguration(
         null,
         null,
         null,
-        null, null);
+        null,
+        null);
   }
 }
