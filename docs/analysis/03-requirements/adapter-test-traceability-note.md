@@ -1,14 +1,14 @@
 # Adapter test traceability note
 
 **Date:** 2026-12-23
-**Branch:** `documentation/adapter-test-traceability`, from `001-dereference-resource-as-rdf` (HEAD `a995f7b`)
+**Branch:** `documentation/adapter-test-traceability` (source, based on `a995f7b`); central integration on `integration/adapter-test-traceability`
 **Driver:** extend genuine requirement traceability to the file and JDBC adapters, without production-code changes or additional containers.
 
 ## Scope and method
 
 The later scope change gives feature 097 exclusive ownership of the complete Trino module. This change therefore covers only the test sources of `spiegel-adapter-out-csv`, `spiegel-adapter-out-json`, `spiegel-adapter-out-xml` and `spiegel-adapter-out-postgresql`, plus this note. **No Trino file was changed**, so there are no Trino comments to coordinate centrally. Trino was not included in the test run and is not reported as a skip.
 
-All test sources in the four modules were read against [functional.md](functional.md), [non-functional.md](non-functional.md), the relevant feature specifications in `docs/specs/` and the referenced ADRs. Only method-level javadoc was added where the assertions themselves pin a clearly identified clause of a requirement. The four Java files have **22 inserted lines and no deleted lines**; no assertion, test body, production code, POM, existing traceability metadata or phase metadata was changed. Bootstrap, REST, SPARQL-endpoint, Ontop, `mkdocs.yml`, `docs/adr/README.md` and open questions were also left untouched.
+All test sources in the four modules were read against [functional.md](functional.md), [non-functional.md](non-functional.md), the relevant feature specifications in `docs/specs/` and the referenced ADRs. Only method-level javadoc was added where the assertions themselves pin a clearly identified clause of a requirement. The four Java files have **22 inserted lines and no deleted lines**; no assertion, test body, production code, POM, existing traceability metadata or phase metadata was changed. The source change left Bootstrap, REST, SPARQL-endpoint, Ontop, `mkdocs.yml`, `docs/adr/README.md` and open questions untouched. Central integration updates only this branch line, this clarification and the note's MkDocs navigation entry.
 
 The references below are deliberately clause-specific. Naming an ID is not a claim that the test verifies every sentence of that requirement.
 

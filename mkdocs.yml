@@ -77,6 +77,7 @@ nav:
           - Standards: analysis/03-requirements/standards.md
           - Traceability: analysis/03-requirements/traceability.md
           - Test traceability note: analysis/03-requirements/test-traceability-note.md
+          - Adapter test traceability note: analysis/03-requirements/adapter-test-traceability-note.md
           - Performance and availability: analysis/03-requirements/performance.md
           - Performance evidence note: analysis/03-requirements/performance-evidence-note.md
           - Design system (Flux): analysis/03-requirements/design-system.md
