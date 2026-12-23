@@ -139,7 +139,7 @@ class DataDrivenRenderingIntegrationTest {
               null,
               null,
               null,
-              null);
+              null, null);
       return new WebAdapterConfiguration(List.of(example, plain), List.of());
     }
 

@@ -79,6 +79,7 @@ public record EndpointConfiguration(
     PAGE,
     PORTAL,
     COLLECTION,
-    EVENTS
+    EVENTS,
+    SEARCH
   }
 }

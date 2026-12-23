@@ -156,6 +156,15 @@ import java.util.List;
  *     distributions}</strong> (which feature 036 appended after {@code portalEntries}) as ONE
  *     component (the {@link EventStream} group record), so every existing positional argument keeps
  *     its meaning.
+ * @param searchSettings the tenant's keyword-search settings (FR-SRCH-01, feature 035): the query
+ *     template that runs the data source's own full-text index, with the {@code {query}}
+ *     placeholder replaced by the escaped keyword, and the maximum number of results per search;
+ *     {@link SearchSettings#DEFAULT} when the tenant configures none. Only read on the tenant that
+ *     has the {@code search} endpoint
+ *     <p>Insertion position (feature 035): {@code searchSettings} is <strong>appended after {@code
+ *     eventStream}</strong> (which feature 038 appended after {@code distributions}, which feature
+ *     036 appended after {@code portalEntries}) as ONE component (the {@link SearchSettings} group
+ *     record), so every existing positional argument keeps its meaning.
  */
 public record TenantConfiguration(
     String id,
@@ -187,7 +196,8 @@ public record TenantConfiguration(
     MapSettings mapSettings,
     PortalEntries portalEntries,
     Distributions distributions,
-    EventStream eventStream) {
+    EventStream eventStream,
+    SearchSettings searchSettings) {
 
   /**
    * The dataset metadata of a tenant: the fixed facts of its dataset description at {@code
@@ -632,6 +642,52 @@ public record TenantConfiguration(
     }
   }
 
+  /**
+   * The keyword-search settings of a tenant (FR-SRCH-01, feature 035): the query template that
+   * runs the data source's own full-text index behind the {@code SearchPort}, and the maximum
+   * number of results per search. The template holds a {@code {query}} placeholder — inside a
+   * double-quoted string literal, so the template still parses as SPARQL and the adapter can
+   * escape the caller's keyword into it — replaced by the escaped keyword at search time. The
+   * shipped default uses the Virtuoso full-text predicate {@code bif:contains} on {@code
+   * rdfs:label}; another store configures its own template. The template's first result variable
+   * is the matching subject, {@code ?label} its optional label, like the front-page blocks
+   * (FR-HTML-09).
+   *
+   * @param queryTemplate the search query template with the {@code {query}} placeholder; {@link
+   *     #DEFAULT_QUERY_TEMPLATE} when the tenant configures none
+   * @param maxResults the maximum number of results per search, between 1 and 10000; {@link
+   *     #DEFAULT_MAX_RESULTS} when the tenant configures none
+   */
+  public record SearchSettings(String queryTemplate, int maxResults) {
+
+    /**
+     * The default search query template (FR-SRCH-01, feature 035): the resources whose {@code
+     * rdfs:label} matches the keyword through the Virtuoso full-text predicate {@code
+     * bif:contains}.
+     */
+    public static final String DEFAULT_QUERY_TEMPLATE =
+        "SELECT ?s ?label WHERE { ?s <http://www.w3.org/2000/01/rdf-schema#label> ?label . ?label"
+            + " <http://www.openlinksw.com/schemas/bif#contains> \"'{query}'\" } ORDER BY ?s";
+
+    /** The default maximum number of search results (feature 035). */
+    public static final int DEFAULT_MAX_RESULTS = 50;
+
+    /** The search settings of a tenant that configures none. */
+    public static final SearchSettings DEFAULT =
+        new SearchSettings(DEFAULT_QUERY_TEMPLATE, DEFAULT_MAX_RESULTS);
+
+    public SearchSettings {
+      queryTemplate =
+          queryTemplate == null || queryTemplate.isBlank()
+              ? DEFAULT_QUERY_TEMPLATE
+              : queryTemplate;
+      if (maxResults < 1 || maxResults > 10000) {
+        throw new IllegalArgumentException(
+            "search maxResults must be between 1 and 10000: " + maxResults);
+      }
+    }
+  }
+
   /** The default front-page blocks (FR-HTML-09): DCAT catalogues, SKOS concept schemes, classes. */
   public static final List<Block> DEFAULT_BLOCKS =
       List.of(
@@ -754,6 +810,7 @@ public record TenantConfiguration(
     portalEntries = portalEntries == null ? PortalEntries.EMPTY : portalEntries;
     distributions = distributions == null ? Distributions.EMPTY : distributions;
     eventStream = eventStream == null ? EventStream.DEFAULT : eventStream;
+    searchSettings = searchSettings == null ? SearchSettings.DEFAULT : searchSettings;
   }
 
   /** Constructor without a JSON-LD context, large properties or page size. */
@@ -804,7 +861,7 @@ public record TenantConfiguration(
         null,
         null,
         null,
-        null);
+        null, null);
   }
 
   /** Constructor without a prefix map. */
@@ -847,7 +904,7 @@ public record TenantConfiguration(
         null,
         null,
         null,
-        null);
+        null, null);
   }
 
   /** Constructor without dataset metadata. */
@@ -891,7 +948,7 @@ public record TenantConfiguration(
         null,
         null,
         null,
-        null);
+        null, null);
   }
 
   /** Constructor with large properties and the default page size. */
@@ -933,7 +990,7 @@ public record TenantConfiguration(
         null,
         null,
         null,
-        null);
+        null, null);
   }
 
   /**
@@ -981,7 +1038,7 @@ public record TenantConfiguration(
         null,
         null,
         null,
-        null);
+        null, null);
   }
 
   /**
@@ -1035,7 +1092,7 @@ public record TenantConfiguration(
         null,
         null,
         null,
-        null);
+        null, null);
   }
 
   /**
@@ -1088,6 +1145,6 @@ public record TenantConfiguration(
         null,
         null,
         null,
-        null);
+        null, null);
   }
 }

@@ -9,6 +9,7 @@ import be.vlaanderen.omgeving.spiegel.adapter.in.rest.metrics.MetricsRecorder;
 import be.vlaanderen.omgeving.spiegel.adapter.in.rest.tenant.TenantRequestCondition;
 import be.vlaanderen.omgeving.spiegel.application.port.in.GetResourceUseCase;
 import be.vlaanderen.omgeving.spiegel.application.port.out.DescriptionCache;
+import be.vlaanderen.omgeving.spiegel.application.port.out.SearchPort;
 import jakarta.servlet.http.HttpServletRequest;
 import java.lang.reflect.Method;
 import java.util.Map;
@@ -25,9 +26,10 @@ import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandl
  * Registers every configured endpoint as a Spring MVC route at start-up (ADR 0031, decision 8), one
  * handler instance per endpoint. Each kind has its own handler class; features 001 to 003 register
  * the {@code redirect}, {@code document} and {@code static} kinds, feature 022 the {@code
- * collection} kind (FR-HTML-05), feature 038 the {@code events} kind (FR-ES-01 phase 2). A {@code
- * document} or {@code collection} handler gets the {@link DescriptionCache} (feature 002) and an
- * {@link EntityTags} for its tenant, which computes the entity tags of its responses (ADR 0020).
+ * collection} kind (FR-HTML-05), feature 038 the {@code events} kind (FR-ES-01 phase 2), feature
+ * 035 the {@code search} kind (FR-SRCH-01). A {@code document} or {@code collection} handler gets
+ * the {@link DescriptionCache} (feature 002) and an {@link EntityTags} for its tenant, which
+ * computes the entity tags of its responses (ADR 0020).
  */
 @Component
 public class EndpointRouteRegistrar implements SmartInitializingSingleton {
@@ -40,6 +42,7 @@ public class EndpointRouteRegistrar implements SmartInitializingSingleton {
   private final DeploymentInfo deploymentInfo;
   private final MetricsRecorder metricsRecorder;
   private final Map<String, DataSourceBinding> dataSources;
+  private final Map<String, SearchPort> searchPorts;
 
   public EndpointRouteRegistrar(
       @Qualifier("requestMappingHandlerMapping") RequestMappingHandlerMapping handlerMapping,
@@ -49,7 +52,8 @@ public class EndpointRouteRegistrar implements SmartInitializingSingleton {
       DescriptionCache descriptionCache,
       DeploymentInfo deploymentInfo,
       MetricsRecorder metricsRecorder,
-      ObjectProvider<Map<String, DataSourceBinding>> dataSources) {
+      ObjectProvider<Map<String, DataSourceBinding>> dataSources,
+      ObjectProvider<Map<String, SearchPort>> searchPorts) {
     this.handlerMapping = handlerMapping;
     this.configuration = configuration;
     this.templateEngine = templateEngine;
@@ -58,6 +62,7 @@ public class EndpointRouteRegistrar implements SmartInitializingSingleton {
     this.deploymentInfo = deploymentInfo;
     this.metricsRecorder = metricsRecorder;
     this.dataSources = dataSources.getIfAvailable(Map::of);
+    this.searchPorts = searchPorts.getIfAvailable(Map::of);
   }
 
   @Override
@@ -80,6 +85,8 @@ public class EndpointRouteRegistrar implements SmartInitializingSingleton {
           registerCollection(tenant, endpoint);
         } else if (endpoint.kind() == EndpointConfiguration.Kind.EVENTS) {
           registerEvents(tenant, endpoint);
+        } else if (endpoint.kind() == EndpointConfiguration.Kind.SEARCH) {
+          registerSearch(tenant, endpoint);
         }
       }
       // Feature 006 (FR-META-01): every tenant also serves its dataset description at the fixed
@@ -278,6 +285,30 @@ public class EndpointRouteRegistrar implements SmartInitializingSingleton {
         new EventsEndpointHandler(tenant, endpoint, binding, templateEngine);
     Method method =
         ReflectionUtils.findMethod(EventsEndpointHandler.class, "serve", HttpServletRequest.class);
+    RequestMappingInfo info =
+        RequestMappingInfo.paths(endpoint.path())
+            .methods(RequestMethod.GET, RequestMethod.HEAD)
+            .customCondition(new TenantRequestCondition(tenant))
+            .build();
+    handlerMapping.registerMapping(info, handler, method);
+  }
+
+  /**
+   * Registers a {@code search} endpoint (FR-SRCH-01, feature 035): keyword search over the
+   * endpoint's data source through its own full-text index, behind the {@link SearchPort} the
+   * bootstrap wired for this tenant and endpoint (keyed {@code tenantId:endpointPath}, like the
+   * query catalog). The handler gets the endpoint's data-source binding for its time-out and
+   * result ceiling; without a data source or port the page answers that search is unavailable.
+   */
+  private void registerSearch(TenantConfiguration tenant, EndpointConfiguration endpoint) {
+    String dataSourceName =
+        endpoint.dataSource() != null ? endpoint.dataSource() : tenant.defaultDataSource();
+    DataSourceBinding binding = dataSourceName != null ? dataSources.get(dataSourceName) : null;
+    SearchPort searchPort = searchPorts.get(tenant.id() + ":" + endpoint.path());
+    SearchEndpointHandler handler =
+        new SearchEndpointHandler(tenant, endpoint, binding, searchPort, templateEngine);
+    Method method =
+        ReflectionUtils.findMethod(SearchEndpointHandler.class, "serve", HttpServletRequest.class);
     RequestMappingInfo info =
         RequestMappingInfo.paths(endpoint.path())
             .methods(RequestMethod.GET, RequestMethod.HEAD)

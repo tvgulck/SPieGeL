@@ -6,11 +6,13 @@ import be.vlaanderen.omgeving.spiegel.adapter.in.rest.configuration.TenantConfig
 import be.vlaanderen.omgeving.spiegel.adapter.in.rest.configuration.WebAdapterConfiguration;
 import be.vlaanderen.omgeving.spiegel.adapter.out.sparqlendpoint.repository.SparqlEndpointRepository;
 import be.vlaanderen.omgeving.spiegel.adapter.out.sparqlendpoint.repository.SparqlQueryPort;
+import be.vlaanderen.omgeving.spiegel.adapter.out.sparqlendpoint.repository.SparqlSearchPort;
 import be.vlaanderen.omgeving.spiegel.adapter.out.sparqlendpoint.service.ConfigDrivenQueryCatalog;
 import be.vlaanderen.omgeving.spiegel.adapter.out.sparqlendpoint.service.QueryCatalog;
 import be.vlaanderen.omgeving.spiegel.application.port.in.GetResourceUseCase;
 import be.vlaanderen.omgeving.spiegel.application.port.out.DescriptionCache;
 import be.vlaanderen.omgeving.spiegel.application.port.out.ResourceRepository;
+import be.vlaanderen.omgeving.spiegel.application.port.out.SearchPort;
 import be.vlaanderen.omgeving.spiegel.application.service.DescriptionCeiling;
 import be.vlaanderen.omgeving.spiegel.application.service.GetResourceService;
 import be.vlaanderen.omgeving.spiegel.cache.InMemoryDescriptionCache;
@@ -104,7 +106,8 @@ public class ApplicationConfig {
         mapSettingsOf(tenant),
         portalEntriesOf(tenant),
         distributionsOf(tenant),
-        eventStreamOf(tenant));
+        eventStreamOf(tenant),
+        searchSettingsOf(tenant));
   }
 
   /**
@@ -370,6 +373,24 @@ public class ApplicationConfig {
             : TenantConfiguration.EventStream.DEFAULT_MAX_EVENTS);
   }
 
+  /**
+   * Maps the tenant's keyword-search settings (FR-SRCH-01, feature 035) to the web adapter's type:
+   * the query template that runs the data source's own full-text index and the maximum number of
+   * results per search; the shipped defaults when the tenant configures none. An invalid bound
+   * fails the boot here, at the mapping, like an invalid hierarchy setting.
+   */
+  private static TenantConfiguration.SearchSettings searchSettingsOf(TenantProperties tenant) {
+    TenantProperties.SearchSettingsProperties searchSettings = tenant.searchSettings();
+    if (searchSettings == null) {
+      return TenantConfiguration.SearchSettings.DEFAULT;
+    }
+    return new TenantConfiguration.SearchSettings(
+        searchSettings.queryTemplate(),
+        searchSettings.maxResults() != null
+            ? searchSettings.maxResults()
+            : TenantConfiguration.SearchSettings.DEFAULT_MAX_RESULTS);
+  }
+
   private static Map<String, EndpointProperties> endpointsOf(TenantProperties tenant) {
     return tenant.endpoints() == null || tenant.endpoints().isEmpty()
         ? Map.of(
@@ -494,6 +515,49 @@ public class ApplicationConfig {
               }
             });
     return bindings;
+  }
+
+  /**
+   * The keyword-search port of every configured {@code search} endpoint (FR-SRCH-01, feature 035),
+   * keyed by {@code tenantName:endpointPath} like the query catalog: a {@link SparqlSearchPort} on
+   * the endpoint's data source (the endpoint's own when named, else the tenant's default) with the
+   * tenant's search query template. A search endpoint whose data source is not a configured SPARQL
+   * data source gets no port; its search page answers that search is unavailable.
+   */
+  @Bean
+  Map<String, SearchPort> searchPorts(
+      be.vlaanderen.omgeving.spiegel.application.port.out.SecretStore secretStore) {
+    Map<String, SearchPort> ports = new HashMap<>();
+    properties
+        .tenants()
+        .forEach(
+            (tenantName, tenant) ->
+                endpointsOf(tenant)
+                    .forEach(
+                        (endpointName, endpoint) -> {
+                          if (endpoint.kind() == EndpointProperties.Kind.SEARCH) {
+                            String dataSourceName =
+                                endpoint.dataSource() != null
+                                    ? endpoint.dataSource()
+                                    : tenant.defaultDataSource();
+                            DataSourceProperties dataSource =
+                                dataSourceName != null
+                                    ? properties.dataSources().get(dataSourceName)
+                                    : null;
+                            if (dataSource != null && "sparql".equals(dataSource.kind())) {
+                              ports.put(
+                                  tenantName + ":" + endpoint.path(),
+                                  new SparqlSearchPort(
+                                      dataSource.url(),
+                                      searchSettingsOf(tenant).queryTemplate(),
+                                      null,
+                                      dataSource.levelCredentialKeys(),
+                                      dataSource.credentialKey(),
+                                      secretStore));
+                            }
+                          }
+                        }));
+    return ports;
   }
 
   /**

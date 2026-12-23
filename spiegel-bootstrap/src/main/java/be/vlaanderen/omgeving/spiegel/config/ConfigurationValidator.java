@@ -271,7 +271,8 @@ public class ConfigurationValidator {
               && endpoint.kind() != Kind.PAGE
               && endpoint.kind() != Kind.PORTAL
               && endpoint.kind() != Kind.COLLECTION
-              && endpoint.kind() != Kind.EVENTS) {
+              && endpoint.kind() != Kind.EVENTS
+              && endpoint.kind() != Kind.SEARCH) {
             violations.add(
                 ep
                     + "kind '"

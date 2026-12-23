@@ -158,7 +158,7 @@ class ThesaurusHierarchyIntegrationTest {
           null,
           null,
           null,
-          null);
+          null, null);
     }
 
     @Bean

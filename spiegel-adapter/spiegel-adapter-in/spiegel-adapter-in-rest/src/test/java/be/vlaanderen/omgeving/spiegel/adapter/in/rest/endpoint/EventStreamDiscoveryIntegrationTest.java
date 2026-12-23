@@ -134,7 +134,7 @@ class EventStreamDiscoveryIntegrationTest {
               null,
               null,
               null,
-              null);
+              null, null);
       TenantConfiguration plain =
           new TenantConfiguration(
               "plain",
@@ -173,7 +173,7 @@ class EventStreamDiscoveryIntegrationTest {
               null,
               null,
               null,
-              null);
+              null, null);
       return new WebAdapterConfiguration(List.of(example, plain), List.of());
     }
 

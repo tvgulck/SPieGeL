@@ -46,6 +46,7 @@ public record EndpointProperties(
     PORTAL,
     STATIC,
     COLLECTION,
-    EVENTS
+    EVENTS,
+    SEARCH
   }
 }

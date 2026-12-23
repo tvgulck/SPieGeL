@@ -168,6 +168,17 @@ import java.util.Map;
  *     distributions}</strong> (which feature 036 appended after {@code portalEntries}) as ONE
  *     component (the {@link EventStreamProperties} group record), so every existing positional
  *     argument keeps its meaning.
+ * @param searchSettings the tenant's keyword-search settings (FR-SRCH-01, feature 035): the query
+ *     template that runs the data source's own full-text index, with the {@code {query}}
+ *     placeholder replaced by the escaped keyword, and the maximum number of results per search;
+ *     may be omitted, in which case the shipped defaults apply (the Virtuoso {@code bif:contains}
+ *     template on labels, 50 results). Only read on the tenant that has the {@code search}
+ *     endpoint
+ *     <p>Insertion position (feature 035): {@code searchSettings} is <strong>appended after {@code
+ *     eventStream}</strong> (which feature 038 appended after {@code distributions}, which feature
+ *     036 appended after {@code portalEntries}) as ONE component (the {@link
+ *     SearchSettingsProperties} group record), so every existing positional argument keeps its
+ *     meaning.
  */
 public record TenantProperties(
     URI base,
@@ -204,7 +215,8 @@ public record TenantProperties(
     MapSettingsProperties mapSettings,
     PortalEntriesProperties portalEntries,
     DistributionsProperties distributions,
-    EventStreamProperties eventStream) {
+    EventStreamProperties eventStream,
+    SearchSettingsProperties searchSettings) {
 
   /**
    * The page size of a large property's list when the tenant configures none (ADR 0015, decision
@@ -260,6 +272,9 @@ public record TenantProperties(
     }
     if (distributions == null) {
       distributions = new DistributionsProperties(List.of());
+    }
+    if (searchSettings == null) {
+      searchSettings = new SearchSettingsProperties(null, null);
     }
   }
 
@@ -428,4 +443,17 @@ public record TenantProperties(
    * the web adapter's configuration.
    */
   public record EventStreamProperties(String query, Integer maxEvents) {}
+
+  /**
+   * The keyword-search settings of a tenant (FR-SRCH-01, feature 035): the query template that
+   * runs the data source's own full-text index behind the search port, with the {@code {query}}
+   * placeholder (inside a double-quoted string literal) replaced by the escaped keyword, and the
+   * maximum number of results per search. Both may be omitted; the bootstrap applies the defaults
+   * (the Virtuoso {@code bif:contains} template on labels, 50 results).
+   *
+   * @param queryTemplate the search query template with the {@code {query}} placeholder; the
+   *     shipped default when omitted
+   * @param maxResults the maximum number of results per search; 50 when omitted
+   */
+  public record SearchSettingsProperties(String queryTemplate, Integer maxResults) {}
 }
