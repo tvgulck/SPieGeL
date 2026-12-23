@@ -671,6 +671,64 @@ class ConfigurationValidatorTest {
   }
 
   @Test
+  void aFilterWithTheReservedSortVariableIsRefused() {
+    // Security (feature 087 review, HIGH): the reserved 'sort' placeholder variable must not be
+    // configurable as a filter variable — a filter value bound under that name would bypass the
+    // parameterized substitution and be spliced into the query text unescaped.
+    EndpointProperties collection =
+        queryCollection(
+            filterSort(Map.of("year", new FilterProperties("sort", "integer")), Map.of(), null));
+    assertThat(ConfigurationValidator.validate(properties(tenant(Map.of("c", collection)))))
+        .anyMatch(v -> v.contains("filter 'year'") && v.contains("reserved"));
+  }
+
+  @Test
+  void aSortWithTheReservedSortVariableIsRefused() {
+    // Security (feature 087 review, HIGH): a sort field may not use the reserved 'sort' variable
+    // either — its clause is built from the configured variable and substituted textually.
+    EndpointProperties collection =
+        queryCollection(
+            filterSort(Map.of(), Map.of("date", new SortProperties("sort", "desc")), "date"));
+    assertThat(ConfigurationValidator.validate(properties(tenant(Map.of("c", collection)))))
+        .anyMatch(v -> v.contains("sort 'date'") && v.contains("reserved"));
+  }
+
+  @Test
+  void aFilterWithAReservedContractVariableIsRefused() {
+    // Security/correctness (feature 087 review): the other query-collection contract variables are
+    // reserved too — reusing one collides with the handler/repository-set binding.
+    EndpointProperties collection =
+        queryCollection(
+            filterSort(Map.of("year", new FilterProperties("page", "integer")), Map.of(), null));
+    assertThat(ConfigurationValidator.validate(properties(tenant(Map.of("c", collection)))))
+        .anyMatch(v -> v.contains("filter 'year'") && v.contains("reserved"));
+  }
+
+  @Test
+  void aFilterAndSortSharingAVariableNameIsRefused() {
+    // Correctness (feature 087 review): a filter variable and a sort variable with the same name
+    // are the same SPARQL variable, so the sort clause's variable would be re-substituted by the
+    // parameterized substitution (sorting by the filter constant) — refuse the ambiguous config.
+    EndpointProperties collection =
+        queryCollection(
+            filterSort(
+                Map.of("onDate", new FilterProperties("date", "date")),
+                Map.of("byDate", new SortProperties("date", "desc")),
+                "byDate"));
+    assertThat(ConfigurationValidator.validate(properties(tenant(Map.of("c", collection)))))
+        .anyMatch(v -> v.contains("sort 'byDate'") && v.contains("share a name"));
+  }
+
+  @Test
+  void aDefaultSortWithoutSortsIsRefused() {
+    // AC-5.2 (feature 087 review low): a default-sort that names no configured sort is dangling —
+    // with no sorts configured, any default-sort is refused.
+    EndpointProperties collection = queryCollection(filterSort(Map.of(), Map.of(), "date"));
+    assertThat(ConfigurationValidator.validate(properties(tenant(Map.of("c", collection)))))
+        .anyMatch(v -> v.contains("default-sort 'date'"));
+  }
+
+  @Test
   void collectionResourceTemplateWithAnUndeclaredVariableIsRefused() {
     EndpointProperties collection =
         new EndpointProperties(

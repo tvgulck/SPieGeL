@@ -313,18 +313,19 @@ public class SparqlEndpointRepository implements ResourceRepository {
   /**
    * Substitutes the bindings into the query text, in three steps. The numeric window variables are
    * substituted as bare integers, because the grammar requires an INTEGER token in {@code LIMIT}
-   * and {@code OFFSET} (ADR 0015, decision 7). The remaining bindings go through the parameterized
-   * substitution, which escapes every literal — so untrusted input such as the {@code _search}
-   * keyword or a filter value cannot inject query syntax. Finally the reserved {@code ?sort}
-   * placeholder of a query collection (feature 087, ADR 0115) is substituted textually with the
-   * clause text built from the validated configuration — after the parameterized substitution, so
-   * that a filter variable sharing the sort variable's name cannot reach inside the introduced
-   * clause, and never as a term binding.
+   * and {@code OFFSET} (ADR 0015, decision 7). The reserved {@code ?sort} placeholder of a query
+   * collection (feature 087, ADR 0115) is substituted textually with the clause text built from the
+   * validated configuration — in the same before-parsing step as the window variables, so that no
+   * client term is in the text yet and the substitution can never rewrite a client string literal
+   * (feature 087 correctness review). Only then does the parameterized substitution run, which
+   * escapes every literal — so untrusted input such as the {@code _search} keyword or a filter
+   * value cannot inject query syntax. A filter or sort variable may not reuse the reserved names
+   * (the validator refuses them), so the introduced clause's variable is never re-substituted.
    */
   static String substituteBindings(String query, QuerySolutionMap bindings) {
     String substituted = substituteWindowVariables(query, bindings);
-    substituted = new ParameterizedSparqlString(substituted, termBindingsOf(bindings)).toString();
-    return substituteSortVariable(substituted, bindings);
+    substituted = substituteSortVariable(substituted, bindings);
+    return new ParameterizedSparqlString(substituted, termBindingsOf(bindings)).toString();
   }
 
   /**
@@ -344,20 +345,37 @@ public class SparqlEndpointRepository implements ResourceRepository {
   }
 
   /**
+   * The exact shape of a sort clause built from validated configuration: a bare variable ({@code
+   * ?date}) or a direction call ({@code ASC(?date)} / {@code DESC(?date)}). Only a value with this
+   * shape is ever spliced into the query text.
+   */
+  private static final java.util.regex.Pattern SORT_CLAUSE_SHAPE =
+      java.util.regex.Pattern.compile(
+          "^(\\?[A-Za-z_][A-Za-z0-9_]*|(ASC|DESC)\\(\\?[A-Za-z_][A-Za-z0-9_]*\\))$");
+
+  /**
    * Replaces the reserved {@code ?sort} placeholder in the query text by the sort clause text
-   * (feature 087, ADR 0115) — the same textual mechanism as the bare-integer paging window, but
-   * applied after the parameterized substitution. The clause reaches the repository only as the web
-   * adapter built it from the validated configuration; the word boundary keeps a longer variable
-   * name such as {@code ?sortOrder} untouched.
+   * (feature 087, ADR 0115) — the same textual mechanism as the bare-integer paging window, applied
+   * before the parameterized substitution so that no client term is in the text yet. The word
+   * boundary keeps a longer variable name such as {@code ?sortOrder} untouched.
+   *
+   * <p>Security (feature 087 review, HIGH): only a value with the exact shape of a
+   * configuration-built clause is spliced. The validator reserves the {@code sort} variable name so
+   * a filter value can never reach this binding; this guard is defense in depth for a configuration
+   * mapped without the validator — a raw client value never matches the clause shape and is left
+   * out of the query text entirely, so it cannot inject query syntax.
    */
   static String substituteSortVariable(String query, QuerySolutionMap bindings) {
     RDFNode sort = bindings.get(SORT_VARIABLE);
     if (sort == null || !sort.isLiteral()) {
       return query;
     }
+    String clause = sort.asLiteral().getLexicalForm();
+    if (!SORT_CLAUSE_SHAPE.matcher(clause).matches()) {
+      return query;
+    }
     return query.replaceAll(
-        "\\?" + SORT_VARIABLE + "\\b",
-        java.util.regex.Matcher.quoteReplacement(sort.asLiteral().getLexicalForm()));
+        "\\?" + SORT_VARIABLE + "\\b", java.util.regex.Matcher.quoteReplacement(clause));
   }
 
   public Model executeConstructQuery(Query query, QuerySolutionMap bindings) {

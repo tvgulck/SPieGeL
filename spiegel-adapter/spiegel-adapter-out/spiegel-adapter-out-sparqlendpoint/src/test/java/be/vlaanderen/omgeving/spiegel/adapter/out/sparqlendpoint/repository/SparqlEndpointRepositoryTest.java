@@ -344,6 +344,60 @@ class SparqlEndpointRepositoryTest {
   }
 
   @Test
+  void aNonClauseValueInTheSortBindingIsNeverSplicedIntoQueryText() {
+    // Security regression (feature 087 review, HIGH): if a raw client value ever reaches the
+    // reserved 'sort' binding — e.g. through a misconfigured filter whose variable collides with
+    // the placeholder — it must not be spliced into the query text unescaped. Only a value with
+    // the exact shape of a configuration-built clause is substituted; anything else is left
+    // untouched (and stays out of the query text).
+    QuerySolutionMap bindings = new QuerySolutionMap();
+    bindings.add("sort", ResourceFactory.createPlainLiteral("x\" . ?s ?p ?o . #"));
+    String query = "CONSTRUCT { ?s ?p ?o } WHERE { ?s ?p ?o . FILTER(?o = ?sort) }";
+
+    String substituted = SparqlEndpointRepository.substituteBindings(query, bindings);
+
+    assertThat(substituted).doesNotContain("x\" . ?s ?p ?o . #");
+    assertThat(substituted).doesNotContain("FILTER(?o = x");
+  }
+
+  @Test
+  void aClauseShapedValueInTheSortBindingIsStillSubstituted() {
+    // The guard must not break the feature: a clause built from validated configuration keeps its
+    // exact shape and is substituted into the ORDER BY placeholder.
+    QuerySolutionMap bindings = new QuerySolutionMap();
+    bindings.add("sort", ResourceFactory.createPlainLiteral("DESC(?date)"));
+    String query = "CONSTRUCT { ?s ?p ?o } WHERE { ?s ?p ?o } ORDER BY ?sort";
+
+    String substituted = SparqlEndpointRepository.substituteBindings(query, bindings);
+
+    assertThat(substituted).contains("ORDER BY DESC(?date)");
+    assertThat(QueryFactory.create(substituted, Syntax.syntaxARQ).isConstructType()).isTrue();
+  }
+
+  @Test
+  void aSortPlaceholderInsideAClientStringLiteralIsNotRewritten() {
+    // Correctness regression (feature 087 review, MEDIUM): a client filter value containing the
+    // text '?sort' must survive substitution intact. The reserved-placeholder substitution runs
+    // before the parameterized substitution introduces client literals, so it can never rewrite a
+    // client string literal — only the intended ORDER BY placeholder is substituted.
+    QuerySolutionMap bindings = new QuerySolutionMap();
+    bindings.add("label", ResourceFactory.createPlainLiteral("what ?sort is this"));
+    bindings.add("sort", ResourceFactory.createPlainLiteral("DESC(?date)"));
+    String query =
+        "CONSTRUCT { ?s ?p ?o } WHERE { ?s <https://data.example.org/ns#label> ?label }"
+            + " ORDER BY ?sort";
+
+    String substituted = SparqlEndpointRepository.substituteBindings(query, bindings);
+
+    // The client's literal keeps its '?sort' text, escaped as one literal by the parameterized
+    // substitution; only the ORDER BY placeholder becomes the clause.
+    assertThat(substituted).contains("\"what ?sort is this\"");
+    assertThat(substituted).contains("ORDER BY DESC(?date)");
+    assertThat(substituted).doesNotContain("what DESC(?date) is this");
+    assertThat(QueryFactory.create(substituted, Syntax.syntaxARQ).isConstructType()).isTrue();
+  }
+
+  @Test
   void aMaliciousFilterValueStaysInsideOneEscapedLiteral() {
     // Feature 087 (AC-1.5): injection-safe by construction, as ADR 0068 argues for _search — the
     // value is bound as a plain literal and the parameterized substitution escapes it.

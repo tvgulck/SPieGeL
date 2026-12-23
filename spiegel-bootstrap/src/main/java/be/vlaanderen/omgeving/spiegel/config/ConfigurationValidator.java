@@ -666,6 +666,32 @@ public class ConfigurationValidator {
   private static final java.util.regex.Pattern FILTER_SORT_VARIABLE =
       java.util.regex.Pattern.compile("[A-Za-z_][A-Za-z0-9_]*");
 
+  /**
+   * The query-collection contract's reserved variable names (ADR 0015, ADR 0069, ADR 0115): the
+   * variables the handler and the SPARQL repository set or treat specially. A configured filter or
+   * sort variable may not reuse one — doing so collides with the reserved binding. {@code sort} is
+   * security-critical: the repository substitutes that placeholder textually and excludes it from
+   * the parameterized substitution, so a filter value bound under that name would reach the query
+   * text unescaped (feature 087 security review). The window variables are derived by the
+   * repository and would silently overwrite a colliding filter binding.
+   */
+  private static final Set<String> RESERVED_VARIABLES =
+      Set.of(
+          "resource",
+          "collection",
+          "page",
+          "pageSize",
+          "search",
+          "sort",
+          "document",
+          "describes",
+          "listLimit",
+          "listOffset",
+          "pageSizeLimit",
+          "hasMoreLimit",
+          "hasMoreOffset",
+          "countCeiling");
+
   /** The closed set of filter datatypes (ADR 0115). */
   private static final Set<String> FILTER_DATATYPES = Set.of("string", "integer", "date", "iri");
 
@@ -720,6 +746,18 @@ public class ConfigurationValidator {
                         + "' has an invalid variable '"
                         + filter.variable()
                         + "' (AC-5.2)");
+              } else if (RESERVED_VARIABLES.contains(filter.variable())) {
+                // Security (feature 087 review): a filter value bound under a reserved contract
+                // variable collides with the reserved binding — under 'sort' it would bypass the
+                // parameterized substitution and reach the query text unescaped.
+                violations.add(
+                    ep
+                        + "filter '"
+                        + name
+                        + "' uses the reserved variable '"
+                        + filter.variable()
+                        + "': filter and sort variables may not reuse the query-collection"
+                        + " contract's reserved names (AC-5.2)");
               }
               if (filter != null
                   && filter.datatype() != null
@@ -755,6 +793,30 @@ public class ConfigurationValidator {
                         + "' has an invalid variable '"
                         + sort.variable()
                         + "' (AC-5.2)");
+              } else if (RESERVED_VARIABLES.contains(sort.variable())) {
+                violations.add(
+                    ep
+                        + "sort '"
+                        + name
+                        + "' uses the reserved variable '"
+                        + sort.variable()
+                        + "': filter and sort variables may not reuse the query-collection"
+                        + " contract's reserved names (AC-5.2)");
+              } else if (filterSort.filters().values().stream()
+                  .anyMatch(
+                      filter -> filter != null && sort.variable().equals(filter.variable()))) {
+                // Correctness (feature 087 review): a filter variable and a sort variable with the
+                // same name are the same SPARQL variable, so the sort clause's variable would be
+                // re-substituted by the parameterized substitution (sorting by the filter
+                // constant). The ambiguous configuration is refused.
+                violations.add(
+                    ep
+                        + "sort '"
+                        + name
+                        + "' uses variable '"
+                        + sort.variable()
+                        + "' that a filter also uses: a filter and a sort variable may not share a"
+                        + " name (AC-5.2)");
               }
               if (sort != null
                   && sort.direction() != null
@@ -768,16 +830,19 @@ public class ConfigurationValidator {
                         + "': only asc and desc are supported (AC-5.2)");
               }
             });
-    if (!filterSort.sorts().isEmpty()) {
-      if (filterSort.defaultSort() == null || filterSort.defaultSort().isBlank()) {
-        violations.add(ep + "sorts are configured but default-sort is required (AC-5.2)");
-      } else if (!filterSort.sorts().containsKey(filterSort.defaultSort())) {
-        violations.add(
-            ep
-                + "default-sort '"
-                + filterSort.defaultSort()
-                + "' is not one of the endpoint's configured sorts (AC-5.2)");
-      }
+    String defaultSort = filterSort.defaultSort();
+    boolean hasDefaultSort = defaultSort != null && !defaultSort.isBlank();
+    if (!filterSort.sorts().isEmpty() && !hasDefaultSort) {
+      violations.add(ep + "sorts are configured but default-sort is required (AC-5.2)");
+    }
+    if (hasDefaultSort && !filterSort.sorts().containsKey(defaultSort)) {
+      // AC-5.2 (feature 087 review low): a default-sort must name a configured sort — with no
+      // sorts configured, any default-sort is a dangling reference and is refused.
+      violations.add(
+          ep
+              + "default-sort '"
+              + defaultSort
+              + "' is not one of the endpoint's configured sorts (AC-5.2)");
     }
   }
 
