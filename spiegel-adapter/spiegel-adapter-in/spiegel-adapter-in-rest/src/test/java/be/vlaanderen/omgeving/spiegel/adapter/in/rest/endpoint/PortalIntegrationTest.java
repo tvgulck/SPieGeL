@@ -2,6 +2,7 @@ package be.vlaanderen.omgeving.spiegel.adapter.in.rest.endpoint;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.head;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -31,6 +32,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
+import org.springframework.http.HttpHeaders;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.request.RequestPostProcessor;
@@ -189,6 +191,41 @@ class PortalIntegrationTest {
     };
   }
 
+  /**
+   * FR-CN-09 (feature 067): the HEAD answer of a GET carries the GET's {@code Content-Length} and
+   * an empty body.
+   *
+   * @param url the request URI, without query parameters
+   * @param accept the {@code Accept} header of both requests, or {@code null} for none
+   */
+  private void assertHeadCarriesTheGetContentLengthAndAnEmptyBody(String url, String accept)
+      throws Exception {
+    var getRequest = get(url).with(serverName("data.example.org"));
+    var headRequest = head(url).with(serverName("data.example.org"));
+    if (accept != null) {
+      getRequest = getRequest.header(HttpHeaders.ACCEPT, accept);
+      headRequest = headRequest.header(HttpHeaders.ACCEPT, accept);
+    }
+    MvcResult get = mockMvc.perform(getRequest).andExpect(status().isOk()).andReturn();
+    String getContentLength = get.getResponse().getHeader(HttpHeaders.CONTENT_LENGTH);
+    assertThat(getContentLength).as("GET %s carries a Content-Length", url).isNotNull();
+    assertThat(get.getResponse().getContentAsByteArray().length)
+        .as("the GET body of %s is as long as its Content-Length", url)
+        .isEqualTo(Long.parseLong(getContentLength));
+    MvcResult head =
+        mockMvc
+            .perform(headRequest)
+            .andExpect(status().isOk())
+            .andExpect(content().string(""))
+            .andReturn();
+    assertThat(head.getResponse().getHeader(HttpHeaders.CONTENT_LENGTH))
+        .as("HEAD %s carries the Content-Length of its GET", url)
+        .isEqualTo(getContentLength);
+    assertThat(head.getResponse().getContentAsByteArray())
+        .as("the HEAD body of %s is empty", url)
+        .isEmpty();
+  }
+
   @Test
   void portalListsEveryPublishedDomainAsHtml() throws Exception {
     MvcResult result =
@@ -222,5 +259,13 @@ class PortalIntegrationTest {
         .contains(DOMAIN + "/")
         .contains("IMJV domain")
         .contains("dcat:landingPage");
+  }
+
+  @Test
+  void headPortalCarriesTheGetContentLengthAndAnEmptyBody() throws Exception {
+    // FR-CN-09 (feature 067): a HEAD on the portal answers the Content-Length of the GET — as an
+    // HTML page and as an RDF dcat:Catalog — and an empty body.
+    assertHeadCarriesTheGetContentLengthAndAnEmptyBody("/portal", "text/html");
+    assertHeadCarriesTheGetContentLengthAndAnEmptyBody("/portal", "text/turtle");
   }
 }
