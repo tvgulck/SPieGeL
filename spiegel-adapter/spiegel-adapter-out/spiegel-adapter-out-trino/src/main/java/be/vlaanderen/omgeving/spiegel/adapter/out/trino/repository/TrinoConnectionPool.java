@@ -12,6 +12,7 @@ import java.util.Properties;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.locks.Condition;
 import java.util.concurrent.locks.ReentrantLock;
+import java.util.function.LongSupplier;
 
 /**
  * A small JDK-only JDBC connection pool for a Trino data source (feature 064, ADR 0092): the
@@ -37,6 +38,15 @@ import java.util.concurrent.locks.ReentrantLock;
  * only); a connection that fails mid-query has already surfaced its error to the caller and is
  * returned as-is — a {@code testOnBorrow} refinement is a named later phase in ADR 0092.
  *
+ * <p>Since feature 070 (ADR 0098) the pool also <strong>evicts expired connections</strong>: a
+ * connection that has been idle too long ({@link TrinoPoolConfig#idleTimeout()}) or has lived past
+ * its maximum lifetime ({@link TrinoPoolConfig#maxLifetime()}) is physically closed — on return
+ * instead of being pooled again, and on borrow instead of being handed out — so a borrow never
+ * hands out an expired connection and the coordinator and worker resources it holds are freed.
+ * Eviction is lazy: it happens on borrow and on return, not in a background sweeper thread, which
+ * keeps the pool free of thread lifecycle to leak; a connection that idles until the pool closes is
+ * physically closed by {@link #close()}.
+ *
  * <p>{@link #close()} closes every idle physical connection and refuses new borrows; a connection
  * still borrowed when the pool closes is physically closed when it is returned, so nothing leaks.
  * The pool is closed through {@link TrinoResourceRepository#close()}.
@@ -52,13 +62,33 @@ public final class TrinoConnectionPool implements AutoCloseable {
     Connection open() throws SQLException;
   }
 
+  /**
+   * A physical connection with the timestamps eviction needs: when it was opened (for the maximum
+   * lifetime) and when it was last returned to the pool (for the idle time-out). The holder travels
+   * with the physical connection through every borrow/return cycle.
+   */
+  private static final class PooledConnection {
+    private final Connection physical;
+    private final long createdAtNanos;
+    private long idleSinceNanos;
+
+    private PooledConnection(Connection physical, long nowNanos) {
+      this.physical = physical;
+      this.createdAtNanos = nowNanos;
+      this.idleSinceNanos = nowNanos;
+    }
+  }
+
   private final ConnectionProvider provider;
   private final int maximumPoolSize;
   private final long borrowTimeoutNanos;
+  private final long idleTimeoutNanos;
+  private final long maxLifetimeNanos;
+  private final LongSupplier nanoTime;
 
   private final ReentrantLock lock = new ReentrantLock();
   private final Condition returned = lock.newCondition();
-  private final Deque<Connection> idle = new ArrayDeque<>();
+  private final Deque<PooledConnection> idle = new ArrayDeque<>();
 
   /** Physical connections open or being opened, idle and borrowed together; guarded by the lock. */
   private int physicalCount;
@@ -93,9 +123,21 @@ public final class TrinoConnectionPool implements AutoCloseable {
 
   /** Creates a pool over an injected provider; package-private for tests. */
   TrinoConnectionPool(ConnectionProvider provider, TrinoPoolConfig config) {
+    this(provider, config, System::nanoTime);
+  }
+
+  /**
+   * Creates a pool over an injected provider with an injectable ticker standing in for {@link
+   * System#nanoTime()}, so tests can advance time by hand instead of sleeping. Package-private for
+   * tests.
+   */
+  TrinoConnectionPool(ConnectionProvider provider, TrinoPoolConfig config, LongSupplier nanoTime) {
     this.provider = provider;
     this.maximumPoolSize = config.maximumPoolSize();
     this.borrowTimeoutNanos = config.borrowTimeout().toNanos();
+    this.idleTimeoutNanos = config.idleTimeout().toNanos();
+    this.maxLifetimeNanos = config.maxLifetime().toNanos();
+    this.nanoTime = nanoTime;
   }
 
   private static ConnectionProvider providerOf(
@@ -106,7 +148,9 @@ public final class TrinoConnectionPool implements AutoCloseable {
 
   /**
    * Borrows a logical connection, waiting up to the configured borrow timeout when the pool is
-   * exhausted. Closing the returned connection returns it to the pool.
+   * exhausted. Closing the returned connection returns it to the pool. An idle connection that has
+   * expired (idle too long or past its maximum lifetime) is physically closed and never handed out;
+   * the borrow continues with a fresh connection.
    *
    * @return a logical connection; the caller closes it to return it
    * @throws SQLException when the pool is closed, when no connection becomes available within the
@@ -114,28 +158,34 @@ public final class TrinoConnectionPool implements AutoCloseable {
    *     when the driver refuses a fresh connection
    */
   public Connection getConnection() throws SQLException {
-    long deadline = System.nanoTime() + borrowTimeoutNanos;
+    long deadline = nanoTime.getAsLong() + borrowTimeoutNanos;
     lock.lock();
     try {
       while (true) {
         if (closed) {
           throw new SQLException("The trino connection pool is closed.");
         }
-        Connection connection = idle.poll();
-        if (connection != null) {
-          if (isUsable(connection)) {
-            return logical(connection);
+        PooledConnection pooled = idle.poll();
+        if (pooled != null) {
+          if (isExpired(pooled, nanoTime.getAsLong())) {
+            // Idle too long or past its maximum lifetime: physically close it, never hand it out.
+            physicalCount--;
+            closeQuietly(pooled.physical);
+            continue;
+          }
+          if (isUsable(pooled.physical)) {
+            return logical(pooled);
           }
           // A physically closed connection is discarded, never handed out again; its slot frees.
           physicalCount--;
-          closeQuietly(connection);
+          closeQuietly(pooled.physical);
           continue;
         }
         if (physicalCount < maximumPoolSize) {
           physicalCount++; // reserve the slot; the connection is opened outside the lock
           break;
         }
-        long remaining = deadline - System.nanoTime();
+        long remaining = deadline - nanoTime.getAsLong();
         if (remaining <= 0) {
           throw new SQLException(
               "The trino connection pool is exhausted: no connection became available within the"
@@ -173,24 +223,26 @@ public final class TrinoConnectionPool implements AutoCloseable {
         closeQuietly(fresh);
         throw new SQLException("The trino connection pool is closed.");
       }
-      return logical(fresh);
+      return logical(new PooledConnection(fresh, nanoTime.getAsLong()));
     } finally {
       lock.unlock();
     }
   }
 
   /**
-   * Returns a physical connection to the pool, or discards it when the pool is closed or the
-   * connection is physically closed. Called by the logical connection's {@code close()}.
+   * Returns a physical connection to the pool, or discards it when the pool is closed, the
+   * connection has lived past its maximum lifetime, or the connection is physically closed. Called
+   * by the logical connection's {@code close()}.
    */
-  private void release(Connection connection) {
+  private void release(PooledConnection pooled) {
     lock.lock();
     try {
-      if (closed || !isUsable(connection)) {
+      if (closed || isLifetimeExpired(pooled, nanoTime.getAsLong()) || !isUsable(pooled.physical)) {
         physicalCount--;
-        closeQuietly(connection);
+        closeQuietly(pooled.physical);
       } else {
-        idle.offer(connection);
+        pooled.idleSinceNanos = nanoTime.getAsLong();
+        idle.offer(pooled);
       }
       returned.signal(); // an idle connection or a freed slot: wake one waiter
     } finally {
@@ -199,9 +251,9 @@ public final class TrinoConnectionPool implements AutoCloseable {
   }
 
   /**
-   * Closes the pool: every idle physical connection is closed, new borrows are refused, and a
-   * connection still borrowed is physically closed when it is returned. Idle connections are never
-   * leaked.
+   * Closes the pool: every idle physical connection is closed — including ones that have expired
+   * while idle —, new borrows are refused, and a connection still borrowed is physically closed
+   * when it is returned. Idle connections are never leaked.
    */
   @Override
   public void close() {
@@ -212,10 +264,10 @@ public final class TrinoConnectionPool implements AutoCloseable {
       }
       closed = true;
       returned.signalAll(); // waiters wake and refuse
-      Connection connection;
-      while ((connection = idle.poll()) != null) {
+      PooledConnection pooled;
+      while ((pooled = idle.poll()) != null) {
         physicalCount--;
-        closeQuietly(connection);
+        closeQuietly(pooled.physical);
       }
     } finally {
       lock.unlock();
@@ -242,6 +294,17 @@ public final class TrinoConnectionPool implements AutoCloseable {
     }
   }
 
+  /** Whether a pooled connection has been idle too long or has lived past its maximum lifetime. */
+  private boolean isExpired(PooledConnection pooled, long nowNanos) {
+    return nowNanos - pooled.idleSinceNanos >= idleTimeoutNanos
+        || nowNanos - pooled.createdAtNanos >= maxLifetimeNanos;
+  }
+
+  /** Whether a physical connection has lived past its maximum lifetime. */
+  private boolean isLifetimeExpired(PooledConnection pooled, long nowNanos) {
+    return nowNanos - pooled.createdAtNanos >= maxLifetimeNanos;
+  }
+
   /** A connection is usable when the driver does not report it closed; no validation query. */
   private static boolean isUsable(Connection connection) {
     try {
@@ -264,7 +327,7 @@ public final class TrinoConnectionPool implements AutoCloseable {
    * {@code isClosed()} reports the logical state, and any other use after {@code close()} throws an
    * {@link SQLException}.
    */
-  private Connection logical(Connection physical) {
+  private Connection logical(PooledConnection pooled) {
     AtomicBoolean logicallyClosed = new AtomicBoolean();
     return (Connection)
         Proxy.newProxyInstance(
@@ -274,13 +337,13 @@ public final class TrinoConnectionPool implements AutoCloseable {
               switch (method.getName()) {
                 case "close":
                   if (logicallyClosed.compareAndSet(false, true)) {
-                    release(physical);
+                    release(pooled);
                   }
                   return null;
                 case "isClosed":
-                  return logicallyClosed.get() || physical.isClosed();
+                  return logicallyClosed.get() || pooled.physical.isClosed();
                 case "toString":
-                  return "TrinoPooledConnection[" + physical + "]";
+                  return "TrinoPooledConnection[" + pooled.physical + "]";
                 case "hashCode":
                   return System.identityHashCode(proxy);
                 case "equals":
@@ -290,7 +353,7 @@ public final class TrinoConnectionPool implements AutoCloseable {
                     throw new SQLException("The connection is closed.");
                   }
                   try {
-                    return method.invoke(physical, args);
+                    return method.invoke(pooled.physical, args);
                   } catch (InvocationTargetException exception) {
                     throw exception.getCause();
                   }

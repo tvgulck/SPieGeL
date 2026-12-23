@@ -11,6 +11,7 @@ import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.LongSupplier;
 
 /**
  * A small JDK-only JDBC connection pool for a PostgreSQL data source (feature 063, ADR 0091),
@@ -28,6 +29,14 @@ import java.util.concurrent.atomic.AtomicInteger;
  * connections are created through {@link PostgresqlConnections#connect(String, String,
  * SecretStore)}, so the credential-key resolution of feature 046 is unchanged.
  *
+ * <p>Since feature 070 (ADR 0098) the pool also <strong>evicts expired connections</strong>: a
+ * connection that has been idle too long ({@link PostgresqlPoolOptions#idleTimeout()}) or has lived
+ * past its maximum lifetime ({@link PostgresqlPoolOptions#maxLifetime()}) is physically closed — on
+ * return instead of being pooled again, and on borrow instead of being handed out — so a borrow
+ * never hands out an expired connection. Eviction is lazy: it happens on borrow and on return, not
+ * in a background sweeper thread, which keeps the pool free of thread lifecycle to leak; a
+ * connection that idles until the pool closes is physically closed by {@link #close()}.
+ *
  * <p>A logical connection is a JDK dynamic proxy over the physical one: every method delegates,
  * except {@code close()} (returns the connection to the pool, idempotently) and {@code isClosed()}
  * (also {@code true} once the logical connection is returned). Borrowing after {@link #close()}
@@ -36,11 +45,29 @@ import java.util.concurrent.atomic.AtomicInteger;
  */
 public final class PostgresqlConnectionPool implements AutoCloseable {
 
+  /**
+   * A physical connection with the timestamps eviction needs: when it was opened (for the maximum
+   * lifetime) and when it was last returned to the pool (for the idle time-out). The holder travels
+   * with the physical connection through every borrow/return cycle.
+   */
+  private static final class PooledConnection {
+    private final Connection physical;
+    private final long createdAtNanos;
+    private long idleSinceNanos;
+
+    private PooledConnection(Connection physical, long nowNanos) {
+      this.physical = physical;
+      this.createdAtNanos = nowNanos;
+      this.idleSinceNanos = nowNanos;
+    }
+  }
+
   private final String jdbcUrl;
   private final String credentialKey;
   private final SecretStore secretStore;
   private final PostgresqlPoolOptions options;
-  private final BlockingQueue<Connection> idle;
+  private final LongSupplier nanoTime;
+  private final BlockingQueue<PooledConnection> idle;
   private final AtomicInteger physicalCount = new AtomicInteger();
   private final AtomicInteger totalCreated = new AtomicInteger();
   private final AtomicBoolean closed = new AtomicBoolean();
@@ -52,13 +79,27 @@ public final class PostgresqlConnectionPool implements AutoCloseable {
    * @param jdbcUrl the JDBC URL, e.g. {@code jdbc:postgresql://db.example.org:5432/mydb}
    * @param credentialKey the key of the {@code username:password} secret; may be {@code null}
    * @param secretStore the platform's secret store; may be {@code null}
-   * @param options the pool size and time-outs; must not be {@code null}
+   * @param options the pool size, time-outs and eviction settings; must not be {@code null}
    */
   public PostgresqlConnectionPool(
       String jdbcUrl,
       String credentialKey,
       SecretStore secretStore,
       PostgresqlPoolOptions options) {
+    this(jdbcUrl, credentialKey, secretStore, options, System::nanoTime);
+  }
+
+  /**
+   * Creates a pool with an injectable ticker standing in for {@link System#nanoTime()}, so tests
+   * can advance time by hand instead of sleeping. Package-private: the public constructor uses the
+   * system ticker.
+   */
+  PostgresqlConnectionPool(
+      String jdbcUrl,
+      String credentialKey,
+      SecretStore secretStore,
+      PostgresqlPoolOptions options,
+      LongSupplier nanoTime) {
     if (options == null) {
       throw new IllegalArgumentException("The postgresql pool options must not be null.");
     }
@@ -66,6 +107,7 @@ public final class PostgresqlConnectionPool implements AutoCloseable {
     this.credentialKey = credentialKey;
     this.secretStore = secretStore;
     this.options = options;
+    this.nanoTime = nanoTime;
     // The queue never holds more than maxSize connections (there are never more physical
     // connections than maxSize), so a returning connection always fits.
     this.idle = new ArrayBlockingQueue<>(options.maxSize());
@@ -73,47 +115,55 @@ public final class PostgresqlConnectionPool implements AutoCloseable {
 
   /**
    * Borrows a logical connection, waiting at most the configured borrow time-out when the pool is
-   * exhausted. The caller must close the connection; {@code close()} returns it to the pool.
+   * exhausted. The caller must close the connection; {@code close()} returns it to the pool. An
+   * idle connection that has expired (idle too long or past its maximum lifetime) is physically
+   * closed and never handed out; the borrow continues with a fresh connection.
    *
    * @return a logical connection; the caller returns it with {@code close()}
    * @throws SQLException when the pool is closed, when the wait for a free connection times out, or
    *     when the driver refuses a new physical connection
    */
   public Connection borrow() throws SQLException {
-    long deadline = System.nanoTime() + options.borrowTimeout().toNanos();
+    long deadline = nanoTime.getAsLong() + options.borrowTimeout().toNanos();
     while (true) {
       if (closed.get()) {
         throw new SQLException("The postgresql connection pool is closed.");
       }
-      Connection physical = idle.poll();
-      if (physical == null) {
-        physical = tryGrow();
-        if (physical != null) {
-          // A fresh connection needs no validation.
-          return wrap(physical);
+      PooledConnection pooled = idle.poll();
+      if (pooled == null) {
+        pooled = tryGrow();
+        if (pooled != null) {
+          // A fresh connection needs no validation and has just been created: not expired.
+          return wrap(pooled);
         }
         // The pool is exhausted: wait for a connection to be returned.
-        long remaining = deadline - System.nanoTime();
+        long remaining = deadline - nanoTime.getAsLong();
         if (remaining <= 0) {
           throw timeoutException();
         }
         try {
-          physical = idle.poll(remaining, TimeUnit.NANOSECONDS);
+          pooled = idle.poll(remaining, TimeUnit.NANOSECONDS);
         } catch (InterruptedException exception) {
           Thread.currentThread().interrupt();
           throw new SQLException(
               "Interrupted while waiting for a free postgresql connection.", exception);
         }
-        if (physical == null) {
+        if (pooled == null) {
           throw timeoutException();
         }
       }
-      if (isUsable(physical)) {
-        return wrap(physical);
+      if (isExpired(pooled, nanoTime.getAsLong())) {
+        // Idle too long or past its maximum lifetime: physically close it, never hand it out;
+        // discarding frees room for a fresh one on the next round.
+        discard(pooled.physical);
+        continue;
+      }
+      if (isUsable(pooled.physical)) {
+        return wrap(pooled);
       }
       // A connection the database has meanwhile closed: discard it and try again; discarding
       // frees room for a fresh one on the next round.
-      discard(physical);
+      discard(pooled.physical);
     }
   }
 
@@ -121,7 +171,7 @@ public final class PostgresqlConnectionPool implements AutoCloseable {
    * Creates one physical connection when the pool is below its maximum size; returns {@code null}
    * when the pool is exhausted. The caller must have observed an empty idle queue.
    */
-  private Connection tryGrow() throws SQLException {
+  private PooledConnection tryGrow() throws SQLException {
     while (true) {
       if (closed.get()) {
         throw new SQLException("The postgresql connection pool is closed.");
@@ -134,13 +184,28 @@ public final class PostgresqlConnectionPool implements AutoCloseable {
         try {
           Connection physical = PostgresqlConnections.connect(jdbcUrl, credentialKey, secretStore);
           totalCreated.incrementAndGet();
-          return physical;
+          return new PooledConnection(physical, nanoTime.getAsLong());
         } catch (SQLException | RuntimeException exception) {
           physicalCount.decrementAndGet();
           throw exception;
         }
       }
     }
+  }
+
+  /** Whether a pooled connection has been idle too long or has lived past its maximum lifetime. */
+  private boolean isExpired(PooledConnection pooled, long nowNanos) {
+    return isIdleExpired(pooled, nowNanos) || isLifetimeExpired(pooled, nowNanos);
+  }
+
+  /** Whether a pooled connection has sat idle in the pool longer than the idle time-out. */
+  private boolean isIdleExpired(PooledConnection pooled, long nowNanos) {
+    return nowNanos - pooled.idleSinceNanos >= options.idleTimeout().toNanos();
+  }
+
+  /** Whether a physical connection has lived past its maximum lifetime. */
+  private boolean isLifetimeExpired(PooledConnection pooled, long nowNanos) {
+    return nowNanos - pooled.createdAtNanos >= options.maxLifetime().toNanos();
   }
 
   /** Whether a pooled connection can still be handed out: open, and valid for the database. */
@@ -163,27 +228,34 @@ public final class PostgresqlConnectionPool implements AutoCloseable {
   }
 
   /**
-   * Returns a physical connection to the pool, or physically closes it when the pool has closed or
-   * the connection is no longer open. Called by the logical connection's {@code close()}.
+   * Returns a physical connection to the pool, or physically closes it when the pool has closed,
+   * the connection has lived past its maximum lifetime, or the connection is no longer open. Called
+   * by the logical connection's {@code close()}.
    */
-  private void release(Connection physical) {
+  private void release(PooledConnection pooled) {
     if (closed.get()) {
-      discard(physical);
+      discard(pooled.physical);
+      return;
+    }
+    if (isLifetimeExpired(pooled, nanoTime.getAsLong())) {
+      // Lived too long: physically close it instead of returning it to the pool.
+      discard(pooled.physical);
       return;
     }
     try {
-      if (physical.isClosed()) {
+      if (pooled.physical.isClosed()) {
         physicalCount.decrementAndGet();
         return;
       }
     } catch (SQLException exception) {
-      discard(physical);
+      discard(pooled.physical);
       return;
     }
-    idle.offer(physical);
+    pooled.idleSinceNanos = nanoTime.getAsLong();
+    idle.offer(pooled);
     // Close raced with the return: take the connection back out and close it after all.
-    if (closed.get() && idle.remove(physical)) {
-      discard(physical);
+    if (closed.get() && idle.remove(pooled)) {
+      discard(pooled.physical);
     }
   }
 
@@ -191,7 +263,7 @@ public final class PostgresqlConnectionPool implements AutoCloseable {
    * Wraps a physical connection in a logical one whose {@code close()} returns it to the pool
    * instead of closing it. Every other method delegates to the physical connection.
    */
-  private Connection wrap(Connection physical) {
+  private Connection wrap(PooledConnection pooled) {
     AtomicBoolean returned = new AtomicBoolean();
     return (Connection)
         Proxy.newProxyInstance(
@@ -201,15 +273,15 @@ public final class PostgresqlConnectionPool implements AutoCloseable {
               String name = method.getName();
               if (name.equals("close") && method.getParameterCount() == 0) {
                 if (returned.compareAndSet(false, true)) {
-                  release(physical);
+                  release(pooled);
                 }
                 return null;
               }
               if (name.equals("isClosed") && method.getParameterCount() == 0) {
-                return returned.get() || physical.isClosed();
+                return returned.get() || pooled.physical.isClosed();
               }
               try {
-                return method.invoke(physical, args);
+                return method.invoke(pooled.physical, args);
               } catch (InvocationTargetException exception) {
                 throw exception.getTargetException();
               }
@@ -229,15 +301,16 @@ public final class PostgresqlConnectionPool implements AutoCloseable {
   }
 
   /**
-   * Closes the pool: every idle physical connection is physically closed, and connections still
-   * borrowed are physically closed when they are returned. Borrowing after the close fails.
+   * Closes the pool: every idle physical connection is physically closed — including ones that have
+   * expired while idle — and connections still borrowed are physically closed when they are
+   * returned. Borrowing after the close fails.
    */
   @Override
   public void close() {
     if (closed.compareAndSet(false, true)) {
-      Connection physical;
-      while ((physical = idle.poll()) != null) {
-        discard(physical);
+      PooledConnection pooled;
+      while ((pooled = idle.poll()) != null) {
+        discard(pooled.physical);
       }
     }
   }
