@@ -217,6 +217,7 @@ nav:
       - 0121 Alternative resource-URI resolvers, phased from an allowlisted uri parameter: adr/0121-alternative-resource-uri-resolvers-design.md
       - 0122 Cross-domain resource labels, starting with configured label extracts: adr/0122-cross-domain-resource-labels-design.md
       - 0123 A phased performance-baseline measurement plan, with results explicitly unmeasured: adr/0123-performance-baseline-plan.md
+      - 0124 A self-built SPARQL editor island on a pinned, self-hosted library: adr/0124-sparql-editor-island-design.md
       - Template: adr/template.md
   - Specifications:
       - 001 Dereference a resource as RDF:
@@ -411,3 +412,5 @@ nav:
           - Specification: specs/094-cross-domain-resource-labels/spec.md
       - 095 Performance baseline measurement plan (NFR-PERF-04, proposed):
           - Specification: specs/095-performance-baseline/spec.md
+      - 096 SPARQL editor island (FR-SPARQL-03, proposed):
+          - Specification: specs/096-sparql-editor-island/spec.md

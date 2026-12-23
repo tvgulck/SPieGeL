@@ -129,3 +129,4 @@ Use [`template.md`](template.md) for new records.
 | [0121](0121-alternative-resource-uri-resolvers-design.md) | Alternative resource-URI resolvers, phased from an allowlisted uri parameter | Proposed |
 | [0122](0122-cross-domain-resource-labels-design.md) | Cross-domain resource labels, starting with configured label extracts | Proposed |
 | [0123](0123-performance-baseline-plan.md) | A phased performance-baseline measurement plan, with results explicitly unmeasured | Proposed |
+| [0124](0124-sparql-editor-island-design.md) | A self-built SPARQL editor island on a pinned, self-hosted library | Proposed |
