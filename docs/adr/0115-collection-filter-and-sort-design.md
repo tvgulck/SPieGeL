@@ -15,7 +15,7 @@ Today a query collection answers `_page` only. A visitor who wants the emissions
 - **Configuration.** The endpoint takes one optional group **`filter-sort`**, appended at the END of `EndpointProperties` and `EndpointConfiguration` per the insertion-position rule: `filters` (name → `variable` + `datatype`: `string` (default), `integer`, `date`, `iri`), `sorts` (name → `variable` + `direction`: `asc` (default), `desc`), and a `default-sort` naming a configured sort — **required when `sorts` is configured**, so that an effective sort always exists for the `?sort` placeholder. The validator accepts the group only on a query collection, requires every `variable` to be a valid SPARQL variable name, and requires `default-sort` to name a configured sort.
 - **Parameters.** Reserved query parameters in the style of ADR 0015, decision 3: `_filter.<name>=<value>` per configured filter, `_sort=<name>` (the configured direction) or `_sort=-<name>` (reversed), and `_search=<keyword>` passed through as on the document lists. `_page` is unchanged.
 - **Mapping to query variables.** A filter value travels in the `SpResource` variables under its configured `variable` name, with its datatype, and `SparqlEndpointRepository` binds it as the matching RDF term: a plain literal (`string`, like `search` in ADR 0068), a typed literal (`integer`, `date`) or an IRI (`iri`; prefixed names are expanded with the tenant's prefix map, as `_property` values are). The sort travels as the reserved variable `sort`: the tenant's query writes `ORDER BY ?sort`, and the repository substitutes that token **textually** before parsing — the same mechanism as the bare-integer paging window — with the clause built from the validated configuration (`?date`, `DESC(?date)`). `_search` travels as the existing `search` variable, bound as a plain literal; the tenant's query opts in by referencing `?search`. Client input never reaches query text: filter values are substituted as escaped terms through the existing parameterized substitution, and the sort clause is assembled only from configuration and a closed direction keyword.
-- **Interaction with paging and the list search.** Filters, sort and keyword stand **inside the member-selection subquery, before the paging window**, so the page and the has-more marker page over the same filtered, sorted set — the invariant ADR 0068 guarantees for the shipped templates; on a query collection the tenant's query upholds it, the same documented-contract stance ADR 0069 takes for paging. All parameters are part of the list's **canonical query string** (filters sorted by name, then `_search`, then `_sort`, then `_page`), so the `hydra:first`/`hydra:previous`/`hydra:next` links, the format alternates and the `Link` headers keep them; the cache-key profile string becomes `list:` plus that canonical query string, so every combination gets its own cache entry and entity tag (ADR 0020). The member order the query emits is preserved into the rendered page and the HTML list, so the sort is visible; which members fall on which page follows the query's `ORDER BY` window regardless. FR-SRCH-01's domain search (feature 035) is untouched: `_search` on a query collection is list-scoped label filtering in plain SPARQL, not the full-text port.
+- **Interaction with paging and the list search.** Filters, sort and keyword stand **inside the member-selection subquery, before the paging window**, so the page and the has-more marker page over the same filtered, sorted set — the invariant ADR 0068 guarantees for the shipped templates; on a query collection the tenant's query upholds it, the same documented-contract stance ADR 0069 takes for paging. All parameters are part of the list's **canonical query string** (filters sorted by name, then `_search`, then `_sort`, then `_page`), so the `hydra:first`/`hydra:previous`/`hydra:next` links, the format alternates and the `Link` headers keep them; the cache-key profile string becomes `list:` plus that canonical query string, so every combination gets its own cache entry and entity tag (ADR 0020). The member order the query emits is preserved into the rendered page and the HTML list, so the sort is visible; which members fall on which page follows the query's `ORDER BY` window regardless. **(Amended by the feature 087 implementation:** emission-order rendering proved not implementable within the feature's ownership — the page graph reaches the handler through the description cache's `HashSet`-backed Commons RDF `Graph`, and Jena's default model does not iterate in insertion order either, so the emission order is not available at render time. `HydraListPage.render` and the HTML `collectionView` therefore keep their deterministic IRI/URI sort; the sort is visible in the paged sequence — which members fall on which page follows the query's `ORDER BY` window. See the implementation note and spec 087 AC-2.4.**) FR-SRCH-01's domain search (feature 035) is untouched: `_search` on a query collection is list-scoped label filtering in plain SPARQL, not the full-text port.
 - **Invalid parameters answer 400.** An unknown filter or sort name, a value that does not match its datatype's lexical form, a repeated `_filter.<name>`, or a filter/sort parameter on an endpoint that does not configure them: `InvalidRequestException`, answered as the **400 problem** of type `invalid-request` (FR-4), before any query runs — the same answer as a bad `_page` today. A blank filter value means the filter is absent, like a blank `_search`.
 - **Records.** Append-only per the insertion-position rule: `EndpointProperties` and `EndpointConfiguration` gain `filterSort` at the END; `ListRequest` gains `sort` and `filters` at the END (after `search`); new group records `FilterSortProperties`/`FilterSortConfiguration` with `FilterProperties`/`SortProperties` and their web-adapter counterparts. `SpResource`, the tenant records, `QueryCatalog` and the use case stay unchanged — the values travel in the existing `variables` map.
 
@@ -36,7 +36,7 @@ Today a query collection answers `_page` only. A visitor who wants the emissions
 - The query-collection contract grows: the query may reference the configured filter variables, `?search` and the `ORDER BY ?sort` placeholder, and must apply them before the paging window in both the page and the has-more subqueries. SPieGeL documents this contract and does not verify it — the same stance as ADR 0069 for paging; a query that ignores a variable simply does not filter or sort.
 - Security rests on construction, not on escaping discipline: filter values reach the store only as escaped terms through the existing parameterized substitution, and the sort clause is assembled from validated configuration, never from raw client input.
 - Every filter/sort/search combination is its own cache entry and entity tag; a popular combination is cached, a long tail of unique combinations is not — the same trade-off ADR 0068 accepted for `_search`.
-- `HydraListPage.render` preserves the query's member order instead of re-sorting by IRI; the shipped list templates emit IRI order, so their answers do not change, but the change must be pinned by tests. RDF consumers must not rely on triple order: the sorted view is the paged sequence and the HTML/JSON-LD member order, not the graph's triple order.
+- `HydraListPage.render` preserves the query's member order instead of re-sorting by IRI; the shipped list templates emit IRI order, so their answers do not change, but the change must be pinned by tests. RDF consumers must not rely on triple order: the sorted view is the paged sequence and the HTML/JSON-LD member order, not the graph's triple order. **(Amended by the feature 087 implementation:** this consequence is deviated from — `render` keeps its deterministic IRI sort, because the emission order does not survive the `HashSet`-backed cache graph or Jena's default model (verified empirically) and removing the sort would change the shipped templates' answers and the document lists. The sorted view is the paged sequence; `HydraListPageTest` pins the status-quo behavior. Restoring emission-order rendering is a candidate follow-up requiring an order-preserving graph through the repository/cache/mapper chain.**)
 
 ## Open points for the product owner
 
@@ -83,10 +83,22 @@ query). What landed, per decision:
   the bare name with the matching term (plain literal, `xsd:integer`/`xsd:date` typed literal, or
   IRI resource); keys without a prefix keep today's binding. The sort travels as the reserved
   `sort` variable holding the clause text, which `executeConstructQuery` substitutes textually into
-  `ORDER BY ?sort` — after the parameterized substitution (so a filter variable sharing the sort
-  variable's name cannot reach inside the introduced clause) and never as a term, with a word
-  boundary so a longer variable such as `?sortOrder` is untouched. `_search` travels as the
-  existing `search` variable whenever present.
+  `ORDER BY ?sort` in the same before-parsing step as the paging window (so no client term is in
+  the text yet and the substitution can never rewrite a client string literal) and never as a term,
+  with a word boundary so a longer variable such as `?sortOrder` is untouched. `_search` travels as
+  the existing `search` variable whenever present.
+- **Security hardening (feature 087 independent review).** The validator reserves the
+  query-collection contract's variable names — `sort` (security-critical: the repository substitutes
+  that placeholder textually and excludes it from the parameterized substitution, so a filter value
+  bound under that name would reach the query text unescaped), `resource`, `collection`, `page`,
+  `pageSize`, `search`, `document`, `describes` and the paging-window variables — as filter/sort
+  variable names, and refuses a filter variable and a sort variable that share a name (the same
+  SPARQL variable, which would let the parameterized substitution re-substitute the introduced
+  clause's variable). As defense in depth, `substituteSortVariable` only splices a value matching
+  the exact shape of a configuration-built clause (`?var` or `ASC(?var)`/`DESC(?var)`); any other
+  value is left out of the query text entirely. Both issues were reproduced with focused regression
+  tests before fixing (a raw value spliced into `FILTER(?o = x" . ?s ?p ?o . #)`, and a client
+  literal `"what ?sort is this"` rewritten to `"what DESC(?date) is this"`) and are pinned by them.
 - **Canonical query string and cache.** `ListRequest.query(int)` renders `_filter.*` (names sorted,
   values percent-encoded), then `_search`, then `_sort`, then `_page` (omitted on page 1). The
   cache-key profile string is `list:` plus that canonical query string, so every combination gets
@@ -123,7 +135,35 @@ Two points are reported here as open cells rather than silently resolved:
   handler omits the variable for a blank or absent filter is pinned by
   `QueryCollectionFilterSortIntegrationTest`.
 
+Assessments requested by the feature 087 independent review, documented as deliberate readings
+rather than hidden:
+
+- **AC-4.3 non-collection behavior.** The reserved-namespace 400 is enforced on collection
+  endpoints — query collections (via `ListRequest.ofQueryCollection`) and subject-bound collections
+  (via `CollectionEndpointHandler.rejectFilterSortParameters`), the latter explicitly named by
+  AC-4.3. Non-collection endpoints (document, static, etc.) retain their existing behavior of
+  ignoring `_filter.*`/`_sort`: the spec's Goals hold the document endpoint's paged lists unchanged,
+  and `DocumentEndpointHandler` is outside this feature's ownership. This is a deliberate reading of
+  AC-4.3's "an endpoint without filter-sort" as scoped to the collection endpoints the feature
+  touches; extending the strict 400 to document endpoints is a candidate follow-up.
+- **`_search` pass-through versus AC-5.3.** `_search` passes through on every query collection
+  whenever present (the spec's chosen resolution of open point 4), so a query collection *without*
+  `filter-sort` now also binds `?search` where feature 042 ignored it — a deliberate deviation from
+  a strict reading of AC-5.3 ("behaves exactly as feature 042 left it"). It is harmless for existing
+  feature-042 configurations (their queries never reference `?search`, which was never bound) and
+  only adds capability for queries that opt in; the cache key includes `_search`, so keyword variants
+  get their own entries (the ADR 0068 trade-off). Gating the pass-through on `filter-sort` presence
+  would satisfy AC-5.3 literally and is a candidate refinement.
+- **`default-sort` without `sorts`.** Fixed in the validator: a `default-sort` that names no
+  configured sort is now refused even when `sorts` is empty (previously it was silently ignored) —
+  AC-5.2 requires it to name a configured sort. Pinned by
+  `ConfigurationValidatorTest.aDefaultSortWithoutSortsIsRefused`.
+
 Verified with `mvn -o -s /tmp/maven-settings-central.xml -Dmaven.legacyLocalRepo=true -pl
 spiegel-bootstrap,spiegel-adapter/spiegel-adapter-in/spiegel-adapter-in-rest,spiegel-adapter/spiegel-adapter-out/spiegel-adapter-out-sparqlendpoint -am test`
-on Java 21: REST adapter 562, sparqlendpoint adapter 56, bootstrap 267 (1 skipped), Model 3 and
-Application 28 — all green, 0 failures/errors.
+on Java 21 — this `-am` reactor covers every module of the project: REST adapter 562, sparqlendpoint
+adapter 59, bootstrap 272 (1 skipped), Model 3, Application 28, filereader 39, JSON 101, XML 50,
+CSV 46, PostgreSQL 44 (1 skipped), Trino 65 (2 skipped) — 1269 tests in total, all green,
+0 failures/errors. The independent-review fixes added 5 validator tests (98 in
+`ConfigurationValidatorTest`) and 3 repository tests (15 in `SparqlEndpointRepositoryTest`),
+each reproduced as failing on the vulnerable code before the fix.

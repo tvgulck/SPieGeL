@@ -224,11 +224,13 @@ Implemented on branch `feature/087-collection-filter-sort-implementation` (base
 implementation status is tracked in ADR 0115 (`Accepted`). Verified with
 `mvn -o -s /tmp/maven-settings-central.xml -Dmaven.legacyLocalRepo=true -pl
 spiegel-bootstrap,spiegel-adapter/spiegel-adapter-in/spiegel-adapter-in-rest,spiegel-adapter/spiegel-adapter-out/spiegel-adapter-out-sparqlendpoint -am test`
-on Java 21: **REST adapter 562 tests, sparqlendpoint adapter 56, bootstrap 267 (1 skipped), Model 3,
-Application 28 — all green, 0 failures/errors**. New tests: `ListRequestTest` (21),
+on Java 21 — the `-am` reactor covers every module of the project: **REST adapter 562 tests,
+sparqlendpoint adapter 59, bootstrap 272 (1 skipped), Model 3, Application 28, filereader 39,
+JSON 101, XML 50, CSV 46, PostgreSQL 44 (1 skipped), Trino 65 (2 skipped) — 1269 tests in total,
+all green, 0 failures/errors**. New tests: `ListRequestTest` (21),
 `QueryCollectionFilterSortIntegrationTest` (24), `HydraListPageTest` (3),
-`ApplicationConfigFilterSortTest` (3), +11 in `ConfigurationValidatorTest` and +6 in
-`SparqlEndpointRepositoryTest` (68 new in total).
+`ApplicationConfigFilterSortTest` (3), +16 in `ConfigurationValidatorTest` (98 in total) and +9 in
+`SparqlEndpointRepositoryTest` (15 in total), 76 new in total.
 
 **Acceptance-criteria status.** AC-1.1–AC-1.5 (filter binding, before the paging window, iri
 expansion with the tenant prefix map and unknown-prefix 400, blank means absent, injection-safe by
@@ -240,6 +242,28 @@ headers, per-combination cache entry and entity tag with 304 revalidation, bare 
 `_filter.*`/`_sort` without configuration — including a subject-bound collection — answer the 400
 problem before any query runs) and AC-5.1–AC-5.3 (validator rules; an endpoint without
 `filter-sort` behaves as feature 042 left it) are met.
+
+**Independent-review fixes (applied before any merge).** A review of the first implementation
+found two issues, both reproduced with focused regression tests that failed on the vulnerable code
+before the fix and are pinned green by them:
+
+- **HIGH — reserved-variable injection.** A configured filter with `variable: sort` was accepted by
+  the validator; its raw client value bypassed the parameterized substitution (the `sort` variable
+  is excluded from term bindings) and was spliced unescaped into the query text by the sort-clause
+  substitution, allowing attacker-restructured SPARQL (reproduced: the filter value
+  `x" . ?s ?p ?o . #` reached the query text raw). Fixed in two layers: the validator now refuses
+  any filter/sort `variable` that reuses a reserved contract variable (`sort`, `search`,
+  `resource`, `collection`, `page`, `pageSize`, `document`, `describes` and the paging-window
+  variables), refuses a filter and a sort sharing one variable name, and refuses a dangling
+  `default-sort` without `sorts`; and `SparqlEndpointRepository.substituteSortVariable` only
+  splices a value matching the closed clause shape `?var` / `ASC(?var)` / `DESC(?var)` — any other
+  value stays out of the query text entirely (defense in depth).
+- **MEDIUM — client literals rewritten.** The sort-clause substitution ran as a textual `?sort`
+  regex over the rendered query, so a client string literal containing `?sort` was silently
+  corrupted (reproduced: the filter value `"what ?sort is this"` came back as
+  `"what DESC(?date) is this"`). Fixed by moving the substitution to *before*
+  `ParameterizedSparqlString` renders the client values — the spec's "same mechanism as the window
+  variables" — so no client literal is present in the query text yet.
 
 **Open cell — AC-2.4 (emission order) is not implemented.** The criterion asks `HydraListPage.render`
 and the HTML `collectionView` to show members in the order the query emitted them, on the assumption
@@ -266,10 +290,27 @@ this feature's ownership — a candidate follow-up. See ADR 0115's implementatio
   equivalent — the reading of AC-3.3/AC-3.4 that gives every effective combination exactly one
   entry.
 - **`_search` passes through whenever present** (open point 4 of ADR 0115, as the spec chose), opt-in
-  by the query referencing `?search`.
+  by the query referencing `?search`. **Review assessment versus AC-5.3:** a query collection
+  *without* `filter-sort` now also binds `?search` where feature 042 ignored it — a deliberate
+  deviation from a strict reading of AC-5.3 ("behaves exactly as feature 042 left it"). It is
+  harmless for existing feature-042 configurations (their queries never reference `?search`, which
+  was never bound) and only adds capability for queries that opt in; the cache key includes
+  `_search`, so keyword variants get their own entries. Gating the pass-through on `filter-sort`
+  presence would satisfy AC-5.3 literally and is a candidate refinement.
 - **AC-4.3 strictness on a subject-bound collection** is implemented as the reserved-namespace 400
   the ADR decides; the collection's own serving is otherwise unchanged, and the document endpoint's
-  paged lists are untouched (`ListRequest.of` is unchanged).
+  paged lists are untouched (`ListRequest.of` is unchanged). **Review assessment of AC-4.3 on
+  non-collection endpoints:** the reserved-namespace 400 is enforced on collection endpoints —
+  query and subject-bound — the latter explicitly named by AC-4.3. Non-collection endpoints
+  (document, static) keep their existing behavior of ignoring `_filter.*`/`_sort`: the Goals hold
+  the document endpoint's paged lists unchanged and `DocumentEndpointHandler` is outside this
+  feature's ownership. This is a deliberate reading of AC-4.3's "an endpoint without `filter-sort`"
+  as scoped to the collection endpoints the feature touches; extending the strict 400 to document
+  endpoints is a candidate follow-up.
+- **`default-sort` without `sorts` (review assessment).** Fixed in the validator: a `default-sort`
+  that names no configured sort is now refused even when `sorts` is empty (previously it was
+  silently ignored) — AC-5.2 requires it to name a configured sort. Pinned by
+  `ConfigurationValidatorTest.aDefaultSortWithoutSortsIsRefused`.
 - **Filter/search optionality** in the tenant's query is the documented contract (ADR 0069 stance):
   a `FILTER` on an unbound variable rejects every row, and `!BOUND(?variable)` does not survive the
   parameterized substitution, so the tenant writes the optionality into the query's shape.
