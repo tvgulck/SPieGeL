@@ -146,7 +146,9 @@ class TrinoResourceRepositoryTest {
     TrinoResourceRepository repository =
         repository(
             new TrinoMapping(
-                "dup", TEMPLATE, List.of(new TrinoColumnMapping("name", RDFS_LABEL, null, null, false))));
+                "dup",
+                TEMPLATE,
+                List.of(new TrinoColumnMapping("name", RDFS_LABEL, null, null, false))));
 
     Optional<Graph> description = repository.findByResource(user, resource("BE"), profile);
 
@@ -222,7 +224,9 @@ class TrinoResourceRepositoryTest {
                     new TrinoMapping(
                         "countries",
                         TEMPLATE,
-                        List.of(new TrinoColumnMapping("unknown_column", NS + "x", null, null, false)))))
+                        List.of(
+                            new TrinoColumnMapping(
+                                "unknown_column", NS + "x", null, null, false)))))
         .isInstanceOf(SourceException.class);
   }
 

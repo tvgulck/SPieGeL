@@ -22,7 +22,8 @@ class ConfigurationValidatorTest {
           null,
           null,
           null,
-          null, null);
+          null,
+          null);
 
   private static EndpointProperties redirect(String path, String location) {
     return new EndpointProperties(
@@ -153,7 +154,8 @@ class ConfigurationValidatorTest {
             null,
             null,
             null,
-            null, null);
+            null,
+            null);
     SpiegelProperties props =
         new SpiegelProperties(
             Map.of("store", storeWithBadLevel),
@@ -176,7 +178,8 @@ class ConfigurationValidatorTest {
             null,
             null,
             null,
-            null, null);
+            null,
+            null);
     SpiegelProperties props =
         new SpiegelProperties(
             Map.of("store", storeWithLevel), Map.of("example", tenant(Map.of())), List.of(), null);
@@ -728,12 +731,30 @@ class ConfigurationValidatorTest {
 
   private static DataSourceProperties csvStore(DataSourceProperties.CsvMapping mapping) {
     return new DataSourceProperties(
-        "csv", URI.create("classpath:/store.csv"), null, null, null, mapping, null, null, null, null);
+        "csv",
+        URI.create("classpath:/store.csv"),
+        null,
+        null,
+        null,
+        mapping,
+        null,
+        null,
+        null,
+        null);
   }
 
   private static DataSourceProperties jsonStore(DataSourceProperties.JsonMapping mapping) {
     return new DataSourceProperties(
-        "json", URI.create("classpath:/store.json"), null, null, null, null, mapping, null, null, null);
+        "json",
+        URI.create("classpath:/store.json"),
+        null,
+        null,
+        null,
+        null,
+        mapping,
+        null,
+        null,
+        null);
   }
 
   @Test
@@ -896,7 +917,8 @@ class ConfigurationValidatorTest {
         null,
         null,
         mapping,
-        null, null);
+        null,
+        null);
   }
 
   private static DataSourceProperties.PostgresqlMapping postgresqlMapping() {
@@ -988,7 +1010,8 @@ class ConfigurationValidatorTest {
         null,
         null,
         null,
-        null, null,
+        null,
+        null,
         mapping);
   }
 
@@ -1065,7 +1088,8 @@ class ConfigurationValidatorTest {
                     "code",
                     "https://example.org/ns/code",
                     "http://www.w3.org/2001/XMLSchema#integer",
-                    "nl", false)));
+                    "nl",
+                    false)));
     assertThat(ConfigurationValidator.validate(propertiesWithDataSource(trinoStore(mapping))))
         .anyMatch(v -> v.contains("both datatype and language"));
   }

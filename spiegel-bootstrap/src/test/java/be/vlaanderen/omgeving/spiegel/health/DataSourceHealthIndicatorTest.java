@@ -115,7 +115,8 @@ class DataSourceHealthIndicatorTest {
     return new SpiegelProperties(
         Map.of(
             "store",
-            new DataSourceProperties("json", url, null, null, null, null, mapping, null, null, null)),
+            new DataSourceProperties(
+                "json", url, null, null, null, null, mapping, null, null, null)),
         Map.of(),
         java.util.List.of(),
         null);
@@ -159,7 +160,8 @@ class DataSourceHealthIndicatorTest {
     return new SpiegelProperties(
         Map.of(
             "store",
-            new DataSourceProperties("postgresql", url, null, null, null, null, null, null, null, null)),
+            new DataSourceProperties(
+                "postgresql", url, null, null, null, null, null, null, null, null)),
         Map.of(),
         java.util.List.of(),
         null);
