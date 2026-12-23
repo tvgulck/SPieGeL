@@ -1,0 +1,248 @@
+# Feature 096: SPARQL editor island — a self-built, progressively enhanced editor on a pinned self-hosted library, strict CSP, keyboard-safe (FR-SPARQL-03, FR-SPARQL-04, NFR-UI-02, NFR-UI-03, NFR-UI-04, open question 37; ADR 0124)
+
+**Status:** Draft
+**Created:** 2026-12-23
+**Branch:** `feature/096-sparql-editor-design` (feature 096)
+
+---
+
+## Problem Statement
+
+FR-SPARQL-03 wants people to write, run and share queries in the browser — an editor, results as a table with clickable IRIs, a URL per query, insertable `PREFIX` lines — and FR-SPARQL-04 wants example queries as `.rq` files that open in the editor through their URL. [Open question 37](../../analysis/06-open-questions.md#front-end) left the central choice open: adopt, fork or build the editor, with `@sib-swiss/sparql-editor` (MIT) as the candidate. [ADR 0124](../../adr/0124-sparql-editor-island-design.md) answers it: **self-build as an island on a pinned, self-hosted editor library; do not adopt or fork the SIB component** (Status: Proposed).
+
+Today the `/sparql` page ([ADR 0041](../../adr/0041-the-sparql-editor-is-server-rendered-html-on-the-sparql-endpoint.md)) is fully server-rendered with CSP `default-src 'self'` — no scripts, no syntax highlighting, no island. The opt-in `/editor` page ([ADR 0079](../../adr/0079-comunica-editor.md), [ADR 0083](../../adr/0083-comunica-phase4.md)) carries an inline wiring script and `'unsafe-inline'` in its CSP, a recorded NFR-UI-03 deviation that [ADR 0117](../../adr/0117-accessibility-checks-and-language-fixes.md), decision 6, scheduled as a follow-up. NFR-UI-03 forbids inline scripts and inline style blocks; NFR-UI-02 requires WCAG 2.1 AA keyboard operation — a code editor's Tab-to-indent is the exact keyboard-trap risk the Flux team raised; NFR-UI-04 requires the page to stay readable and usable without JavaScript, with scripts only adding interaction.
+
+**This spec designs only; it implements nothing.** It works out the island architecture, the acceptance criteria, the test strategy and the file ownership for the later implementation feature, compares the library options through a spike gate, and lists the explicit product choices. It designs against the current mainline (`integration/093`) and marks the revalidation points for the post-089 code, because feature 089 ([ADR 0117](../../adr/0117-accessibility-checks-and-language-fixes.md), spec 089) changes the same templates, handler and test helper in parallel.
+
+## Should This Be Built Now? (assessment against open question 37)
+
+**Recommendation: record the design now (this spec and ADR 0124); build phase 1 after the library spike and after feature 089 has landed, so the implementation starts from the post-089 code.**
+
+- **Open question 37 is the gate, and this design answers it.** Once ADR 0124 is accepted, the adopt/fork/build question is settled: self-build, phased. Implementation remains a separate feature.
+- **The need is real but not urgent.** The server-rendered `/sparql` editor already satisfies FR-SPARQL-03/04 functionally (write, run, share, prefixes, examples, results). The island adds syntax highlighting, prefix insertion and example filling as interaction — valuable, but an enhancement, not a blocker.
+- **Feature 089 owns the templates right now.** Building the island before 089 lands would collide on `sparql.html`, `editor.html`, `SparqlEndpointHandler` and the byte-pins; building after 089 means re-basing on the skip-link, language-negotiation and jsoup-guard work (revalidation points RP-1 to RP-6 below).
+- **The library spike is a hard gate.** No editor library may be pinned before it demonstrably runs under a strict CSP without inline styles and offers a keyboard escape hatch (WCAG 2.1.2). The spike is small and can run in parallel with feature 089.
+- **Trigger to build:** acceptance of ADR 0124 + a passed library spike + feature 089 merged. Phase 2 (Comunica engine on the island, VoID autocomplete) is gated separately on the polite fetch of ADR 0025 decision 4 and a rate-limit assessment (NFR-OPS-08).
+
+## Goals
+
+- **A SPieGeL-owned editor island** on the `/sparql` page: syntax highlighting, `PREFIX`-line insertion and example filling as progressive enhancement (ADR 0124, decisions 1–2); the no-JavaScript form stays byte-identical in behaviour (NFR-UI-04).
+- **Strict CSP everywhere** (NFR-UI-03): the island script is an external file from SPieGeL's own host; no inline executable script and no inline style block on either editor page; `'unsafe-inline'` leaves the `/editor` policy when its wiring script moves into the island script (ADR 0124, decision 7; delivers the `editor.html` half of ADR 0117 decision 6).
+- **Results stay server-rendered** (ADR 0124, decision 3): query policy check, time-out, result ceiling, streaming decision and shareable URL unchanged.
+- **Keyboard and screen-reader operation designed in** (NFR-UI-02): a documented Esc-then-Tab escape hatch (WCAG 2.1.2), labelled textarea, `aria-live` status, all chrome texts from the `InterfaceTexts` bundles.
+- **Prefixes and examples from the page model** (ADR 0124, decision 5): no extra browser→`/sparql` metadata fetches in phase 1; examples are not published as SHACL (FR-SPARQL-04 stands).
+- **A pinned, self-hosted script** (ADR 0124, decision 6): vendored classpath file through the existing `static` endpoint kind (recommended) or a webjar; no CDN.
+- **Every fix pinned by automated checks**: the existing MockMvc suite plus the jsoup structural helper of feature 089 guard markup, CSP headers and the inline-script exception list.
+
+## Non-Goals
+
+- **No implementation in this feature.** This commit adds only this spec and ADR 0124; the File Ownership section describes the *later* implementation feature.
+- **Adopting or forking `@sib-swiss/sparql-editor`**: rejected in ADR 0124 decision 1; not a spike candidate.
+- **Client-side query execution on `/sparql`** in phase 1: results stay server-rendered; browser-side execution belongs to the federated `/editor` page and its own phases (ADR 0025).
+- **VoID-driven autocompletion**: deferred to phase 2, gated on the polite fetch (ADR 0025 decision 4) and a rate-limit assessment (NFR-OPS-08, OQ 37's load concern).
+- **Publishing example queries as SHACL `sh:SPARQLExecutable`**: rejected; FR-SPARQL-04 and ADR 0011 decision 5 keep examples as `.rq` files checked when run.
+- **The map island of `description.html`**: the other half of ADR 0117 decision 6 stays that follow-up feature's own scope.
+- **Browser-based axe-core automation**: stays deferred per ADR 0117 decision 1; no new test infrastructure in this feature.
+- **Flux web-component adoption** (`vl-rich-data-table` rendering of results, Lit component with own prefix): the design-system analysis's target picture; phase 1 keeps the existing server-rendered table and plain markup. A later design-system feature may restyle the island as a Flux-convention component.
+- **No changes in this commit** to `mkdocs.yml`, `docs/adr/README.md`, existing ADRs and specs, `docs/analysis/03-requirements/traceability.md`, `docs/analysis/06-open-questions.md`, POMs, `application.yml` or templates (repository convention: navigation and analysis updates land with the implementing feature).
+
+## Users and Context
+
+- **Visitors** writing and running queries on a domain's `/sparql` page, with or without JavaScript, with keyboard only or with a screen reader; they get syntax highlighting and one-click prefixes and examples as enhancement, and the same working form without it.
+- **Visitors of the federated `/editor` page** (tenants that opt in): the same island script replaces today's inline wiring, removing the `'unsafe-inline'` CSP deviation.
+- **Maintainers** of tenants: no new configuration in phase 1; the pin update is a deliberate change like any dependency.
+- **The feature 089 implementation** (parallel): shares templates, handler and test helper; the revalidation points below are the coordination surface.
+
+## User Stories
+
+### Story 1: The page works without JavaScript, exactly as today
+
+**As a** visitor without JavaScript (or with a script-blocking CSP)
+**I want** the `/sparql` form, prefix list, example links and results table to keep working
+**So that** the editor remains usable for everyone (NFR-UI-04)
+
+**Acceptance criteria:**
+
+- [ ] **AC-1.1** Given a request for `/sparql` as HTML without a query, then the response contains the server-rendered form (textarea pre-filled with the first example query or the fixed default), the prefix list and the example links — byte-identical to before feature 096 except the deliberate additions of AC-2.1
+- [ ] **AC-1.2** Given a no-JavaScript submission of the form (`GET /sparql?query=…` with `Accept: text/html`), then the answer is the editor page with the results appended as a table with clickable IRIs (SELECT) or the boolean (ASK), exactly as ADR 0041 prescribes
+- [ ] **AC-1.3** Given any editor page, then every example link opens its query through its URL (`/sparql?query=…`) without any script
+- [ ] **AC-1.4** Given a protocol client without an `Accept` header asking for HTML, then the SPARQL JSON default is unchanged (ADR 0041)
+
+### Story 2: With JavaScript, the textarea becomes a real editor
+
+**As a** visitor writing a query
+**I want** syntax highlighting, one-click insertion of the tenant's `PREFIX` lines, and example filling without a page reload
+**So that** writing correct SPARQL is faster and less error-prone (FR-SPARQL-03, FR-SPARQL-04)
+
+**Acceptance criteria:**
+
+- [ ] **AC-2.1** Given the `/sparql` page rendered as HTML, then it references exactly one external island script from SPieGeL's own host (a pinned, versioned URL), and no inline executable `<script>` block
+- [ ] **AC-2.2** Given the island script loaded, when the visitor edits the query, then the textarea is upgraded to a code editor with SPARQL syntax highlighting while the underlying form control keeps its value, so submission still works
+- [ ] **AC-2.3** Given the tenant configures prefixes, when the visitor activates the prefix control, then the tenant's `PREFIX` lines (from the server-rendered model, AC-6.1) are inserted into the editor
+- [ ] **AC-2.4** Given the tenant configures example queries, when the visitor chooses one, then the editor fills with that example's SPARQL from the page's JSON data block without a page reload; the server-rendered links of AC-1.3 remain as the no-JavaScript path
+- [ ] **AC-2.5** Given the island script fails to load (offline, blocked), then the page degrades to the Story-1 behaviour with no broken controls
+
+### Story 3: The CSP stays strict and the `/editor` deviation disappears
+
+**As a** security officer
+**I want** no inline scripts and no inline style blocks on either editor page
+**So that** NFR-UI-03 holds and the recorded `/editor` deviation is resolved
+
+**Acceptance criteria:**
+
+- [ ] **AC-3.1** Given the `/sparql` HTML page, then its `Content-Security-Policy` is `default-src 'self'` plus at most `script-src 'self'` (and the directives the page already needs) — no `'unsafe-inline'` in any directive
+- [ ] **AC-3.2** Given the `/editor` page of a tenant that enables `query-editor`, then its wiring script is the external island script, its CSP no longer contains `'unsafe-inline'`, and the Comunica script host allowed by the policy still follows the configured `script-url`/pinned CDN host (ADR 0083)
+- [ ] **AC-3.3** Given any editor page, then the jsoup structural helper of feature 089 finds no inline executable `<script>` outside its documented exception list, and the `editor.html` entry is removed from that list in the same feature
+- [ ] **AC-3.4** Given the island's editor library, then it injects no inline style blocks at run time under the page's CSP (verified in the library spike and re-verified in the implementation's browser check)
+- [ ] **AC-3.5** Given the JSON data blocks (sources, examples, prefixes), then they remain inert `<script type="application/json">` data islands with the existing `escapeJson` escaping (literal `<` and `>` leave the data block as unicode escapes \u003C/\u003E), not executable scripts
+
+### Story 4: A keyboard user can operate and leave the editor
+
+**As a** keyboard-only user
+**I want** a documented way to move focus into and out of the code editor
+**So that** the editor never traps focus (WCAG 2.1.2, NFR-UI-02)
+
+**Acceptance criteria:**
+
+- [ ] **AC-4.1** Given the island editor focused, when the visitor presses Esc then Tab (or Shift+Tab), then focus leaves the editor to the next (previous) focusable element; the page documents this escape hatch next to the editor
+- [ ] **AC-4.2** Given the editor page, then every control (run button, prefix insertion, example choices) is reachable and operable by keyboard alone
+- [ ] **AC-4.3** Given the escape-hatch help text, then it comes from the `InterfaceTexts` bundles in the negotiated page language
+
+### Story 5: A screen-reader user understands the editor and its status
+
+**As a** screen-reader user
+**I want** the editor labelled, the instructions associated, and run status announced
+**So that** the island is usable with assistive technology (NFR-UI-02)
+
+**Acceptance criteria:**
+
+- [ ] **AC-5.1** Given the editor page, then the code editor's focusable element carries an accessible name from the `InterfaceTexts` bundles, associated with the visible query label
+- [ ] **AC-5.2** Given a query run on the `/editor` page, then the status and result count are announced through the existing `aria-live="polite"` results region
+- [ ] **AC-5.3** Given any editor page, then `<html lang>` and `Content-Language` carry the negotiated page language (post-089 behaviour, RP-2) and all island chrome texts resolve through the bundles (base English, `nl` Dutch; `fr`/`de` fall back per key)
+
+### Story 6: Prefixes and examples come from the page, not from extra endpoint load
+
+**As a** operations engineer guarding the endpoint
+**I want** the island to cause no extra browser→`/sparql` metadata requests in phase 1
+**So that** the rate limits (NFR-OPS-08) and the load concern of open question 37 are not worsened
+
+**Acceptance criteria:**
+
+- [ ] **AC-6.1** Given the `/sparql` page, then the prefixes and the example queries are present in the server-rendered model (the `PREFIX` lines list and a JSON data block built like `QueryEditorHandler.examplesJson`), and the island reads them from there
+- [ ] **AC-6.2** Given the island loaded on `/sparql`, then it issues no fetch to the service description or to `/sparql` for prefixes, examples or autocomplete in phase 1
+- [ ] **AC-6.3** Given the example queries, then they remain `.rq` files under version control, verified against the store by the opt-in build of ADR 0061, and are not published as SHACL
+
+### Story 7: Running a query keeps the server-side contract
+
+**As a** visitor sharing a query URL
+**I want** the run to keep the query policy check, time-out, result ceiling and shareable URL
+**So that** behaviour and security are unchanged (ADR 0011, ADR 0041)
+
+**Acceptance criteria:**
+
+- [ ] **AC-7.1** Given a query submitted from the island editor, then it reaches `/sparql` as a normal request and is checked against the query policy before running; a violation is the same `400` problem as today
+- [ ] **AC-7.2** Given a SELECT or ASK run with `Accept: text/html`, then the results render server-side as today's table with clickable IRIs (or boolean); the streaming path of feature 081 keeps skipping HTML
+- [ ] **AC-7.3** Given a run query, then its URL (`/sparql?query=…`) opens the same query in the editor, with or without JavaScript
+
+### Story 8: Tenants that change nothing are unaffected
+
+**As a** maintainer of existing tenants
+**I want** no new required configuration and no behaviour change outside the two editor pages
+**So that** every existing tenant keeps working (insertion-position rule, byte-compatibility)
+
+**Acceptance criteria:**
+
+- [ ] **AC-8.1** Given any tenant configuration valid today, then it stays valid; phase 1 adds no required setting and appends no component to the configuration records
+- [ ] **AC-8.2** Given pages other than `/sparql` and `/editor`, then their responses are byte-identical to before feature 096 (post-089 baseline)
+- [ ] **AC-8.3** Given a tenant that does not enable `query-editor`, then `/editor` still answers 404 and nothing else changes
+
+## Technical Design
+
+- **Island script (new).** One external, version-pinned JavaScript file, vendored on the classpath (recommended) and served from SPieGeL's own host — through the existing `static` endpoint kind (classpath-first, immutable caching per ADR 0017/0031) or a dedicated fixed route registered next to `/editor` in `EndpointRouteRegistrar`; a webjar is the alternative (product choice 3). The script upgrades the `/sparql` textarea (syntax highlighting via the spiked library), wires the prefix-insertion control and the example filling, and — on `/editor` — replaces today's inline wiring script (example filling, Comunica run, results rendering into the existing `aria-live` region). It reads its data from inert JSON data blocks and the rendered markup; it contains no inline styles and injects none (AC-3.4).
+- **Library spike (gate, before any pin).** Candidate order: CodeMirror 6 (recommended) then pinned YASQE. Gate criteria per ADR 0124 decision 4: strict-CSP operation without inline styles; Esc-then-Tab escape hatch available or implementable in the wrapper; acceptable pinned bundle size. The spike records measurements; its outcome is attached to the implementing feature.
+- **Handler model additions.** `SparqlEndpointHandler.editorModel` gains the island data: the pinned script URL, the prefixes as a JSON data block (alongside the existing rendered `PREFIX` lines), and the examples as a JSON data block (the `QueryEditorHandler.examplesJson` pattern, escaping included). `QueryEditorHandler` drops its inline wiring script and references the island script instead; its CSP loses `'unsafe-inline'` (AC-3.2). Both handlers keep the negotiated `pageLang` wiring exactly as feature 089 delivers it (RP-2).
+- **Templates.** `sparql.html` gains the island mount markup: the external script reference, the prefix-insertion control, the JSON data blocks and the escape-hatch help text, all texts via `th:block` from the `texts` map. `editor.html` loses its inline `<script>` and gains the same external reference. Both templates are re-based on the post-089 markup (skip link, `<main>` id — RP-1).
+- **Interface texts.** New bundle keys for the island chrome (prefix-insert label, escape-hatch help, editor accessible name) in `interface-texts.properties` (base) and `interface-texts_nl.properties`, coordinated with feature 089's new keys (RP-4); `fr`/`de` fall back per key.
+- **CSP.** `/sparql`: `default-src 'self'; script-src 'self'` (plus existing directives). `/editor`: `default-src 'self'; script-src 'self' https://<communicaHost>; connect-src 'self' https:; img-src 'self'` — `'unsafe-inline'` removed; the Comunica host still derives from the effective script URL (ADR 0083).
+- **Unchanged by design:** `QueryPolicy`, the streaming path, `ContentNegotiator`, `LanguageNegotiator`, the configuration records (no new settings in phase 1), the example-query loading and verification (ADR 0061), all other templates, all other POMs. **No new Maven dependency** in the recommended (vendored-file) variant.
+
+## File Ownership
+
+Files **owned** by the later implementation feature (changed during its implementation; paths relative to `spiegel-adapter/spiegel-adapter-in/spiegel-adapter-in-rest` unless noted):
+
+| File | Change |
+|---|---|
+| `.../src/main/resources/templates/sparql.html` | island mount markup, external script ref, prefix control, JSON data blocks, help text (re-based post-089, RP-1) |
+| `.../src/main/resources/templates/editor.html` | inline wiring script removed; external island script ref (re-based post-089, RP-1, RP-6) |
+| `.../endpoint/SparqlEndpointHandler.java` | island model additions (script URL, prefixes/examples JSON); CSP `script-src 'self'` (post-089 version, RP-2) |
+| `.../endpoint/QueryEditorHandler.java` | inline script out of the model/template contract; CSP without `'unsafe-inline'` (AC-3.2) |
+| `.../endpoint/EndpointRouteRegistrar.java` | only if the island script gets a dedicated fixed route; unchanged when served via a `static` endpoint |
+| `.../src/main/resources/` island script + pinned library file (new) | the vendored, version-pinned assets (recommended variant) |
+| `.../src/main/resources/interface-texts.properties`, `interface-texts_nl.properties` | new island chrome keys (RP-4) |
+| `.../src/test/java/.../SparqlEditorIntegrationTest.java` | AC-1, AC-2.1, AC-3.1, AC-6, AC-7 assertions; deliberate pin updates (RP-5) |
+| `.../src/test/java/.../QueryEditorIntegrationTest.java` | AC-3.2, AC-3.3, Story 5 assertions; deliberate pin updates |
+| `.../src/test/java/.../EditorIslandIntegrationTest.java` (new) | island markup, JSON data blocks, escaping, CSP headers, no-inline-script guard (AC-3.3) |
+| feature 089's `HtmlStructureAsserts` helper + exception list | `editor.html` entry removed; no new exceptions added (RP-3) |
+| `spiegel-bootstrap` POM or `spiegel-adapter-in-rest/pom.xml` | **only** in the webjar variant (product choice 3); the vendored variant touches no POM |
+
+Files **explicitly not touched** by the implementation feature: `mkdocs.yml`, `docs/adr/README.md` (navigation entries are a separate docs commit per repository convention), all existing ADRs and specs except the status fields of ADR 0124 and this spec when the feature lands, `docs/analysis/03-requirements/traceability.md` and `docs/analysis/06-open-questions.md` (updated only when the feature lands and question 37 is answered), `application.yml`, `TenantConfiguration`/`TenantProperties` and the other shared configuration records, `QueryPolicy`, `LanguageNegotiator`, `ContentNegotiator`, the streaming code, all templates other than `sparql.html`/`editor.html`, and all POMs in the vendored variant.
+
+## Test Strategy
+
+- **Library spike first (gate):** a throwaway page under the strict CSP loads each candidate library; the spike demonstrates no inline-style violations (AC-3.4), a working Esc-then-Tab hatch (AC-4.1) and the bundle size; results recorded before any pin is chosen.
+- **Red-first:** wire the new integration tests before the island exists and demonstrate the current state (no external script reference, inline script present on `/editor`, `'unsafe-inline'` in its CSP).
+- **Server-side MockMvc tests (existing pattern):** `SparqlEditorIntegrationTest` and `QueryEditorIntegrationTest` extended for Stories 1–3 and 5–8 — external script URL present and pinned, no inline executable script (via the post-089 jsoup helper, RP-3), exact CSP headers, JSON data blocks well-formed and escaped (AC-3.5), no-JS form behaviour byte-compatible (AC-1.1–1.4), 404 on `/editor` for disabled tenants (AC-8.3), HEAD Content-Length unchanged.
+- **Unit tests (new):** the island model building — prefixes/examples JSON escaping (`<`, `>`, quotes, newlines), the CSP string construction for both pages, the pinned-URL derivation.
+- **Structural checks:** the feature 089 jsoup helper wired into the editor-page tests; the exception list shrinks by the `editor.html` entry in the same feature (AC-3.3, RP-3).
+- **Browser check (manual, documented):** with the island loaded — syntax highlighting works, prefix insertion fills the editor, example filling works without reload, Esc-then-Tab leaves the editor, status is announced; with the script blocked — Story-1 behaviour. Browser-based axe-core automation stays deferred (ADR 0117 decision 1).
+- **Deliberate pin updates:** every byte-pin change on the two editor pages is updated in the same feature on top of the post-089 pins (RP-5) and reviewed; negative pins assert absence so they cannot pass vacuously.
+- **Full suite green** before and after, verified with the module's test command; the opt-in example verification of ADR 0061 is unaffected (AC-6.3).
+
+## Risks
+
+| Risk | Impact | Mitigation |
+|---|---|---|
+| The spiked library still needs inline styles under strict CSP | High — NFR-UI-03 conflict | Spike is a hard gate (AC-3.4); CodeMirror 6 first, YASQE fallback; if both fail, phase 1 ships only the `/editor` inline-script extraction with a hand-written minimal editor wrapper |
+| Collision with feature 089 on the same templates/handler | High — merge conflicts, duplicated work | Implementation starts post-089; RP-1 to RP-6 re-checked; scope of `editor.html` coordinated (RP-6) |
+| Keyboard trap ships despite the design | High — WCAG 2.1.2 legal exposure | Esc-then-Tab is an acceptance criterion (AC-4.1) with a manual browser check; the Flux team's concern is named in the spike gate |
+| Pinned bundle is large and slows the editor pages | Medium — performance | Bundle size is a spike criterion; the script loads only on the two editor pages; immutable caching via the `static` endpoint kind |
+| Vendored file drifts from its upstream version | Medium — supply chain | The pin is versioned in the file path and updated deliberately, like the Comunica pin (ADR 0079/0083); the license notice travels with the file |
+| Island JS regressions escape server-side tests | Medium — no browser automation exists | Documented manual browser check per release; browser automation stays a named follow-up (ADR 0117 decision 1) |
+| Scope creep into autocomplete or client-side execution | Medium — endpoint load, policy bypass | Non-goals and phase gates (Story 6, phase 2) keep phase 1 free of extra endpoint traffic and browser-side execution on `/sparql` |
+
+## Implementation Order
+
+1. **Phase 0 (this feature):** ADR 0124 (Proposed) and this spec (Draft) only; no code.
+2. **Library spike** (can run parallel to feature 089): gate criteria of AC-3.4/AC-4.1 and bundle size; record the outcome.
+3. **Phase 1 — the island:** after feature 089 has landed; re-validate RP-1 to RP-6 against the post-089 code; vendor and pin the library; build the `/sparql` island (Stories 1–8) and the `/editor` inline-script extraction (AC-3.2, AC-3.3); tests per the Test Strategy.
+4. **Phase 2 (separate feature, own spike):** the Comunica engine on the same island for `/editor` (ADR 0025 decision 3), gated on the polite fetch of ADR 0025 decision 4; VoID autocomplete only after a rate-limit assessment (NFR-OPS-08).
+5. **Landing:** when a phase ships, update the status fields of ADR 0124 and this spec, the traceability entries for FR-SPARQL-03/04 and NFR-UI-02/03/04, and open question 37, plus the docs navigation — each as its own commit per repository convention.
+
+## Revalidation Points (post-089 code)
+
+The implementation must re-check each point against the post-089 mainline before writing code (ADR 0124, decision 9):
+
+- **RP-1 Templates:** `sparql.html`/`editor.html` carry feature 089's skip link and `<main>` id; island mount points and label wiring re-base on that markup.
+- **RP-2 Handler language:** `SparqlEndpointHandler` negotiates `pageLang` with `Content-Language`/`Vary` instead of hardcoded `"nl"`; the island model carries the negotiated language.
+- **RP-3 Exception list:** the jsoup helper's inline-script exception list loses the `editor.html` entry in the same feature; no new exceptions.
+- **RP-4 Bundle keys:** island chrome keys are coordinated with feature 089's new `InterfaceTexts` keys.
+- **RP-5 Byte-pins:** all pin updates layer on the post-089 pins.
+- **RP-6 Scope:** the `editor.html` inline-script extraction is claimed here as phase 1; feature 089's own follow-up must not implement the same change.
+
+## Open Choices
+
+Product decisions to settle **before** implementation (ADR 0124, Consequences); each lists the recommendation:
+
+1. **Adopt/fork/build:** self-build on a pinned library (**recommended**, ADR 0124 decision 1) — adopt or fork of `@sib-swiss/sparql-editor` is rejected.
+2. **Editor library:** CodeMirror 6, gated by the spike (**recommended**) versus pinned YASQE as fallback; the spike decides, this spec does not pin.
+3. **Script serving:** vendored classpath file through the existing `static` endpoint kind (**recommended**, no POM change) versus a webjar (one POM change) versus a dedicated fixed route; CDN is rejected.
+4. **Results rendering in phase 1:** server-rendered table with clickable IRIs (**recommended**, AC-7.2) versus client-rendered results — rejected for `/sparql` in phase 1 (policy, ceiling, shareable URL).
+5. **Examples delivery to the island:** JSON data block from the page model, feature 055 pattern (**recommended**) versus publishing examples as SHACL — rejected (FR-SPARQL-04).
+6. **Prefixes delivery:** server-rendered model (**recommended**, AC-6.1) versus browser fetch of the service description's `sh:prefix` — deferred with autocomplete (phase 2, NFR-OPS-08).
+7. **Island availability:** on by default on `/sparql` as progressive enhancement, no tenant setting (**recommended**, AC-8.1) versus an opt-in/opt-out tenant setting — a setting would trigger the insertion-position rule and is not needed while the no-JS path is byte-compatible.
+8. **Keyboard escape hatch:** Esc then Tab, documented next to the editor (**recommended**, AC-4.1) versus Tab-never-indents (changes editor ergonomics for all users).
+9. **Build gate:** implement phase 1 only after feature 089 lands and the spike passes (**recommended**) versus building against the pre-089 mainline — rejected (RP-1 to RP-6).
+
+## Integration note (feature 089)
+
+Feature 089 (ADR 0117, spec 089) is designed but not yet implemented on `integration/093`; its implementation branch works in parallel. This spec is written against the current mainline and names the revalidation points above. The implementation of feature 096 must start from the post-089 code, must not repeat feature 089's skip-link, language-negotiation or jsoup-helper work, and must shrink that helper's inline-script exception list rather than grow it.
