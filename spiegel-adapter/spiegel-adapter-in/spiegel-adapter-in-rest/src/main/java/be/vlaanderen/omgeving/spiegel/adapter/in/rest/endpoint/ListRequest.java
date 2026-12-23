@@ -88,6 +88,19 @@ public record ListRequest(String property, String inverse, int page, String sear
     return trimmed.isEmpty() ? null : trimmed;
   }
 
+  /**
+   * Parses a page-only list request (FR-EP-06, feature 042): the {@code _page} parameter of a
+   * collection endpoint that lists a configured query's results, where the listing — not a {@code
+   * _property} or {@code _inverse} parameter — makes the request a list.
+   *
+   * @param request the incoming request
+   * @return the list request with only its page set
+   * @throws InvalidRequestException when {@code _page} is not a positive integer
+   */
+  public static ListRequest ofPage(HttpServletRequest request) {
+    return new ListRequest(null, null, pageOf(request.getParameter("_page")), null);
+  }
+
   private static int pageOf(String pageParameter) {
     if (pageParameter == null || pageParameter.isBlank()) {
       return 1;
@@ -179,12 +192,14 @@ public record ListRequest(String property, String inverse, int page, String sear
 
   /**
    * The URI of the list at another page: the document URI plus the canonical query string of that
-   * page (ADR 0015, decision 3).
+   * page (ADR 0015, decision 3); the document URI itself when the query string is empty, as on the
+   * first page of a page-only list (FR-EP-06, feature 042).
    *
    * @param documentUri the document URI, without query string
    * @param page the 1-based page number
    */
   public String uri(String documentUri, int page) {
-    return documentUri + "?" + query(page);
+    String query = query(page);
+    return query.isEmpty() ? documentUri : documentUri + "?" + query;
   }
 }

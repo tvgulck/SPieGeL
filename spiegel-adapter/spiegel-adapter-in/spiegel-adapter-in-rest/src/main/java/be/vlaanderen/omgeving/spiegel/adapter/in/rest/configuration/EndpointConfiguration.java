@@ -24,6 +24,9 @@ package be.vlaanderen.omgeving.spiegel.adapter.in.rest.configuration;
  * @param describes whether a {@code document} endpoint describes only the resource ({@code
  *     resource}, the default, FR-URI-12 phase 1) or the document together with every resource whose
  *     URI is a fragment of it ({@code document-and-fragments}, FR-URI-03/FR-URI-12 phase 2)
+ * @param query the SPARQL query of a {@code collection} endpoint that lists the query's results
+ *     instead of one subject's members (FR-EP-06, feature 042); {@code null} for a subject-bound
+ *     collection and for every other kind
  */
 public record EndpointConfiguration(
     Kind kind,
@@ -34,7 +37,8 @@ public record EndpointConfiguration(
     java.util.List<String> profiles,
     String defaultProfile,
     String dataSource,
-    String describes) {
+    String describes,
+    String query) {
 
   /** The default {@code describes} mode: the document describes only the resource. */
   public static final String DESCRIBES_RESOURCE = "resource";
@@ -54,7 +58,8 @@ public record EndpointConfiguration(
         java.util.List.of(),
         "default",
         null,
-        DESCRIBES_RESOURCE);
+        DESCRIBES_RESOURCE,
+        null);
   }
 
   /** Constructor without a data source: the tenant's default data source. */
@@ -67,7 +72,16 @@ public record EndpointConfiguration(
       java.util.List<String> profiles,
       String defaultProfile) {
     this(
-        kind, path, location, status, resource, profiles, defaultProfile, null, DESCRIBES_RESOURCE);
+        kind,
+        path,
+        location,
+        status,
+        resource,
+        profiles,
+        defaultProfile,
+        null,
+        DESCRIBES_RESOURCE,
+        null);
   }
 
   /** The endpoint kinds the web adapter can register (ADR 0031, decision 2). */

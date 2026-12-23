@@ -31,6 +31,7 @@ public class ConfigurationValidator {
           null,
           null,
           null,
+          null,
           null);
 
   public static final EndpointProperties DEFAULT_DOCUMENT =
@@ -43,15 +44,17 @@ public class ConfigurationValidator {
           null,
           null,
           null,
+          null,
           null);
 
   /** The default SPARQL endpoint of a tenant that configures none (ADR 0031, decision 13). */
   public static final EndpointProperties DEFAULT_SPARQL =
-      new EndpointProperties(Kind.SPARQL, "/sparql", null, null, null, null, null, null, null);
+      new EndpointProperties(
+          Kind.SPARQL, "/sparql", null, null, null, null, null, null, null, null);
 
   /** The default front page of a tenant that configures none (ADR 0031, decision 13). */
   public static final EndpointProperties DEFAULT_PAGE =
-      new EndpointProperties(Kind.PAGE, "/", null, null, null, null, null, null, null);
+      new EndpointProperties(Kind.PAGE, "/", null, null, null, null, null, null, null, null);
 
   public ConfigurationValidator(SpiegelProperties properties) {
     List<String> violations = validate(properties);
@@ -371,6 +374,12 @@ public class ConfigurationValidator {
       Map<String, DataSourceProperties> dataSources,
       List<String> violations) {
     Set<String> pathVariables = template.variableNames();
+    if (endpoint.query() != null
+        && !endpoint.query().isBlank()
+        && endpoint.kind() != Kind.COLLECTION) {
+      // FR-EP-06 (feature 042): only a collection endpoint lists a configured query's results.
+      violations.add(ep + "only a collection endpoint takes a query (FR-EP-06)");
+    }
     if (endpoint.kind() == Kind.REDIRECT) {
       if (endpoint.location() == null || endpoint.location().isBlank()) {
         violations.add(ep + "a redirect endpoint requires a location template");
@@ -383,11 +392,17 @@ public class ConfigurationValidator {
     }
     if (endpoint.kind() == Kind.DOCUMENT || endpoint.kind() == Kind.COLLECTION) {
       // A collection endpoint is configured like a document endpoint (feature 022, FR-HTML-05):
-      // the same resource template, describes mode and profile rules apply.
+      // the same resource template, describes mode and profile rules apply — unless it carries
+      // its own query (FR-EP-06, feature 042), which lists the query's results instead of one
+      // subject's members and needs no resource template.
       String kindName = endpoint.kind() == Kind.DOCUMENT ? "document" : "collection";
-      if (endpoint.resource() == null || endpoint.resource().isBlank()) {
+      boolean queryCollection =
+          endpoint.kind() == Kind.COLLECTION
+              && endpoint.query() != null
+              && !endpoint.query().isBlank();
+      if (!queryCollection && (endpoint.resource() == null || endpoint.resource().isBlank())) {
         violations.add(ep + "a " + kindName + " endpoint requires a resource URI template");
-      } else {
+      } else if (endpoint.resource() != null && !endpoint.resource().isBlank()) {
         checkTemplateVariables(ep + "resource", endpoint.resource(), pathVariables, violations);
       }
       if (endpoint.describes() != null

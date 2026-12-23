@@ -25,6 +25,12 @@ import java.util.Map;
  *     has several profiles (AC-5.11)
  * @param profiles the profiles of a {@code document} or {@code collection} endpoint, each with its
  *     own queries (ADR 0032). An endpoint without profiles uses the profile {@code default}
+ * @param query the SPARQL CONSTRUCT query of a {@code collection} endpoint that lists the query's
+ *     results as a paged collection instead of one subject's members (FR-EP-06, feature 042); the
+ *     query is served as the endpoint's profile {@code list} and may use the paging variables of
+ *     ADR 0015 ({@code ?collection}, {@code ?listLimit}, {@code ?listOffset}, {@code
+ *     ?pageSizeLimit}, {@code ?hasMoreLimit}, {@code ?hasMoreOffset}). {@code null} for a
+ *     subject-bound collection and for every other kind
  */
 public record EndpointProperties(
     Kind kind,
@@ -35,7 +41,8 @@ public record EndpointProperties(
     String describes,
     String dataSource,
     String defaultProfile,
-    Map<String, ProfileProperties> profiles) {
+    Map<String, ProfileProperties> profiles,
+    String query) {
 
   /** The kinds of endpoints (ADR 0031, decision 2). */
   public enum Kind {

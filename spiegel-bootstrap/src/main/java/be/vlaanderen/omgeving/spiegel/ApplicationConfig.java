@@ -10,6 +10,7 @@ import be.vlaanderen.omgeving.spiegel.adapter.out.sparqlendpoint.repository.Spar
 import be.vlaanderen.omgeving.spiegel.adapter.out.sparqlendpoint.repository.SparqlQueryPort;
 import be.vlaanderen.omgeving.spiegel.adapter.out.sparqlendpoint.repository.SparqlSearchPort;
 import be.vlaanderen.omgeving.spiegel.adapter.out.sparqlendpoint.service.ConfigDrivenQueryCatalog;
+import be.vlaanderen.omgeving.spiegel.adapter.out.sparqlendpoint.service.ListQueries;
 import be.vlaanderen.omgeving.spiegel.adapter.out.sparqlendpoint.service.QueryCatalog;
 import be.vlaanderen.omgeving.spiegel.application.port.in.GetResourceUseCase;
 import be.vlaanderen.omgeving.spiegel.application.port.out.DescriptionCache;
@@ -446,7 +447,8 @@ public class ApplicationConfig {
         profiles,
         defaultProfile,
         endpoint.dataSource(),
-        endpoint.describes() != null ? endpoint.describes() : "resource");
+        endpoint.describes() != null ? endpoint.describes() : "resource",
+        endpoint.query());
   }
 
   @Bean
@@ -505,7 +507,10 @@ public class ApplicationConfig {
    * Maps the profiles and queries of every configured endpoint to a {@link QueryCatalog} for the
    * SPARQL endpoint adapter (ADR 0032). The key of an endpoint is {@code tenantName:endpointPath};
    * an endpoint without profiles contributes nothing, so the catalog falls back to the shipped
-   * default queries for it.
+   * default queries for it. A {@code collection} endpoint with its own {@code query} (FR-EP-06,
+   * feature 042) contributes that query as the queries of its profile {@code list}, so the paged
+   * listing of the query collection runs the configured query instead of the shipped list
+   * templates; the configured query wins over a profile {@code list} of the same endpoint.
    */
   @Bean
   QueryCatalog queryCatalog() {
@@ -517,13 +522,20 @@ public class ApplicationConfig {
                 endpointsOf(tenant)
                     .forEach(
                         (endpointName, endpoint) -> {
+                          Map<String, List<String>> profiles = new HashMap<>();
                           if (endpoint.profiles() != null && !endpoint.profiles().isEmpty()) {
-                            Map<String, List<String>> profiles = new HashMap<>();
                             endpoint
                                 .profiles()
                                 .forEach(
                                     (profileName, profile) ->
                                         profiles.put(profileName, profile.queries()));
+                          }
+                          if (endpoint.kind() == EndpointProperties.Kind.COLLECTION
+                              && endpoint.query() != null
+                              && !endpoint.query().isBlank()) {
+                            profiles.put(ListQueries.LIST_PROFILE, List.of(endpoint.query()));
+                          }
+                          if (!profiles.isEmpty()) {
                             catalog.put(tenantName + ":" + endpoint.path(), profiles);
                           }
                         }));

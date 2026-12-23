@@ -76,6 +76,14 @@ import org.thymeleaf.spring6.SpringTemplateEngine;
  * document endpoint (ADR 0020): one cached graph per profile and access level serves every format,
  * and a matching {@code If-None-Match} is answered with {@code 304} before anything is queried or
  * serialised.
+ *
+ * <p>Next to a subject-bound collection, the endpoint can carry its own SPARQL query (FR-EP-06,
+ * feature 042): a {@code collection} endpoint with a configured {@code query} lists the query's
+ * results, not one subject's members. The path then has no resource template; the listing runs the
+ * configured query as the profile {@code list} with the paging window of ADR 0015 derived from
+ * {@code _page} and the tenant's page size, and the answer is the page rendered as a {@code
+ * hydra:Collection} at the list URI with its {@code hydra:PartialCollectionView}, like the paged
+ * lists of a document endpoint (ADR 0015).
  */
 public class CollectionEndpointHandler {
 
@@ -94,6 +102,9 @@ public class CollectionEndpointHandler {
    * the tenant's base plus this path (ADR 0015, decision 10).
    */
   private static final String HYDRA_CONTEXT_PATH = "/context/hydra.jsonld";
+
+  /** The profile that serves paged lists (ADR 0015, decision 1). */
+  private static final Profile LIST_PROFILE = new Profile("list");
 
   private final TenantConfiguration tenant;
   private final EndpointConfiguration endpoint;
@@ -183,6 +194,12 @@ public class CollectionEndpointHandler {
               + " RDF/XML, RDF/JSON) is acceptable to the client",
           true);
     }
+    if (isQueryCollection()) {
+      // FR-EP-06 (feature 042): a collection endpoint with its own query lists the query's
+      // results as a paged collection, not one subject's members; its path has no resource
+      // template.
+      return doServeQueryCollection(pathVariables, request, negotiation);
+    }
     String resourceUri = ResourceUriTemplates.fillResourceUri(tenant, endpoint, pathVariables);
     String documentUri = tenant.base() + request.getRequestURI();
     SpResource spResource = toSpResource(resourceUri, pathVariables);
@@ -267,6 +284,7 @@ public class CollectionEndpointHandler {
           members,
           cacheKey,
           negotiation,
+          null,
           profileSelection,
           accessLevel);
     }
@@ -279,7 +297,8 @@ public class CollectionEndpointHandler {
             .header(HttpHeaders.CACHE_CONTROL, cacheControlOf(accessLevel))
             .header(ProfileNegotiator.CONTENT_PROFILE_HEADER, profileSelection.profile())
             .header(
-                HttpHeaders.LINK, linkHeaders(request, variant, contextUri).toArray(new String[0]))
+                HttpHeaders.LINK,
+                linkHeaders(request, variant, contextUri, null).toArray(new String[0]))
             .header(HttpHeaders.ACCESS_CONTROL_ALLOW_ORIGIN, "*")
             .header(HttpHeaders.ACCESS_CONTROL_EXPOSE_HEADERS, "Link, Location, Content-Location");
     if (profileSelection.byHeader()) {
@@ -294,7 +313,7 @@ public class CollectionEndpointHandler {
       // URL; a format-specific URL carries neither (AC-3.8).
       response
           .header(HttpHeaders.VARY, HttpHeaders.ACCEPT)
-          .header(HttpHeaders.CONTENT_LOCATION, suffixUrl(request, variant.format()));
+          .header(HttpHeaders.CONTENT_LOCATION, suffixUrl(request, variant.format(), null));
     }
     // AC-3.10: HEAD answers with the same status and headers as GET, and an empty body.
     if (HttpMethod.HEAD.matches(request.getMethod())) {
@@ -307,6 +326,202 @@ public class CollectionEndpointHandler {
           framedJsonLd.write(model, documentUri, contextUri).getBytes(StandardCharsets.UTF_8));
     }
     return response.body(model);
+  }
+
+  /**
+   * Whether this collection endpoint lists a configured query's results (FR-EP-06, feature 042)
+   * instead of one subject's members.
+   */
+  private boolean isQueryCollection() {
+    return endpoint.query() != null && !endpoint.query().isBlank();
+  }
+
+  /**
+   * Serves a query collection (FR-EP-06, feature 042): the endpoint's configured query runs as the
+   * profile {@code list} — the bootstrap registers it in the query catalog under that profile —
+   * with the paging window of ADR 0015 derived from {@code _page} and the tenant's page size,
+   * exactly like the paged lists of a document endpoint. The answer is the page graph rendered as a
+   * {@code hydra:Collection} at the list URI (the request URI plus the canonical {@code _page}
+   * parameter) with its {@code hydra:PartialCollectionView}. There is no subject resource, so no
+   * resource template, no {@code foaf:primaryTopic} and no move or removal mapping; a move or
+   * removal the query itself records about the request URI is answered like on a subject-bound
+   * collection.
+   */
+  private ResponseEntity<?> doServeQueryCollection(
+      Map<String, String> pathVariables,
+      HttpServletRequest request,
+      ContentNegotiator.Negotiation negotiation) {
+    ListRequest list = ListRequest.ofPage(request);
+    String documentUri = tenant.base() + request.getRequestURI();
+    String collectionUri = list.uri(documentUri);
+    SpResource spResource = queryResource(pathVariables, list, documentUri, collectionUri);
+    // FR-AC-01/02 (step 3): the caller's access level and UserContext come from the
+    // AuthenticationFilter; the level is part of the cache key (NFR-SEC-03), so callers at
+    // different levels never share a cache entry or an entity tag.
+    String accessLevel = accessLevelOf(request);
+    UserContext userContext = userContextOf(request);
+    // FR-CN-03 (step 7): the profile is negotiated per request, like on a document endpoint.
+    ProfileNegotiator.Selection profileSelection = profileNegotiator.negotiate(request, endpoint);
+    DescriptionCache.CacheKey cacheKey = cacheKey(spResource, listProfileKey(list), accessLevel);
+
+    // ADR 0020: the tag of the negotiated variant is computed from the key, the versions and the
+    // variant alone, so a matching If-None-Match is answered without a query and serialisation.
+    org.springframework.http.MediaType etagMediaType =
+        negotiation.html()
+            ? ContentNegotiator.HTML_MEDIA_TYPE
+            : negotiation.candidates().get(0).mediaType();
+    String etag = entityTags.weakTag(cacheKey, etagMediaType);
+    String ifNoneMatch = request.getHeader(HttpHeaders.IF_NONE_MATCH);
+    if (ifNoneMatch != null && EntityTags.matches(ifNoneMatch, etag)) {
+      ResponseEntity.BodyBuilder notModified =
+          ResponseEntity.status(HttpStatus.NOT_MODIFIED)
+              .header(HttpHeaders.ETAG, etag)
+              .header(HttpHeaders.CACHE_CONTROL, cacheControlOf(accessLevel))
+              .header(ProfileNegotiator.CONTENT_PROFILE_HEADER, profileSelection.profile());
+      if (!PUBLIC_ACCESS_LEVEL.equals(accessLevel)) {
+        // FR-HTML-16: a non-public response is not indexed.
+        notModified.header("X-Robots-Tag", "noindex");
+      }
+      return notModified.build();
+    }
+
+    Graph graph;
+    try {
+      graph = cachedGraph(cacheKey, spResource, LIST_PROFILE, userContext);
+    } catch (MovedException moved) {
+      // FR-URI-08: a recorded move answers 301 to the new URI; without a resource template the new
+      // URI itself is the location.
+      return ResponseEntity.status(HttpStatus.MOVED_PERMANENTLY)
+          .header(
+              HttpHeaders.LOCATION,
+              ResourceUriTemplates.documentUrlOf(tenant, endpoint, moved.newUri()))
+          .header(HttpHeaders.CACHE_CONTROL, CACHE_CONTROL)
+          .header(ProfileNegotiator.CONTENT_PROFILE_HEADER, profileSelection.profile())
+          .build();
+    } catch (RemovedException removed) {
+      // FR-URI-10/06: a recorded removal answers 410 with a tombstone — but only to a public
+      // caller; a non-public caller gets the same 404 as a resource that does not exist.
+      if (!PUBLIC_ACCESS_LEVEL.equals(accessLevel)) {
+        throw new ResourceNotFoundException(spResource);
+      }
+      return goneResponse(request, spResource, removed, negotiation, profileSelection);
+    }
+    Model model = mapper.toJenaModel(graph);
+    if (model.contains(
+        null, model.createProperty(GetResourceService.INCOMPLETE_PREDICATE), (RDFNode) null)) {
+      // NFR-OPS-09: a description that reached the ceiling is counted per tenant.
+      metrics.recordIncomplete(tenant.id());
+    }
+    // ADR 0015: the page is rendered as a hydra:Collection at the list URI, with the view that
+    // links the first, previous and next pages; the store's has-more marker is consumed here.
+    HydraListPage.render(model, collectionUri, list, documentUri);
+    List<Resource> members = hydraMembersOf(model, collectionUri);
+    String listQuery = list.query();
+
+    if (negotiation.html()) {
+      // Feature 005 (ADR 0027): HTML is one more format of the same graph, rendered on the server
+      // from the same cached graph.
+      return htmlResponse(
+          request,
+          model,
+          collectionUri,
+          members,
+          cacheKey,
+          negotiation,
+          listQuery,
+          profileSelection,
+          accessLevel);
+    }
+    RdfFormat.Variant variant = chooseWritableFormat(negotiation, model);
+    String contextUri = HydraListPage.isListPage(model) ? hydraContextUri() : contextUri();
+    ResponseEntity.BodyBuilder response =
+        ResponseEntity.ok()
+            .contentType(variant.mediaType())
+            .header(HttpHeaders.ETAG, entityTags.weakTag(cacheKey, variant.mediaType()))
+            .header(HttpHeaders.CACHE_CONTROL, cacheControlOf(accessLevel))
+            .header(ProfileNegotiator.CONTENT_PROFILE_HEADER, profileSelection.profile())
+            .header(
+                HttpHeaders.LINK,
+                linkHeaders(request, variant, contextUri, listQuery).toArray(new String[0]))
+            .header(HttpHeaders.ACCESS_CONTROL_ALLOW_ORIGIN, "*")
+            .header(HttpHeaders.ACCESS_CONTROL_EXPOSE_HEADERS, "Link, Location, Content-Location");
+    if (profileSelection.byHeader()) {
+      // FR-CN-06: a profile negotiated from the header varies with it.
+      response.header(HttpHeaders.VARY, ProfileNegotiator.ACCEPT_PROFILE_HEADER);
+    }
+    if (!PUBLIC_ACCESS_LEVEL.equals(accessLevel)) {
+      response.header("X-Robots-Tag", "noindex");
+    }
+    if (negotiation.byAccept()) {
+      // AC-3.7: a response negotiated by Accept varies with it and points at the format-specific
+      // URL; a format-specific URL carries neither (AC-3.8).
+      response
+          .header(HttpHeaders.VARY, HttpHeaders.ACCEPT)
+          .header(HttpHeaders.CONTENT_LOCATION, suffixUrl(request, variant.format(), listQuery));
+    }
+    // AC-3.10: HEAD answers with the same status and headers as GET, and an empty body.
+    if (HttpMethod.HEAD.matches(request.getMethod())) {
+      return response.body(null);
+    }
+    if (variant.format() == RdfFormat.JSON_LD) {
+      // ADR 0017, amended 2026-12-17: the JSON-LD variants are framed; ADR 0015, decision 10: a
+      // graph with a hydra:Collection uses the fixed Hydra context instead of the tenant's.
+      return response.body(
+          framedJsonLd.write(model, collectionUri, contextUri).getBytes(StandardCharsets.UTF_8));
+    }
+    return response.body(model);
+  }
+
+  /**
+   * The {@link SpResource} of a query collection's page (ADR 0031, decision 11): there is no
+   * subject resource, so the namespace, pad and local id are split from the request URI itself, and
+   * the resource IRI the SPARQL side binds as {@code ?resource} is the request URI. The variables
+   * carry the SPARQL-side contract of a paged list (ADR 0015, decision 3): {@code collection} is
+   * the list URI, {@code page} and {@code pageSize} the paging window.
+   */
+  private SpResource queryResource(
+      Map<String, String> pathVariables,
+      ListRequest list,
+      String documentUri,
+      String collectionUri) {
+    URI uri = URI.create(documentUri);
+    String namespace = uri.getScheme() + "://" + uri.getHost();
+    String path = uri.getRawPath();
+    String pad = path.substring(0, path.lastIndexOf('/'));
+    String localid = documentUri.substring(documentUri.lastIndexOf('/') + 1);
+    Map<String, String> variables = new LinkedHashMap<>(pathVariables);
+    variables.put("describes", endpoint.describes() != null ? endpoint.describes() : "resource");
+    variables.put("collection", collectionUri);
+    variables.put("page", String.valueOf(list.page()));
+    variables.put("pageSize", String.valueOf(tenant.pageSize()));
+    return new SpResource(
+        namespace, pad, localid, "collection", variables, tenant.id() + ":" + endpoint.path());
+  }
+
+  /**
+   * The profile string of the cache key of a query collection's page: the profile name {@code list}
+   * followed by the page, so that the key — and with it the entity tag — differs per page, like the
+   * list keys of a document endpoint. The profile passed to the use case itself stays plain {@code
+   * list}.
+   */
+  private static String listProfileKey(ListRequest list) {
+    return LIST_PROFILE.name() + ":_page=" + list.page();
+  }
+
+  /** The members of a rendered page: the objects of its {@code hydra:member} triples. */
+  private static List<Resource> hydraMembersOf(Model model, String collectionUri) {
+    Resource collection = model.createResource(collectionUri);
+    List<Resource> members = new ArrayList<>();
+    for (Statement statement :
+        model
+            .listStatements(
+                collection, model.createProperty(HydraListPage.NS, "member"), (RDFNode) null)
+            .toList()) {
+      if (statement.getObject().isResource()) {
+        members.add(statement.getObject().asResource());
+      }
+    }
+    return members;
   }
 
   /** The members of the collection: the objects of its {@code skos:member} triples. */
@@ -324,7 +539,9 @@ public class CollectionEndpointHandler {
   /**
    * Renders the collection page as HTML (feature 005, ADR 0027): the same graph, the same cache
    * entry, the same entity tag per variant; the {@code .html} suffix URL as {@code
-   * Content-Location} when negotiated by {@code Accept}.
+   * Content-Location} when negotiated by {@code Accept}. The {@code listQuery} is the canonical
+   * query string of a query collection's page (FR-EP-06, feature 042), {@code null} for a
+   * subject-bound collection.
    */
   private ResponseEntity<?> htmlResponse(
       HttpServletRequest request,
@@ -333,6 +550,7 @@ public class CollectionEndpointHandler {
       List<Resource> members,
       DescriptionCache.CacheKey cacheKey,
       ContentNegotiator.Negotiation negotiation,
+      String listQuery,
       ProfileNegotiator.Selection profileSelection,
       String accessLevel) {
     // FR-HTML-12 (step 7a): the page language comes from ?lang=, then Accept-Language, then the
@@ -350,7 +568,8 @@ public class CollectionEndpointHandler {
             .header(HttpHeaders.CACHE_CONTROL, cacheControlOf(accessLevel))
             .header(ProfileNegotiator.CONTENT_PROFILE_HEADER, profileSelection.profile())
             .header(
-                HttpHeaders.LINK, linkHeaders(request, null, contextUri()).toArray(new String[0]))
+                HttpHeaders.LINK,
+                linkHeaders(request, null, contextUri(), listQuery).toArray(new String[0]))
             .header(HttpHeaders.ACCESS_CONTROL_ALLOW_ORIGIN, "*")
             .header(HttpHeaders.ACCESS_CONTROL_EXPOSE_HEADERS, "Link, Location, Content-Location")
             // script-src 'unsafe-inline' allows the embedded JSON-LD block (FR-HTML-04).
@@ -368,7 +587,7 @@ public class CollectionEndpointHandler {
     if (negotiation.byAccept()) {
       response
           .header(HttpHeaders.VARY, HttpHeaders.ACCEPT)
-          .header(HttpHeaders.CONTENT_LOCATION, htmlUrl(request));
+          .header(HttpHeaders.CONTENT_LOCATION, htmlUrl(request, listQuery));
     }
     if (HttpMethod.HEAD.matches(request.getMethod())) {
       return response.body(null);
@@ -575,8 +794,8 @@ public class CollectionEndpointHandler {
    * served as {@code application/json} (ADR 0017, decision 6).
    */
   private List<String> linkHeaders(
-      HttpServletRequest request, RdfFormat.Variant variant, String contextUri) {
-    List<String> links = new ArrayList<>(alternateLinks(request));
+      HttpServletRequest request, RdfFormat.Variant variant, String contextUri, String listQuery) {
+    List<String> links = new ArrayList<>(alternateLinks(request, listQuery));
     String licence = licenceOfTenant();
     if (licence != null) {
       // FR-META-02: the licence rides along in the Link header (the filter's own licence header is
@@ -590,19 +809,19 @@ public class CollectionEndpointHandler {
   }
 
   /** The {@code Link} header values with an {@code alternate} for each of the five formats. */
-  private List<String> alternateLinks(HttpServletRequest request) {
+  private List<String> alternateLinks(HttpServletRequest request, String listQuery) {
     List<String> links = new ArrayList<>();
     for (RdfFormat format : RdfFormat.values()) {
       links.add(
           "<"
-              + suffixUrl(request, format)
+              + suffixUrl(request, format, listQuery)
               + ">; rel=\"alternate\"; type=\""
               + format.mediaType()
               + "\"");
     }
     links.add(
         "<"
-            + htmlUrl(request)
+            + htmlUrl(request, listQuery)
             + ">; rel=\"alternate\"; type=\""
             + ContentNegotiator.HTML_MEDIA_TYPE
             + "\"");
@@ -611,15 +830,22 @@ public class CollectionEndpointHandler {
 
   /**
    * The absolute format-specific URL of the requested collection: the tenant's base, the request
-   * path (tenant prefix and suffix already stripped) and the format's suffix.
+   * path (tenant prefix and suffix already stripped) and the format's suffix, plus the canonical
+   * query string of a query collection's page when there is one (FR-EP-06, feature 042).
    */
-  private String suffixUrl(HttpServletRequest request, RdfFormat format) {
-    return tenant.base() + request.getRequestURI() + format.suffix();
+  private String suffixUrl(HttpServletRequest request, RdfFormat format, String listQuery) {
+    return tenant.base()
+        + request.getRequestURI()
+        + format.suffix()
+        + (listQuery == null || listQuery.isEmpty() ? "" : "?" + listQuery);
   }
 
   /** The absolute {@code .html} URL of the requested collection. */
-  private String htmlUrl(HttpServletRequest request) {
-    return tenant.base() + request.getRequestURI() + ".html";
+  private String htmlUrl(HttpServletRequest request, String listQuery) {
+    return tenant.base()
+        + request.getRequestURI()
+        + ".html"
+        + (listQuery == null || listQuery.isEmpty() ? "" : "?" + listQuery);
   }
 
   /**

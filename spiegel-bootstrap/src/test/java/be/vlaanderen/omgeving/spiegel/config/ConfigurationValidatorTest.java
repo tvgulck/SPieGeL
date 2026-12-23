@@ -17,16 +17,18 @@ class ConfigurationValidatorTest {
           "sparql", URI.create("https://example.org/sparql"), null, null, null, null);
 
   private static EndpointProperties redirect(String path, String location) {
-    return new EndpointProperties(Kind.REDIRECT, path, location, 303, null, null, null, null, null);
+    return new EndpointProperties(
+        Kind.REDIRECT, path, location, 303, null, null, null, null, null, null);
   }
 
   private static EndpointProperties document(String path, String resource) {
     return new EndpointProperties(
-        Kind.DOCUMENT, path, null, null, resource, null, null, null, null);
+        Kind.DOCUMENT, path, null, null, resource, null, null, null, null, null);
   }
 
   private static EndpointProperties staticEndpoint(String path, String location) {
-    return new EndpointProperties(Kind.STATIC, path, location, null, null, null, null, null, null);
+    return new EndpointProperties(
+        Kind.STATIC, path, location, null, null, null, null, null, null, null);
   }
 
   private static TenantProperties tenant(Map<String, EndpointProperties> endpoints) {
@@ -214,7 +216,16 @@ class ConfigurationValidatorTest {
   void endpointNamingUnknownDataSourceIsRefused() {
     EndpointProperties doc =
         new EndpointProperties(
-            Kind.DOCUMENT, "/doc/{id}", null, null, "{base}/id/{id}", null, "missing", null, null);
+            Kind.DOCUMENT,
+            "/doc/{id}",
+            null,
+            null,
+            "{base}/id/{id}",
+            null,
+            "missing",
+            null,
+            null,
+            null);
     assertThat(ConfigurationValidator.validate(properties(tenant(Map.of("doc", doc)))))
         .anyMatch(v -> v.contains("data source 'missing'") && v.contains("AC-5.7"));
   }
@@ -290,6 +301,7 @@ class ConfigurationValidatorTest {
             null,
             null,
             null,
+            null,
             null);
     assertThat(ConfigurationValidator.validate(properties(tenant(Map.of("c", collection)))))
         .anyMatch(v -> v.contains("a collection endpoint requires a resource URI template"));
@@ -307,9 +319,49 @@ class ConfigurationValidatorTest {
             null,
             null,
             null,
+            null,
             null);
     assertThat(ConfigurationValidator.validate(properties(tenant(Map.of("c", collection)))))
         .isEmpty();
+  }
+
+  @Test
+  void queryCollectionWithoutResourceTemplatePasses() {
+    // FR-EP-06 (feature 042): a collection endpoint with its own query lists the query's results
+    // and needs no resource URI template.
+    EndpointProperties collection =
+        new EndpointProperties(
+            Kind.COLLECTION,
+            "/collection/all",
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            "CONSTRUCT { ?collection ?p ?o } WHERE { ?s ?p ?o }");
+    assertThat(ConfigurationValidator.validate(properties(tenant(Map.of("c", collection)))))
+        .isEmpty();
+  }
+
+  @Test
+  void queryOnADocumentEndpointIsRefused() {
+    // FR-EP-06 (feature 042): only a collection endpoint lists a configured query's results.
+    EndpointProperties document =
+        new EndpointProperties(
+            Kind.DOCUMENT,
+            "/doc/{id}",
+            null,
+            null,
+            "{base}/id/{id}",
+            null,
+            null,
+            null,
+            null,
+            "CONSTRUCT { ?resource ?p ?o } WHERE { ?resource ?p ?o }");
+    assertThat(ConfigurationValidator.validate(properties(tenant(Map.of("doc", document)))))
+        .anyMatch(v -> v.contains("only a collection endpoint takes a query"));
   }
 
   @Test
@@ -321,6 +373,7 @@ class ConfigurationValidatorTest {
             null,
             null,
             "{base}/id/{concept}/{other}",
+            null,
             null,
             null,
             null,
@@ -347,7 +400,8 @@ class ConfigurationValidatorTest {
                         List.of("CONSTRUCT { ?resource ?p ?o } WHERE { ?resource ?p ?o }")),
                 "full",
                     new ProfileProperties(
-                        List.of("CONSTRUCT { ?s ?p ?resource } WHERE { ?s ?p ?resource }"))));
+                        List.of("CONSTRUCT { ?s ?p ?resource } WHERE { ?s ?p ?resource }"))),
+            null);
     assertThat(ConfigurationValidator.validate(properties(tenant(Map.of("doc", doc)))))
         .anyMatch(v -> v.contains("default-profile") && v.contains("AC-5.11"));
   }
@@ -366,7 +420,8 @@ class ConfigurationValidatorTest {
             "other",
             Map.of(
                 "summary", new ProfileProperties(List.of()),
-                "full", new ProfileProperties(List.of())));
+                "full", new ProfileProperties(List.of())),
+            null);
     assertThat(ConfigurationValidator.validate(properties(tenant(Map.of("doc", doc)))))
         .anyMatch(v -> v.contains("default-profile 'other'") && v.contains("AC-5.11"));
   }
@@ -383,7 +438,8 @@ class ConfigurationValidatorTest {
             null,
             null,
             null,
-            Map.of("full", new ProfileProperties(List.of())));
+            Map.of("full", new ProfileProperties(List.of())),
+            null);
     assertThat(ConfigurationValidator.validate(properties(tenant(Map.of("doc", doc))))).isEmpty();
   }
 
@@ -418,7 +474,8 @@ class ConfigurationValidatorTest {
   @Test
   void redirectRequiresLocation() {
     EndpointProperties redirect =
-        new EndpointProperties(Kind.REDIRECT, "/id/{id}", null, 303, null, null, null, null, null);
+        new EndpointProperties(
+            Kind.REDIRECT, "/id/{id}", null, 303, null, null, null, null, null, null);
     assertThat(ConfigurationValidator.validate(properties(tenant(Map.of("id", redirect)))))
         .anyMatch(v -> v.contains("requires a location template"));
   }
@@ -427,7 +484,7 @@ class ConfigurationValidatorTest {
   void documentRequiresResourceTemplate() {
     EndpointProperties doc =
         new EndpointProperties(
-            Kind.DOCUMENT, "/doc/{id}", null, null, null, null, null, null, null);
+            Kind.DOCUMENT, "/doc/{id}", null, null, null, null, null, null, null, null);
     assertThat(ConfigurationValidator.validate(properties(tenant(Map.of("doc", doc)))))
         .anyMatch(v -> v.contains("requires a resource URI template"));
   }
