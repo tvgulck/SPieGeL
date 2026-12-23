@@ -116,6 +116,52 @@ class ConfigurationValidatorTest {
         Map.of("store", SPARQL_STORE), Map.of("example", tenant), List.of(), null, null);
   }
 
+  /** A tenant without a default data source, so an endpoint that names none refers to no source. */
+  private static TenantProperties tenantWithoutDefaultDataSource(
+      Map<String, EndpointProperties> endpoints) {
+    return new TenantProperties(
+        URI.create("https://data.example.org"),
+        null,
+        null,
+        endpoints,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null);
+  }
+
   @Test
   void validConfigurationPasses() {
     SpiegelProperties props =
@@ -271,6 +317,51 @@ class ConfigurationValidatorTest {
             null);
     assertThat(ConfigurationValidator.validate(properties(tenant(Map.of("doc", doc)))))
         .anyMatch(v -> v.contains("data source 'missing'") && v.contains("AC-5.7"));
+  }
+
+  @Test
+  void aDocumentEndpointWithoutAnyDataSourceIsRefused() {
+    // ADR 0029, decision 5 (feature 073, ADR 0101): a document endpoint fetches its descriptions
+    // through the routing repository, so it must refer to a data source — its own or the tenant's
+    // default.
+    assertThat(
+            ConfigurationValidator.validate(
+                properties(
+                    tenantWithoutDefaultDataSource(
+                        Map.of("doc", document("/doc/{id}", "{base}/id/{id}"))))))
+        .anyMatch(v -> v.contains("requires a data source") && v.contains("ADR 0029"));
+  }
+
+  @Test
+  void aCollectionEndpointWithoutAnyDataSourceIsRefused() {
+    EndpointProperties collection =
+        new EndpointProperties(
+            Kind.COLLECTION,
+            "/collection/{id}",
+            null,
+            null,
+            "{base}/id/{id}",
+            null,
+            null,
+            null,
+            null,
+            null);
+    assertThat(
+            ConfigurationValidator.validate(
+                properties(tenantWithoutDefaultDataSource(Map.of("collection", collection)))))
+        .anyMatch(v -> v.contains("requires a data source") && v.contains("ADR 0029"));
+  }
+
+  @Test
+  void anEndpointOfAnotherKindWithoutAnyDataSourceIsNotRefused() {
+    // Only the document and collection endpoints route through the repository; a redirect endpoint
+    // answers without one, so a tenant without a default data source keeps its redirects.
+    assertThat(
+            ConfigurationValidator.validate(
+                properties(
+                    tenantWithoutDefaultDataSource(
+                        Map.of("id", redirect("/id/{concept}/{id}", "/doc/{concept}/{id}"))))))
+        .isEmpty();
   }
 
   @Test

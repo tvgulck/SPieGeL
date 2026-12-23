@@ -6,8 +6,6 @@ import be.vlaanderen.omgeving.spiegel.adapter.out.postgresql.repository.Postgres
 import be.vlaanderen.omgeving.spiegel.adapter.out.trino.repository.TrinoConnectionPool;
 import be.vlaanderen.omgeving.spiegel.application.port.out.ResourceRepository;
 import be.vlaanderen.omgeving.spiegel.config.DataSourceProperties;
-import be.vlaanderen.omgeving.spiegel.config.SpiegelProperties;
-import be.vlaanderen.omgeving.spiegel.config.TenantProperties;
 import be.vlaanderen.omgeving.spiegel.model.Profile;
 import be.vlaanderen.omgeving.spiegel.model.SpResource;
 import be.vlaanderen.omgeving.spiegel.model.UserContext;
@@ -26,10 +24,11 @@ import org.apache.commons.rdf.api.Graph;
 import org.junit.jupiter.api.Test;
 
 /**
- * Wiring tests of the pool metrics (feature 071, ADR 0099): the {@code resourceRepository} bean
- * passes the actuator's meter registry into the PostgreSQL and Trino pools, so the borrows of the
- * boot-time probe and of the queries show up on {@code spiegel.pool.borrows} and {@code
- * spiegel.pool.borrow.wait} tagged by kind. H2 in-memory stands in for both databases.
+ * Wiring tests of the pool metrics (feature 071, ADR 0099): the per-kind construction of {@link
+ * ApplicationConfig#repositoryOf} (feature 073, ADR 0101) passes the actuator's meter registry into
+ * the PostgreSQL and Trino pools, so the borrows of the boot-time probe and of the queries show up
+ * on {@code spiegel.pool.borrows} and {@code spiegel.pool.borrow.wait} tagged by kind. H2 in-memory
+ * stands in for both databases.
  */
 class ApplicationConfigPoolMetricsTest {
 
@@ -38,60 +37,10 @@ class ApplicationConfigPoolMetricsTest {
   private static final String TRINO_URL = "jdbc:h2:mem:trinopoolmetricswiring;DB_CLOSE_DELAY=-1";
   private static final String RDFS_LABEL = "http://www.w3.org/2000/01/rdf-schema#label";
 
-  private static TenantProperties tenant() {
-    return new TenantProperties(
-        URI.create("https://data.example.org"),
-        null,
-        "store",
-        Map.of(),
-        null,
-        null,
-        null,
-        null,
-        null,
-        null,
-        null,
-        null,
-        null,
-        null,
-        null,
-        null,
-        null,
-        null,
-        null,
-        null,
-        null,
-        null,
-        null,
-        null,
-        null,
-        null,
-        null,
-        null,
-        null,
-        null,
-        null,
-        null,
-        null,
-        null,
-        null,
-        null,
-        null,
-        null,
-        null,
-        null);
-  }
-
   private static ResourceRepository repositoryFor(
       DataSourceProperties dataSource, SimpleMeterRegistry registry) {
-    SpiegelProperties properties =
-        new SpiegelProperties(
-            Map.of("store", dataSource), Map.of("example", tenant()), List.of(), null, null);
-    return new ApplicationConfig(properties)
-        .resourceRepository(
-            (resource, profile) -> List.of(),
-            key -> Optional.empty(),
-            TestMeterRegistryProviders.providing(registry));
+    return ApplicationConfig.repositoryOf(
+        dataSource, (resource, profile) -> List.of(), key -> Optional.empty(), registry);
   }
 
   private static double borrows(SimpleMeterRegistry registry, String meter, String kind) {

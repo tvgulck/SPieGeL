@@ -226,6 +226,29 @@ spiegel:
     #         datatype: "http://www.w3.org/2001/XMLSchema#integer"
     #       - xpath: capital/name
     #         predicate: "https://example.org/ns/capital"
+    # Per-endpoint data-source routing (feature 073, ADR 0101, implementing ADR 0029): SPieGeL
+    # builds one repository per configured data source — not only for the tenant's default — and a
+    # document or collection endpoint reads from the repository of the data source it names with
+    # data-source, falling back to the tenant's default-data-source. An endpoint or tenant that
+    # names a data source that is not configured fails the boot. Example: two sources of different
+    # kinds, with the endpoints pointing at each shown under tenants.omgeving.endpoints below.
+    # csv-store:
+    #   kind: csv
+    #   url: classpath:/data/csv-store.csv
+    #   mapping:
+    #     subject-template: "https://example.org/id/{code}"
+    #     columns:
+    #       - column: code
+    #         predicate: "https://example.org/ns/code"
+    # json-store:
+    #   kind: json
+    #   url: classpath:/data/json-store.json
+    #   json-mapping:
+    #     rows-pointer: /items
+    #     subject-template: "https://example.org/id/{/code}"
+    #     mappings:
+    #       - pointer: /code
+    #         predicate: "https://example.org/ns/code"
   tenants:
     omgeving:
       base: https://data.omgeving.vlaanderen.be
@@ -475,6 +498,19 @@ spiegel:
           #     queries: ["CONSTRUCT { ?resource ?p ?o } WHERE { ?resource ?p ?o }"]
           #   full:
           #     queries: ["CONSTRUCT { ?resource ?p ?o } WHERE { ?resource ?p ?o }"]
+        # Per-endpoint data-source routing (feature 073, ADR 0101): with the csv-store and
+        # json-store sources commented in above, each endpoint below reads from the source it names
+        # with data-source instead of the tenant's default-data-source.
+        # docCsv:
+        #   kind: document
+        #   path: "/csv/{concept}/{id}"
+        #   resource: "{base}/id/{concept}/{id}"
+        #   data-source: csv-store
+        # docJson:
+        #   kind: document
+        #   path: "/json/{concept}/{id}"
+        #   resource: "{base}/id/{concept}/{id}"
+        #   data-source: json-store
         # Static files served as they are, e.g. the shipped JSON-LD context at /context/v1.jsonld;
         # location is the directory the files are served from.
         context:

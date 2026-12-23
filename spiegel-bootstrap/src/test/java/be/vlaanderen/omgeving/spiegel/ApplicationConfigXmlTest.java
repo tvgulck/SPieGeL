@@ -5,12 +5,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 import be.vlaanderen.omgeving.spiegel.adapter.out.xml.repository.XmlResourceRepository;
 import be.vlaanderen.omgeving.spiegel.application.port.out.ResourceRepository;
 import be.vlaanderen.omgeving.spiegel.config.DataSourceProperties;
-import be.vlaanderen.omgeving.spiegel.config.SpiegelProperties;
-import be.vlaanderen.omgeving.spiegel.config.TenantProperties;
 import be.vlaanderen.omgeving.spiegel.model.Profile;
 import be.vlaanderen.omgeving.spiegel.model.SpResource;
 import be.vlaanderen.omgeving.spiegel.model.UserContext;
-import java.net.URI;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
@@ -22,60 +19,18 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 /**
- * Wiring test of the {@code xml} data source (feature 057, FR-DS-02, phase 1): when the tenant's
- * default data source has kind {@code xml}, the {@code resourceRepository} bean builds the XML
- * adapter's repository from the YAML mapping, and it answers resource queries against the file.
+ * Wiring test of the {@code xml} data source (feature 057, FR-DS-02, phase 1): the per-kind
+ * construction of {@link ApplicationConfig#repositoryOf} (feature 073, ADR 0101) builds the XML
+ * adapter's repository from the YAML mapping of an {@code xml} data source, and it answers resource
+ * queries against the file. The routing of an endpoint to that repository is pinned by {@link
+ * ApplicationConfigRoutingTest}.
  */
 class ApplicationConfigXmlTest {
 
   private static final String RDFS_LABEL = "http://www.w3.org/2000/01/rdf-schema#label";
 
-  private static TenantProperties tenant() {
-    return new TenantProperties(
-        URI.create("https://data.example.org"),
-        null,
-        "store",
-        Map.of(),
-        null,
-        null,
-        null,
-        null,
-        null,
-        null,
-        null,
-        null,
-        null,
-        null,
-        null,
-        null,
-        null,
-        null,
-        null,
-        null,
-        null,
-        null,
-        null,
-        null,
-        null,
-        null,
-        null,
-        null,
-        null,
-        null,
-        null,
-        null,
-        null,
-        null,
-        null,
-        null,
-        null,
-        null,
-        null,
-        null);
-  }
-
   @Test
-  void xmlDefaultDataSourceYieldsTheXmlRepository(@TempDir Path dir) throws Exception {
+  void xmlDataSourceYieldsTheXmlRepository(@TempDir Path dir) throws Exception {
     Path xml = dir.resolve("countries.xml");
     Files.writeString(
         xml, "<countries><country><code>BE</code><name>Belgie</name></country></countries>");
@@ -104,16 +59,10 @@ class ApplicationConfigXmlTest {
             null,
             null,
             null);
-    SpiegelProperties properties =
-        new SpiegelProperties(
-            Map.of("store", dataSource), Map.of("example", tenant()), List.of(), null, null);
 
     ResourceRepository repository =
-        new ApplicationConfig(properties)
-            .resourceRepository(
-                (resource, profile) -> List.of(),
-                key -> Optional.empty(),
-                TestMeterRegistryProviders.providing(null));
+        ApplicationConfig.repositoryOf(
+            dataSource, (resource, profile) -> List.of(), key -> Optional.empty(), null);
 
     assertThat(repository).isInstanceOf(XmlResourceRepository.class);
     Optional<Graph> description =

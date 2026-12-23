@@ -13,7 +13,6 @@ import be.vlaanderen.omgeving.spiegel.cache.CacheRefresher;
 import be.vlaanderen.omgeving.spiegel.cache.InMemoryDescriptionCache;
 import be.vlaanderen.omgeving.spiegel.config.DataSourceProperties;
 import be.vlaanderen.omgeving.spiegel.config.SpiegelProperties;
-import be.vlaanderen.omgeving.spiegel.config.TenantProperties;
 import be.vlaanderen.omgeving.spiegel.model.exception.SourceException;
 import java.net.URI;
 import java.nio.file.Files;
@@ -34,50 +33,6 @@ import org.junit.jupiter.api.io.TempDir;
  * like an invalid layout rule; an absent setting behaves exactly as before feature 071.
  */
 class ApplicationConfigPoolSettingsTest {
-
-  private static TenantProperties tenant() {
-    return new TenantProperties(
-        URI.create("https://data.example.org"),
-        null,
-        "store",
-        Map.of(),
-        null,
-        null,
-        null,
-        null,
-        null,
-        null,
-        null,
-        null,
-        null,
-        null,
-        null,
-        null,
-        null,
-        null,
-        null,
-        null,
-        null,
-        null,
-        null,
-        null,
-        null,
-        null,
-        null,
-        null,
-        null,
-        null,
-        null,
-        null,
-        null,
-        null,
-        null,
-        null,
-        null,
-        null,
-        null,
-        null);
-  }
 
   private static DataSourceProperties postgresqlStore(
       DataSourceProperties.PostgresqlPoolProperties pool) {
@@ -119,14 +74,8 @@ class ApplicationConfigPoolSettingsTest {
   }
 
   private static ResourceRepository repositoryFor(DataSourceProperties dataSource) {
-    SpiegelProperties properties =
-        new SpiegelProperties(
-            Map.of("store", dataSource), Map.of("example", tenant()), List.of(), null, null);
-    return new ApplicationConfig(properties)
-        .resourceRepository(
-            (resource, profile) -> List.of(),
-            key -> Optional.empty(),
-            TestMeterRegistryProviders.providing(null));
+    return ApplicationConfig.repositoryOf(
+        dataSource, (resource, profile) -> List.of(), key -> Optional.empty(), null);
   }
 
   @Test

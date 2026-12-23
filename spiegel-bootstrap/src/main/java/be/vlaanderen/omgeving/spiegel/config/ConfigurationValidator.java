@@ -619,6 +619,18 @@ public class ConfigurationValidator {
       violations.add(
           ep + "data source '" + dataSource + "' is not a configured data source (AC-5.7)");
     }
+    if (dataSource == null
+        && (endpoint.kind() == Kind.DOCUMENT || endpoint.kind() == Kind.COLLECTION)) {
+      // ADR 0029, decision 5 (feature 073, ADR 0101): a document or collection endpoint fetches its
+      // descriptions through the routing repository, so it must refer to one — its own data source
+      // or the tenant's default. Every other kind answers without a repository.
+      violations.add(
+          ep
+              + "a "
+              + (endpoint.kind() == Kind.DOCUMENT ? "document" : "collection")
+              + " endpoint requires a data source: name one with data-source or set the tenant's"
+              + " default-data-source (ADR 0029, decision 5)");
+    }
   }
 
   private static void checkTemplateVariables(

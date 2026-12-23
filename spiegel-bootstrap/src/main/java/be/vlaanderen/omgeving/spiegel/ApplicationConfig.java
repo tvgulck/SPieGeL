@@ -41,12 +41,14 @@ import be.vlaanderen.omgeving.spiegel.config.ConfigurationValidator;
 import be.vlaanderen.omgeving.spiegel.config.DataSourceProperties;
 import be.vlaanderen.omgeving.spiegel.config.EndpointProperties;
 import be.vlaanderen.omgeving.spiegel.config.ExampleQueries;
+import be.vlaanderen.omgeving.spiegel.config.InvalidConfigurationException;
 import be.vlaanderen.omgeving.spiegel.config.SpiegelProperties;
 import be.vlaanderen.omgeving.spiegel.config.TenantProperties;
 import be.vlaanderen.omgeving.spiegel.events.AsyncEventPublisher;
 import be.vlaanderen.omgeving.spiegel.events.HttpEventPublisher;
 import be.vlaanderen.omgeving.spiegel.events.RoutingEventPublisher;
 import be.vlaanderen.omgeving.spiegel.health.DataSourceHealthIndicator;
+import be.vlaanderen.omgeving.spiegel.repository.RoutingResourceRepository;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.net.URI;
 import java.time.Clock;
@@ -86,14 +88,6 @@ public class ApplicationConfig {
 
   public ApplicationConfig(SpiegelProperties properties) {
     this.properties = properties;
-  }
-
-  private TenantProperties firstTenant() {
-    return properties.tenants().values().iterator().next();
-  }
-
-  private DataSourceProperties defaultDataSource() {
-    return properties.dataSources().get(firstTenant().defaultDataSource());
   }
 
   /** Maps the YAML tenant configuration to the web adapter's configuration type. */
@@ -923,13 +917,91 @@ public class ApplicationConfig {
     };
   }
 
+  /**
+   * The routing repository of this deployment (ADR 0029, decisions 2 to 5; feature 073, ADR 0101):
+   * one repository per configured data source — not only for the tenant's default — built with the
+   * same per-kind construction as before ({@link #repositoryOf}), and one route per {@code
+   * document} and {@code collection} endpoint to the repository of the data source the endpoint
+   * names, with the tenant's {@code default-data-source} as fallback. The router is the only {@code
+   * ResourceRepository} bean, so the core keeps one repository, and a tenant with only a default
+   * source behaves exactly as before: every one of its endpoints routes to that source's
+   * repository.
+   *
+   * <p>An endpoint that refers to no repository fails the boot here with a clear message (ADR 0029,
+   * decision 5): a {@code document} or {@code collection} endpoint that names no data source while
+   * the tenant has no default, or that names one that is not configured. The validator refuses the
+   * same references for every endpoint kind (AC-5.7); this check fails the boot even when the
+   * configuration is mapped without the validator.
+   */
   @Bean
   ResourceRepository resourceRepository(
       QueryCatalog queryCatalog,
       be.vlaanderen.omgeving.spiegel.application.port.out.SecretStore secretStore,
       ObjectProvider<MeterRegistry> meterRegistry) {
     MeterRegistry registry = meterRegistry.getIfAvailable();
-    DataSourceProperties dataSource = defaultDataSource();
+    Map<String, DataSourceProperties> dataSources =
+        properties.dataSources() != null ? properties.dataSources() : Map.of();
+    Map<String, ResourceRepository> byDataSource = new HashMap<>();
+    dataSources.forEach(
+        (name, dataSource) ->
+            byDataSource.put(name, repositoryOf(dataSource, queryCatalog, secretStore, registry)));
+    Map<String, ResourceRepository> byRoute = new HashMap<>();
+    Map<String, TenantProperties> tenants =
+        properties.tenants() != null ? properties.tenants() : Map.of();
+    tenants.forEach(
+        (tenantName, tenant) ->
+            endpointsOf(tenant)
+                .forEach(
+                    (endpointName, endpoint) -> {
+                      if (endpoint.kind() != EndpointProperties.Kind.DOCUMENT
+                          && endpoint.kind() != EndpointProperties.Kind.COLLECTION) {
+                        // Only the document and collection handlers fetch descriptions through the
+                        // use case, so only their endpoints route through this repository.
+                        return;
+                      }
+                      String dataSourceName =
+                          endpoint.dataSource() != null
+                              ? endpoint.dataSource()
+                              : tenant.defaultDataSource();
+                      ResourceRepository repository =
+                          dataSourceName != null ? byDataSource.get(dataSourceName) : null;
+                      if (repository == null) {
+                        String reason =
+                            dataSourceName == null
+                                ? "it names no data source and the tenant has no default-data-source"
+                                : "data source '"
+                                    + dataSourceName
+                                    + "' is not a configured data source";
+                        throw new InvalidConfigurationException(
+                            List.of(
+                                "tenant '"
+                                    + tenantName
+                                    + "': endpoint '"
+                                    + endpointName
+                                    + "' ("
+                                    + endpoint.kind()
+                                    + ") refers to no repository: "
+                                    + reason
+                                    + " (ADR 0029, decision 5)"));
+                      }
+                      byRoute.put(tenantName + ":" + endpoint.path(), repository);
+                    }));
+    return new RoutingResourceRepository(byRoute);
+  }
+
+  /**
+   * Builds the repository of one configured data source, switching on its kind exactly as the
+   * single-repository wiring did before feature 073: {@code csv}, {@code json}, {@code postgresql},
+   * {@code trino} and {@code xml} to their own adapters, every other kind — {@code sparql} in
+   * particular — to the SPARQL endpoint repository. The operator settings of feature 071 (ADR 0099)
+   * apply per source, exactly as they did for the default source. Package-private so the wiring
+   * tests can pin the per-kind construction directly.
+   */
+  static ResourceRepository repositoryOf(
+      DataSourceProperties dataSource,
+      QueryCatalog queryCatalog,
+      be.vlaanderen.omgeving.spiegel.application.port.out.SecretStore secretStore,
+      MeterRegistry meterRegistry) {
     if ("csv".equals(dataSource.kind())) {
       return csvRepository(dataSource);
     }
@@ -937,10 +1009,10 @@ public class ApplicationConfig {
       return jsonRepository(dataSource);
     }
     if ("postgresql".equals(dataSource.kind())) {
-      return postgresqlRepository(dataSource, secretStore, registry);
+      return postgresqlRepository(dataSource, secretStore, meterRegistry);
     }
     if ("trino".equals(dataSource.kind())) {
-      return trinoRepository(dataSource, secretStore, registry);
+      return trinoRepository(dataSource, secretStore, meterRegistry);
     }
     if ("xml".equals(dataSource.kind())) {
       return xmlRepository(dataSource);
