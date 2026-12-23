@@ -24,7 +24,6 @@ import org.apache.jena.vocabulary.DCTerms;
 import org.apache.jena.vocabulary.RDF;
 import org.apache.jena.vocabulary.VOID;
 import org.springframework.http.HttpHeaders;
-import org.springframework.http.HttpMethod;
 import org.springframework.http.ResponseEntity;
 import org.thymeleaf.context.Context;
 import org.thymeleaf.spring6.SpringTemplateEngine;
@@ -147,10 +146,9 @@ public class DatasetDescriptionHandler {
             .header(HttpHeaders.VARY, HttpHeaders.ACCEPT)
             .header(HttpHeaders.CONTENT_LOCATION, htmlUrl(request));
       }
-      if (HttpMethod.HEAD.matches(request.getMethod())) {
-        return response.body(null);
-      }
-      return response.body(html);
+      // AC-3.10, FR-CN-09 (feature 039): HEAD answers with the same status and headers as GET —
+      // among them the Content-Length of the GET body — and an empty body.
+      return HeadContentLength.respond(response, request, html);
     }
     RdfFormat.Variant variant = chooseWritableFormat(negotiation, model);
     ResponseEntity.BodyBuilder response =
@@ -166,14 +164,15 @@ public class DatasetDescriptionHandler {
           .header(HttpHeaders.VARY, HttpHeaders.ACCEPT)
           .header(HttpHeaders.CONTENT_LOCATION, suffixUrl(request, variant.format()));
     }
-    if (HttpMethod.HEAD.matches(request.getMethod())) {
-      return response.body(null);
-    }
+    // AC-3.10, FR-CN-09 (feature 039): HEAD answers with the same status and headers as GET —
+    // among them the Content-Length of the GET body — and an empty body.
     if (variant.format() == RdfFormat.JSON_LD) {
-      return response.body(
+      return HeadContentLength.respond(
+          response,
+          request,
           framedJsonLd.write(model, datasetUri, contextUri()).getBytes(StandardCharsets.UTF_8));
     }
-    return response.body(model);
+    return HeadContentLength.respond(response, request, model, variant.mediaType());
   }
 
   /**

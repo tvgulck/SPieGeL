@@ -151,10 +151,9 @@ public class SparqlEndpointHandler {
           .header(HttpHeaders.VARY, HttpHeaders.ACCEPT)
           .header(HttpHeaders.CONTENT_LOCATION, suffixUrl(request, variant.format()));
     }
-    if (HttpMethod.HEAD.matches(request.getMethod())) {
-      return response.body(null);
-    }
-    return response.body(model);
+    // AC-3.10, FR-CN-09 (feature 039): HEAD answers with the same status and headers as GET —
+    // among them the Content-Length of the GET body — and an empty body.
+    return HeadContentLength.respond(response, request, model, variant.mediaType());
   }
 
   /**
@@ -245,10 +244,9 @@ public class SparqlEndpointHandler {
       if (accept != null && !accept.isBlank()) {
         response.header(HttpHeaders.VARY, HttpHeaders.ACCEPT);
       }
-      if (HttpMethod.HEAD.matches(request.getMethod())) {
-        return response.body(null);
-      }
-      return response.body(serializeResults(result, format));
+      // AC-3.10, FR-CN-09 (feature 039): HEAD answers with the same status and headers as GET —
+      // among them the Content-Length of the GET body — and an empty body.
+      return HeadContentLength.respond(response, request, serializeResults(result, format));
     }
     // CONSTRUCT and DESCRIBE: the RDF formats of FR-CN-01, HTML included.
     ContentNegotiator.Negotiation negotiation = negotiator.negotiate(request);
@@ -290,25 +288,23 @@ public class SparqlEndpointHandler {
       if (negotiation.byAccept()) {
         response.header(HttpHeaders.VARY, HttpHeaders.ACCEPT);
       }
-      if (HttpMethod.HEAD.matches(request.getMethod())) {
-        return response.body(null);
-      }
-      return response.body(html);
+      // AC-3.10, FR-CN-09 (feature 039): HEAD answers with the same status and headers as GET —
+      // among them the Content-Length of the GET body — and an empty body.
+      return HeadContentLength.respond(response, request, html);
     }
     RdfFormat.Variant variant = negotiation.candidates().get(0);
     ResponseEntity.BodyBuilder response = ResponseEntity.ok().contentType(variant.mediaType());
     if (negotiation.byAccept()) {
       response.header(HttpHeaders.VARY, HttpHeaders.ACCEPT);
     }
-    if (HttpMethod.HEAD.matches(request.getMethod())) {
-      return response.body(null);
-    }
+    // AC-3.10, FR-CN-09 (feature 039): HEAD answers with the same status and headers as GET —
+    // among them the Content-Length of the GET body — and an empty body.
     if (variant.format() == RdfFormat.JSON_LD) {
       ByteArrayOutputStream buffer = new ByteArrayOutputStream();
       RDFDataMgr.write(buffer, model, Lang.JSONLD);
-      return response.body(buffer.toByteArray());
+      return HeadContentLength.respond(response, request, buffer.toByteArray());
     }
-    return response.body(model);
+    return HeadContentLength.respond(response, request, model, variant.mediaType());
   }
 
   /** The negotiated result format for SELECT and ASK: SPARQL JSON by default. */
@@ -537,10 +533,9 @@ public class SparqlEndpointHandler {
     if (negotiation.byAccept()) {
       response.header(HttpHeaders.VARY, HttpHeaders.ACCEPT);
     }
-    if (HttpMethod.HEAD.matches(request.getMethod())) {
-      return response.body(null);
-    }
-    return response.body(html);
+    // AC-3.10, FR-CN-09 (feature 039): HEAD answers with the same status and headers as GET —
+    // among them the Content-Length of the GET body — and an empty body.
+    return HeadContentLength.respond(response, request, html);
   }
 
   /** The model of the editor page: endpoint, form, prefixes, example queries and results. */

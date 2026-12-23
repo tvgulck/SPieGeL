@@ -19,7 +19,6 @@ import org.apache.commons.rdf.api.Literal;
 import org.apache.commons.rdf.api.RDFTerm;
 import org.apache.jena.rdf.model.Model;
 import org.springframework.http.HttpHeaders;
-import org.springframework.http.HttpMethod;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.util.UriUtils;
 import org.thymeleaf.context.Context;
@@ -117,10 +116,9 @@ public class PageEndpointHandler {
       if (negotiation.byAccept()) {
         response.header(HttpHeaders.VARY, HttpHeaders.ACCEPT);
       }
-      if (HttpMethod.HEAD.matches(request.getMethod())) {
-        return response.body(null);
-      }
-      return response.body(html);
+      // AC-3.10, FR-CN-09 (feature 039): HEAD answers with the same status and headers as GET —
+      // among them the Content-Length of the GET body — and an empty body.
+      return HeadContentLength.respond(response, request, html);
     }
     // An RDF request for the front page gets the dataset description, derived statistics included.
     String datasetUri = tenant.base() + DatasetDescriptionHandler.PATH;
@@ -131,10 +129,9 @@ public class PageEndpointHandler {
     if (negotiation.byAccept()) {
       response.header(HttpHeaders.VARY, HttpHeaders.ACCEPT);
     }
-    if (HttpMethod.HEAD.matches(request.getMethod())) {
-      return response.body(null);
-    }
-    return response.body(model);
+    // AC-3.10, FR-CN-09 (feature 039): HEAD answers with the same status and headers as GET —
+    // among them the Content-Length of the GET body — and an empty body.
+    return HeadContentLength.respond(response, request, model, variant.mediaType());
   }
 
   /** The front-page template model: title, description, licence, page language and the links. */

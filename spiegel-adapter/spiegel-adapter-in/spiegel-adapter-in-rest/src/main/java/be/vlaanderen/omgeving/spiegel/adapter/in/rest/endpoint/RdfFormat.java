@@ -4,6 +4,7 @@ import java.util.Arrays;
 import java.util.Optional;
 import org.apache.jena.riot.Lang;
 import org.springframework.http.MediaType;
+import org.springframework.http.converter.HttpMessageNotWritableException;
 
 /**
  * The five RDF formats a description is offered in (FR-3, FR-CN-01), declared in SPieGeL's order of
@@ -74,6 +75,30 @@ public enum RdfFormat {
     return Arrays.stream(values())
         .filter(format -> format.token.equalsIgnoreCase(normalised))
         .findFirst();
+  }
+
+  /**
+   * The Jena language a model is serialised in for a response content type: the first offered
+   * format compatible with the media type, Turtle when there is none. This is the language the Jena
+   * model message converter writes a GET body in, so a body measured with it — for the {@code
+   * Content-Length} of a HEAD response (FR-CN-09, feature 039) — is byte for byte the body a GET
+   * delivers.
+   *
+   * @param mediaType the response's content type, or {@code null}
+   * @return the language to serialise with
+   * @throws HttpMessageNotWritableException when no offered format is compatible with the media
+   *     type
+   */
+  public static Lang langOf(MediaType mediaType) {
+    if (mediaType == null) {
+      return Lang.TURTLE;
+    }
+    return Arrays.stream(values())
+        .filter(format -> mediaType.isCompatibleWith(format.mediaType))
+        .findFirst()
+        .map(format -> format.lang)
+        .orElseThrow(
+            () -> new HttpMessageNotWritableException("Unsupported RDF media type: " + mediaType));
   }
 
   /**
