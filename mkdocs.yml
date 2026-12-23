@@ -173,6 +173,7 @@ nav:
       - 0078 The events stream is exposed as a Linked Data Event Stream with TREE hypermedia controls, additively: adr/0078-ldes-tree-events.md
       - 0079 A per-tenant Comunica federated query editor, loaded from a pinned CDN URL: adr/0079-comunica-editor.md
       - 0080 File and JDBC sources are also read directly in SPieGeL, next to Ontop and RML: adr/0080-direct-file-and-jdbc-sources-in-spiegel.md
+      - 0082 Cross-source search merges several configured data sources in one request: adr/0082-cross-source-search.md
       - 0083 The Comunica editor lists configured example queries and allows self-hosting the pinned build: adr/0083-comunica-phase4.md
       - Template: adr/template.md
   - Specifications:
@@ -280,5 +281,7 @@ nav:
           - Specification: specs/051-ldes-tree-events/spec.md
       - 052 A Comunica federated query editor (FR-HTML-08, phase 3 minimal):
           - Specification: specs/052-comunica-editor/spec.md
+      - 054 Cross-source search (FR-SRCH-02):
+          - Specification: specs/054-cross-source-search/spec.md
       - 055 The Comunica editor lists configured example queries and allows self-hosting (FR-HTML-08, phase 4):
           - Specification: specs/055-comunica-phase4/spec.md
