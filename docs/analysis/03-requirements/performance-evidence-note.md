@@ -3,7 +3,7 @@
 - **Status:** Evidence inventory (read-only research)
 - **Date:** 2026-12-23
 - **Branch:** `research/performance-evidence` (from `001-dereference-resource-as-rdf`, HEAD `a995f7b`)
-- **Scope:** feature 095 ([spec 095](../specs/095-performance-baseline/spec.md), [ADR 0123](../adr/0123-performance-baseline-plan.md)), [open question 36](../06-open-questions.md#architecture-and-operations), NFR-PERF-04
+- **Scope:** feature 095 ([spec 095](../../specs/095-performance-baseline/spec.md), [ADR 0123](../../adr/0123-performance-baseline-plan.md)), [open question 36](../06-open-questions.md#architecture-and-operations), NFR-PERF-04
 
 ## Purpose and method
 
