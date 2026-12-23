@@ -119,4 +119,5 @@ Use [`template.md`](template.md) for new records.
 | [0111](0111-ldes-tree-stream-metadata.md) | The event stream declares its TREE collection metadata and member shape, additively | Accepted |
 | [0113](0113-cross-endpoint-successor-mapping.md) | Cross-endpoint successor mapping, with document endpoints only | Accepted |
 | [0115](0115-collection-filter-and-sort-design.md) | Collection filter and sort design, configured per query-collection endpoint | Proposed |
+| [0116](0116-ontop-r2rml-per-request-design.md) | Ontop/R2RML per request through the existing SPARQL source port | Proposed |
 | [0117](0117-accessibility-checks-and-language-fixes.md) | Accessibility checks and language fixes, starting with structural MockMvc assertions | Proposed |
