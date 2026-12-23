@@ -165,6 +165,7 @@ nav:
       - 0070 A CSV file is published as Linked Data through a declarative column-to-predicate mapping: adr/0070-csv-source.md
       - 0071 Detected moves and removals are published through an outbound event-publisher port, with an optional HTTP POST: adr/0071-event-publisher.md
       - 0072 A JSON file is published as Linked Data through a declarative pointer-to-predicate mapping: adr/0072-json-source.md
+      - 0073 A PostgreSQL table is published as Linked Data through a declarative column-to-predicate mapping: adr/0073-postgres-source.md
       - 0074 HEAD on the remaining endpoints carries the exact Content-Length of the GET: adr/0074-head-rest-endpoints.md
       - 0075 Background cache refresh ahead of expiry, with stale-if-error: adr/0075-cache-refresh.md
       - Template: adr/template.md
@@ -259,6 +260,8 @@ nav:
           - Specification: specs/044-event-publisher/spec.md
       - 045 A JSON file as a Linked Data source (FR-DS-02, phase 1):
           - Specification: specs/045-json-source/spec.md
+      - 046 A PostgreSQL table as a Linked Data source (FR-DS-02, phase 1):
+          - Specification: specs/046-postgres-source/spec.md
       - 047 HEAD with the exact Content-Length on the remaining endpoints (FR-CN-09):
           - Specification: specs/047-head-rest-endpoints/spec.md
       - 048 Background cache refresh ahead of expiry (NFR-PERF-02, phase 1):
