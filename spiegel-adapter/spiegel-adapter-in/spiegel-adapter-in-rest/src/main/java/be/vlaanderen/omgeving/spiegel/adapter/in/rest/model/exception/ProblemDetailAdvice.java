@@ -8,6 +8,8 @@ import jakarta.servlet.http.HttpServletRequest;
 import java.net.URI;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.core.Ordered;
+import org.springframework.core.annotation.Order;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
@@ -25,8 +27,18 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
  * urn:uuid:} form (AC-4.1) and every {@code 5xx} carries {@code Cache-Control: no-store} (AC-4.5,
  * AC-4.8). No body contains the data source's message, a query text or a stack trace: the cause is
  * only logged, under the request identifier (AC-4.2, AC-4.9).
+ *
+ * <p>The explicit lowest precedence makes the exception routing deterministic (follow-up of the
+ * unknown-document investigation): Spring resolves an exception across {@code @ControllerAdvice}
+ * beans in advice order, not by exception specificity, so the catch-all {@link
+ * #handleUnexpected(Exception, HttpServletRequest)} must come last — after {@link
+ * ContentNegotiationProblemHandler} (highest precedence) and after every specific handler such as
+ * {@link ResourceNotFoundHandler} — whatever the component-scan or test-import order. Without this
+ * order an unordered catch-all discovered before a specific handler shadows it, and every unknown
+ * resource answered 500 instead of 404 in the full boot.
  */
 @RestControllerAdvice
+@Order(Ordered.LOWEST_PRECEDENCE)
 public class ProblemDetailAdvice {
 
   /** The problem type of a {@code 502} (FR-4). */
