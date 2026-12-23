@@ -48,6 +48,13 @@ import org.apache.jena.vocabulary.SKOS;
  * {wkt}} = the URL-encoded lexical form of the literal). The template renders a 'View on map' link
  * written on the server, so the map shows without JavaScript; without a configured template no link
  * is added and the page renders exactly as before.
+ *
+ * <p>Feature 037 (FR-RA-05): a value whose predicate is {@code owl:unionOf} or {@code
+ * owl:intersectionOf} and whose object is an RDF list of named classes renders as a readable,
+ * comma-separated list of member links — each member shown by its label, resolved like any other
+ * value — instead of the raw {@code rdf:first}/{@code rdf:rest} blank-node nesting. Every other
+ * blank-node structure keeps the nested rendering, and the RDF answers are unchanged: this is HTML
+ * rendering only.
  */
 public final class HtmlView {
 
@@ -56,6 +63,16 @@ public final class HtmlView {
   /** The GeoSPARQL datatype whose literal values are geometries whatever their predicate. */
   private static final String WKT_LITERAL_DATATYPE =
       "http://www.opengis.net/ont/geosparql#wktLiteral";
+
+  /** The OWL namespace of the class-expression predicates (FR-RA-05, feature 037). */
+  private static final String OWL_NS = "http://www.w3.org/2002/07/owl#";
+
+  /**
+   * The predicates whose object is a class expression rendered as a readable member list (FR-RA-05,
+   * feature 037): {@code owl:unionOf} and {@code owl:intersectionOf}.
+   */
+  private static final Set<String> CLASS_EXPRESSION_PREDICATES =
+      Set.of(OWL_NS + "unionOf", OWL_NS + "intersectionOf");
 
   /** The label properties, in priority order (FR-HTML-10/12). */
   private static final List<Property> LABEL_PROPERTIES =
@@ -411,6 +428,7 @@ public final class HtmlView {
     view.put("text", "");
     view.put("link", null);
     view.put("nested", null);
+    view.put("members", null);
     view.put("image", null);
     view.put("alt", null);
     view.put("map", null);
@@ -448,22 +466,101 @@ public final class HtmlView {
         view.put("alt", altOf(model, value.asResource(), priority));
       }
     } else if (value.isAnon()) {
-      view.put(
-          "nested",
-          propertyRows(
-              model,
-              value.asResource(),
-              priority,
-              imageIris,
-              imageUrlTemplate,
-              vocabularyLabels,
-              prefixes,
-              renderRules,
-              mapViewerUrlTemplate,
-              geometryIris));
+      // FR-RA-05 (feature 037): a class expression — owl:unionOf or owl:intersectionOf whose
+      // object is an RDF list of named classes — renders as a readable list of member links
+      // instead of the raw rdf:first/rdf:rest blank-node nesting. Every other blank node keeps
+      // today's nested rendering.
+      List<Map<String, String>> members =
+          classExpressionMembers(model, statement, priority, vocabularyLabels, prefixes);
+      if (members != null) {
+        view.put("members", members);
+      } else {
+        view.put(
+            "nested",
+            propertyRows(
+                model,
+                value.asResource(),
+                priority,
+                imageIris,
+                imageUrlTemplate,
+                vocabularyLabels,
+                prefixes,
+                renderRules,
+                mapViewerUrlTemplate,
+                geometryIris));
+      }
     }
     views.add(view);
     return views;
+  }
+
+  /**
+   * The member classes of a class expression (FR-RA-05, feature 037): when the statement's
+   * predicate is {@code owl:unionOf} or {@code owl:intersectionOf} and its object is a well-formed
+   * RDF list whose members are all named resources, the members — each with its label, resolved
+   * like any other value, and its URI as the link; {@code null} in every other case, in which case
+   * the value keeps the nested blank-node rendering.
+   */
+  private static List<Map<String, String>> classExpressionMembers(
+      Model model,
+      Statement statement,
+      List<String> priority,
+      VocabularyLabels vocabularyLabels,
+      Map<String, String> prefixes) {
+    if (!CLASS_EXPRESSION_PREDICATES.contains(statement.getPredicate().getURI())) {
+      return null;
+    }
+    List<Resource> members = listMembers(model, statement.getObject().asResource());
+    if (members == null) {
+      return null;
+    }
+    List<Map<String, String>> views = new ArrayList<>();
+    for (Resource member : members) {
+      if (!member.isURIResource()) {
+        // Only named classes render as a readable list; a member that is itself a blank node (e.g.
+        // a restriction) keeps the nested rendering of the whole value.
+        return null;
+      }
+      Map<String, String> memberView = new LinkedHashMap<>();
+      memberView.put("text", labelOf(model, member, priority, vocabularyLabels, prefixes));
+      memberView.put("link", member.getURI());
+      views.add(memberView);
+    }
+    return views;
+  }
+
+  /**
+   * The members of an RDF list: the {@code rdf:first} of each node of the {@code rdf:rest} chain,
+   * in order, up to {@code rdf:nil}. Returns {@code null} when the node is not a well-formed,
+   * non-empty list — a missing or repeated {@code rdf:first}/{@code rdf:rest}, a literal member, a
+   * chain that does not end in {@code rdf:nil}, or a cycle — so the caller can fall back to the
+   * nested rendering.
+   */
+  private static List<Resource> listMembers(Model model, Resource head) {
+    List<Resource> members = new ArrayList<>();
+    Set<Resource> visited = new HashSet<>();
+    Resource node = head;
+    while (!isRdfNil(node)) {
+      if (!visited.add(node)) {
+        return null;
+      }
+      List<Statement> firsts = model.listStatements(node, RDF.first, (RDFNode) null).toList();
+      List<Statement> rests = model.listStatements(node, RDF.rest, (RDFNode) null).toList();
+      if (firsts.size() != 1
+          || rests.size() != 1
+          || !firsts.get(0).getObject().isResource()
+          || !rests.get(0).getObject().isResource()) {
+        return null;
+      }
+      members.add(firsts.get(0).getObject().asResource());
+      node = rests.get(0).getObject().asResource();
+    }
+    return members.isEmpty() ? null : members;
+  }
+
+  /** Whether the resource is {@code rdf:nil}, the end of an RDF list. */
+  private static boolean isRdfNil(Resource node) {
+    return node.isURIResource() && RDF.nil.getURI().equals(node.getURI());
   }
 
   /**

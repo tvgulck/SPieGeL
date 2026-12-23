@@ -30,7 +30,7 @@
           <tr th:each="row : ${rows}">
             <th th:text="${row.predicate}">predicate</th>
             <td>
-              <span th:each="value, iter : ${row.values}"><a th:if="${value.link != null}" th:href="${value.link}" th:text="${value.text}">value</a><span th:if="${value.link == null}" th:text="${value.text}">value</span><span th:if="${!iter.last}">, </span></span>
+              <span th:each="value, iter : ${row.values}"><a th:if="${value.link != null}" th:href="${value.link}" th:text="${value.text}">value</a><span th:if="${value.link == null}" th:text="${value.text}">value</span><th:block th:if="${value.members != null}"><span th:each="member, memberIter : ${value.members}"><a th:href="${member.link}" th:text="${member.text}">member</a><span th:if="${!memberIter.last}">, </span></span></th:block><span th:if="${!iter.last}">, </span></span>
             </td>
           </tr>
         </tbody>
