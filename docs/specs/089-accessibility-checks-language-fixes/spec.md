@@ -301,3 +301,63 @@ and `interface-texts_de.properties` are optional additions, not required.
 ## Integration note (feature 084)
 
 Feature 084 (ADR 0112) already delivers the `pageLang`/`lang` portion of AC-1.1 and AC-1.2 and the bundle portion of AC-1.7, plus the localised chrome of the collection, front-page, portal, search, editor and error templates. It does **not** yet provide the matching Thymeleaf `Locale` or `Content-Language` header, so AC-1.1 and AC-1.2 are still open. The remaining criteria and the event/SPARQL template chrome are unchanged. Implement this spec against the post-084 code rather than duplicating feature 084.
+
+## Implementation note (feature 089)
+
+Implemented against the post-084 code on branch `feature/089-accessibility-implementation`
+(`integration/084` @ `2481b9b` as the base), without repeating feature 084's delivered work. The
+spec's own status stays `Draft` per repository convention; implementation status is tracked in ADR
+0117 (`Accepted`). Verified with
+`mvn -s /tmp/maven-settings-central.xml test -Dmaven.legacyLocalRepo=true -pl spiegel-adapter/spiegel-adapter-in/spiegel-adapter-in-rest -am`
+on Java 21: **REST adapter 514 tests, 0 failures/errors/skipped** (baseline post-084: 490; +24 new
+tests), Model 3 and Application 28, all green — before and after.
+
+**Acceptance-criteria status.** AC-1.1, AC-1.2 (matching `Locale` + `Content-Language` on the error
+page), AC-1.3 (dataset description and SPARQL result page negotiate + `Content-Language`/`Vary`),
+AC-1.4, AC-1.5, AC-1.6 (`?lang=` validation), AC-2.1–AC-2.3 (skip links), AC-3.1–AC-3.3 (captions,
+scoped row headers, named landmarks) and AC-4.1–AC-4.4 (jsoup helper wired into the existing
+MockMvc tests, suite green) are met. AC-1.7 was already delivered by feature 084 and is unchanged.
+Two scope readings are documented here so they are deliberate rather than silent:
+
+- **AC-2.1 "eleven templates".** `hierarchy.html` is a `th:fragment` included into
+  `description.html`, not a standalone page, so it correctly gets no skip link of its own. The ten
+  page templates all carry one.
+- **Event/SPARQL chrome.** Only the skip-link text the spec explicitly requires (AC-2.2) was wired
+  on `events.html`/`sparql.html` (their handlers now carry a `texts` map for it); their remaining
+  fixed chrome stays phased per family (ADR 0102, decision 5), as the Non-Goals state.
+
+**Deviation to confirm (AC-1.5).** The spec is internally inconsistent about `?lang=` validation:
+AC-1.5 says a well-formed but unoffered tag on a tenant *with* offered languages falls back to
+header/default, while decision 3's prose and the risk table assume the existing `?lang=es` pins
+"keep passing". Those pins sit on tenants offering `nl,en,fr,de`, so AC-1.5 and the pins cannot
+both hold. This implementation follows **AC-1.5 literally** (the normative criterion, and
+consistent with the feature's goal of declaring only the language a page actually renders).
+Consequence: `?lang=es` on such a tenant now falls back to the default instead of rendering `es`.
+The affected pins were updated deliberately — the base-bundle-fallback intent moved to `en`
+(offered but shipping no bundle) and explicit AC-1.4/AC-1.5 fallback tests were added. AC-1.6
+(tenants *without* offered languages keep `es`/`en`/`qaa` byte-identical) is unchanged. If the
+product owner prefers the pins over AC-1.5, the change is isolated to
+`LanguageNegotiator.resolveOffered` plus the updated pins.
+
+**Deliberate pin updates** (all reviewed, suite green after): the `?lang=es`→fallback pins in
+`MultilingualInterfaceTextsIntegrationTest`, `InterfaceTextsPhase2IntegrationTest` and
+`InterfaceTextsRemainingTemplatesIntegrationTest` (moved to `en`); the `<th>`→`<th scope="row">`
+pins in `VocabularyLabelsIntegrationTest`; the `<main>`→`<main id="main-content">`+`<caption>`
+baseline pins in `WithdrawnResourcesIntegrationTest`/`WithdrawnPhase3IntegrationTest`; and the
+`texts`-map key set in `InterfaceTextsPhase2Test` (extended with the six feature-089 keys, whose
+`fr`/`de` columns carry the base word because those bundles fall back per key until translated).
+
+**New tests.** `LanguageNegotiatorTest` (validation, AC-1.4–1.6) and `HtmlErrorPagesTest`
+(language selection + matching `Locale` via a captured context, AC-1.1/1.2); structural wiring of
+`HtmlStructureAsserts` into `LanguageNegotiationIntegrationTest`, `PageLayoutsIntegrationTest`,
+`MetaOpsIntegrationTest` (dataset description + error page + AC-1.3 negotiation),
+`SparqlEditorIntegrationTest`, `QueryEditorIntegrationTest` (documented Comunica inline-script
+exception, AC-4.3) and `MultilingualInterfaceTextsIntegrationTest` (validation + named
+landmarks).
+
+**Unchanged / not touched** (per Non-Goals and ownership): browser-based axe-core automation,
+inline-script extraction, per-family rewiring of the remaining chrome, label selection, the cache
+key, the RDF answers, `ContentNegotiator`, the shared configuration records, `spiegel-bootstrap`,
+`application.yml`, `SecurityConfig`, the root pom, `mkdocs.yml`, `docs/adr/README.md` and
+`docs/analysis/06-open-questions.md`. `fr`/`de` bundle translations of the new keys are optional
+follow-ups (they fall back to the base bundle per key until then).

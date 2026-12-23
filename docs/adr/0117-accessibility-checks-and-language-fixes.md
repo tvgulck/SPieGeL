@@ -1,6 +1,6 @@
 # 0117. Accessibility checks start as jsoup structural assertions in the existing MockMvc tests, and every HTML page declares its true language, offers a skip link, names its landmarks and scopes its table headers
 
-- **Status:** Proposed
+- **Status:** Accepted (implemented in feature 089, branch `feature/089-accessibility-implementation`)
 - **Date:** 2026-12-23
 
 ## Context
@@ -131,3 +131,46 @@ fixed by intentionally changing rendered pages, as feature 078 did for the Dutch
 ## Integration amendment (feature 084)
 
 Feature 084 (ADR 0112) has since implemented part of decisions 2 and 5: the error page now negotiates `pageLang`, renders the `lang` attribute from it and resolves `Request id:`/`Licence:` through the bundles; the collection, front-page, portal, search, editor and error chrome is localised as well. The error renderer still uses `Locale.ENGLISH` and does not set `Content-Language`, so AC-1.1 and AC-1.2 remain open. The dataset-description and SPARQL hardcoded `nl`, `?lang=` validation, skip links, table/landmark structure, jsoup checks, and the event/SPARQL template chrome also remain open. A future implementation must start from the post-084 code and must not repeat the work already delivered there.
+
+## Implementation note (feature 089)
+
+Feature 089 implemented the remaining scope against the post-084 code, without repeating feature
+084's work. What landed, per decision:
+
+- **Decision 1 (jsoup checks).** A test-scoped jsoup dependency was added to
+  `spiegel-adapter-in-rest/pom.xml` (the only pom touched) and one shared helper,
+  `HtmlStructureAsserts`, now asserts the structural rules inside the existing MockMvc tests
+  (language negotiation, page layouts, error handling, dataset description, SPARQL editor and
+  query editor). The two known inline scripts (map island, Comunica wiring) are a documented
+  exception list recognised by a content marker; the guard fails on any *new* inline executable
+  script. Browser-based axe-core automation remains a deferred follow-up.
+- **Decision 2 (truthful language).** `HtmlErrorPages` now processes the error template with a
+  `Locale` matching the negotiated `pageLang` and sets `Content-Language` (plus `Vary:
+  Accept-Language` when the header decided); feature 084 had already delivered `pageLang`/`lang`.
+  `DatasetDescriptionHandler` and `SparqlEndpointHandler` replaced their hardcoded `"nl"` with
+  `languageNegotiator.negotiate(request, tenant)` and gained `Content-Language` plus conditional
+  `Vary: Accept-Language`, mirroring the editor page. Label selection, the cache key and the RDF
+  answers are unchanged.
+- **Decision 3 (`?lang=` validation).** Implemented as written in AC-1.4–AC-1.6: ill-formed tags
+  are ignored, well-formed tags must resolve against the tenant's offered languages (exact or
+  regional fallback `nl-BE` → `nl`), and a tenant without offered languages accepts any well-formed
+  tag. **Deviation to flag:** the pre-existing `?lang=es` pins in the feature 078/084 suites sit on
+  tenants that *do* offer languages (`nl,en,fr,de`), so under AC-1.5 they now fall back to the
+  default instead of rendering `es`. The risk table's assumption that "existing es/en/qaa pins keep
+  passing" holds only for tenants *without* offered languages (AC-1.6), which is unchanged. The
+  affected pins were updated deliberately: the base-bundle-fallback intent moved to `en` (offered
+  but shipping no bundle), and explicit AC-1.4/AC-1.5 fallback tests were added. This is the one
+  behaviour change a reviewer should confirm.
+- **Decision 4 (structural fixes).** All ten *page* templates gained a skip link as the first
+  focusable element of `<body>` targeting `<main id="main-content">`; the property tables of
+  `description.html`/`description-compact.html` gained `scope="row"` and a `<caption>`; the six
+  `<nav>` landmarks gained unique `aria-label`s. New texts (`skipToContent.label`,
+  `properties.caption`, `nav.*.label`) ship in the base bundle (English) and the `nl` bundle
+  (Dutch); `fr`/`de` fall back per key until translated. **Scope note:** `hierarchy.html` is a
+  `th:fragment` included into `description.html`, not a standalone page, so it correctly gets no
+  skip link of its own — the spec's "eleven templates" counts ten pages plus this fragment. The
+  event/SPARQL templates received only the skip-link text the spec explicitly requires (AC-2.2);
+  their remaining fixed chrome stays phased per family (ADR 0102, decision 5).
+
+All affected byte-pins were updated deliberately in the same feature; the full module suite is
+green before and after (see the spec's implementation note for the exact counts and the pin list).
