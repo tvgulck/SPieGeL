@@ -14,6 +14,9 @@ import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
+import java.time.LocalDate;
+import java.time.LocalTime;
+import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -79,6 +82,25 @@ import org.apache.commons.rdf.simple.SimpleRDF;
  * setString} fails there ({@code Cannot apply operator: bigint = varchar}), the explicit cast
  * answers the lookup.
  *
+ * <p>Since feature 097 (ADR 0125) an id column may also declare a temporal or uuid cast — {@code
+ * date}, {@code time} or {@code uuid} — so a table keyed by such a column can be published too. The
+ * declared type again serves two purposes from one declaration: the lookup SQL compares the column
+ * to {@code CAST(? AS <type>)} (a bare {@code = ?} with {@code setString} fails on a real Trino 484
+ * for these types as well, {@code Cannot apply operator: date = varchar}), and the placeholder
+ * value is validated in Java before querying — a value outside the type's canonical shape answers
+ * {@link Optional#empty()} without querying, the same not-found as an IRI outside the template. The
+ * validated value is bound with {@code setString} and the explicit cast in the SQL performs the
+ * conversion, because the typed JDBC setters were verified against a real Trino 484 to be unsafe
+ * for these types: {@code setDate} and {@code setTimestamp} convert through the JVM's default
+ * timezone and query the wrong value across a daylight-saving midnight gap or a skipped calendar
+ * day, {@code setTime} drops fractional seconds, and the driver rejects {@code setObject} for
+ * {@code java.util.UUID} and {@code java.time.LocalTime}. The numeric casts of feature 076 keep
+ * their typed setters, and without a declared cast the generated SQL and the binding are exactly
+ * those of feature 049. {@code timestamp} is deliberately not supported yet: Trino's cast accepts
+ * only the space-separated form of a timestamp, a space is illegal in the resource IRI the lookup
+ * matches against, and the ISO {@code T} form Trino rejects — ADR 0125 records the evidence and the
+ * follow-up.
+ *
  * <p>The lookup SQL is standard SQL, so the unit tests run against plain H2 in-memory. The Trino
  * dialect differences that phase 1 does not verify against a real Trino (only the opt-in
  * Testcontainers test does): the textual representation {@link ResultSet#getString(int)} returns
@@ -101,11 +123,53 @@ public class TrinoResourceRepository implements ResourceRepository, AutoCloseabl
       Pattern.compile("[A-Za-z][A-Za-z0-9_]*(\\([0-9]+(\\s*,\\s*[0-9]+)*\\))?");
 
   /**
-   * The supported cast types (feature 076, ADR 0104): the numeric SQL types a numeric id column
-   * declares, each with its JDBC binding. Other types are a later phase.
+   * The supported cast types (features 076 and 097, ADRs 0104 and 0125): the numeric SQL types of
+   * feature 076, each with its typed JDBC binding, plus the temporal and uuid types of feature 097,
+   * which are validated in Java and bound as a string under the explicit cast in the SQL. Other
+   * types are a later phase — {@code timestamp} among them: Trino's cast accepts only the
+   * space-separated form of a timestamp, a space is illegal in the resource IRI the lookup is
+   * matched against, and the ISO {@code T} form Trino rejects (ADR 0125 records the evidence).
    */
   private static final List<String> CAST_TYPES =
-      List.of("tinyint", "smallint", "integer", "bigint", "real", "double", "decimal", "numeric");
+      List.of(
+          "tinyint",
+          "smallint",
+          "integer",
+          "bigint",
+          "real",
+          "double",
+          "decimal",
+          "numeric",
+          "date",
+          "time",
+          "uuid");
+
+  /**
+   * The canonical shape of a {@code date} id value (feature 097, ADR 0125): the zero-padded ISO
+   * form with a four-digit year. Trino's own cast accepts more forms (unpadded fields, surrounding
+   * whitespace, signed or wider years); the filter deliberately accepts only the canonical form, so
+   * every value it accepts is also accepted by the database's cast, and the database remains the
+   * final arbiter.
+   */
+  private static final Pattern DATE_VALUE = Pattern.compile("\\d{4}-\\d{2}-\\d{2}");
+
+  /**
+   * The canonical shape of a {@code uuid} id value (feature 097, ADR 0125): the hyphenated
+   * 8-4-4-4-12 hexadecimal form, in upper or lower case. {@link java.util.UUID#fromString(String)}
+   * is deliberately not used: it accepts shortened forms such as {@code 1-1-1-1-1} that Trino's
+   * cast rejects, which would surface as a query failure instead of a not-found.
+   */
+  private static final Pattern UUID_VALUE =
+      Pattern.compile(
+          "[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}");
+
+  /**
+   * The canonical shape of a {@code time} id value (feature 097, ADR 0125): {@code HH:mm} with
+   * optional seconds and up to nine fractional digits — the forms {@link LocalTime#parse} and
+   * Trino's cast both accept.
+   */
+  private static final Pattern TIME_VALUE =
+      Pattern.compile("\\d{2}:\\d{2}(:\\d{2}(\\.\\d{1,9})?)?");
 
   private final TrinoConnectionPool pool;
   private final List<TrinoColumnMapping> columns;
@@ -341,7 +405,7 @@ public class TrinoResourceRepository implements ResourceRepository, AutoCloseabl
   /**
    * Validates one declared cast type and returns it normalised (lowercase, no whitespace), so the
    * SQL inlines only a type built from validated parts. The type must match the {@link #SQL_TYPE}
-   * shape, name a supported numeric type, and carry parameters only when the type takes them.
+   * shape, name a supported type, and carry parameters only when the type takes them.
    */
   private static IdColumnCast validatedType(String column, String type) {
     if (type == null || type.isBlank()) {
@@ -478,9 +542,9 @@ public class TrinoResourceRepository implements ResourceRepository, AutoCloseabl
     if (values == null) {
       return Optional.empty();
     }
-    // Feature 076 (ADR 0104): a placeholder value that cannot have the declared cast type matches
-    // no row, so the id is not found without querying — the same not-found as an IRI outside the
-    // template. Without a declared cast the value stays the string of feature 049.
+    // Features 076 and 097 (ADRs 0104 and 0125): a placeholder value that cannot have the declared
+    // cast type matches no row, so the id is not found without querying — the same not-found as an
+    // IRI outside the template. Without a declared cast the value stays the string of feature 049.
     Object[] parameters = new Object[values.size()];
     for (int i = 0; i < values.size(); i++) {
       IdColumnCast cast = idColumnCasts.get(idColumns.get(i));
@@ -538,10 +602,14 @@ public class TrinoResourceRepository implements ResourceRepository, AutoCloseabl
   }
 
   /**
-   * Parses a placeholder value to the Java type of the declared cast (feature 076, ADR 0104), or
-   * answers {@code null} when the value cannot have that type — the caller then answers not found
-   * without querying. The database's own cast remains the final arbiter; this parse is the
-   * first-line filter that keeps a malformed id a 404 instead of a query failure.
+   * Parses a placeholder value to the Java type of the declared cast (features 076 and 097, ADRs
+   * 0104 and 0125), or answers {@code null} when the value cannot have that type — the caller then
+   * answers not found without querying. The database's own cast remains the final arbiter; this
+   * parse is the first-line filter that keeps a malformed id a 404 instead of a query failure. The
+   * numeric types answer their typed value for the matching JDBC setter; the temporal and uuid
+   * types answer the validated value itself, so the existing binding sends it with {@code
+   * setString} and the explicit cast in the SQL performs the conversion (see the class
+   * documentation for the evidence against the typed setters).
    */
   private static Object parse(String value, String baseType) {
     try {
@@ -553,6 +621,9 @@ public class TrinoResourceRepository implements ResourceRepository, AutoCloseabl
         case "real" -> finiteFloat(value);
         case "double" -> finiteDouble(value);
         case "decimal", "numeric" -> new BigDecimal(value);
+        case "date" -> dateValue(value);
+        case "time" -> timeValue(value);
+        case "uuid" -> uuidValue(value);
         default ->
             throw new IllegalStateException("No binding for the declared cast type: " + baseType);
       };
@@ -574,8 +645,52 @@ public class TrinoResourceRepository implements ResourceRepository, AutoCloseabl
   }
 
   /**
-   * Binds one lookup parameter (feature 076, ADR 0104): the typed value of a declared cast with the
-   * matching JDBC setter, or the string with {@code setString} exactly as in feature 049.
+   * Validates a {@code date} placeholder value (feature 097, ADR 0125) and answers it unchanged, or
+   * {@code null} when it is not the canonical zero-padded ISO form of a real calendar date — the
+   * caller then answers not found without querying.
+   */
+  private static String dateValue(String value) {
+    if (!DATE_VALUE.matcher(value).matches()) {
+      return null;
+    }
+    try {
+      LocalDate.parse(value);
+      return value;
+    } catch (DateTimeParseException exception) {
+      return null;
+    }
+  }
+
+  /**
+   * Validates a {@code time} placeholder value (feature 097, ADR 0125) and answers it unchanged, or
+   * {@code null} when it is not a valid time of day; see {@link #dateValue(String)}.
+   */
+  private static String timeValue(String value) {
+    if (!TIME_VALUE.matcher(value).matches()) {
+      return null;
+    }
+    try {
+      LocalTime.parse(value);
+      return value;
+    } catch (DateTimeParseException exception) {
+      return null;
+    }
+  }
+
+  /**
+   * Validates a {@code uuid} placeholder value (feature 097, ADR 0125) against the canonical
+   * hyphenated hexadecimal shape and answers it unchanged, or {@code null}; see {@link
+   * #dateValue(String)}.
+   */
+  private static String uuidValue(String value) {
+    return UUID_VALUE.matcher(value).matches() ? value : null;
+  }
+
+  /**
+   * Binds one lookup parameter (features 076 and 097, ADRs 0104 and 0125): the typed value of a
+   * declared numeric cast with the matching JDBC setter, the validated string of a declared
+   * temporal or uuid cast with {@code setString} under the explicit cast in the SQL, or the string
+   * with {@code setString} exactly as in feature 049 when no cast is declared.
    */
   private static void bind(PreparedStatement statement, int index, Object value)
       throws SQLException {

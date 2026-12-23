@@ -9,13 +9,14 @@ package be.vlaanderen.omgeving.spiegel.adapter.out.trino.repository;
  * varchar parameter), and Trino — unlike PostgreSQL — does not implicitly compare a numeric column
  * to a varchar parameter. A numeric id column therefore declares its SQL type here, and the
  * repository generates the explicit cast in the lookup SQL, so the id no longer has to be
- * string-comparable.
+ * string-comparable. Since feature 097 (ADR 0125) the same declaration covers the temporal and uuid
+ * id columns ({@code date}, {@code time}, {@code uuid}).
  *
  * @param column the id column the cast applies to: one of the {@code {column}} placeholders of the
  *     subject-template, not an arbitrary mapped column
  * @param type the SQL type name to cast the placeholder value to, e.g. {@code bigint}, {@code
- *     integer} or {@code decimal(10,2)}; a single word with an optional parenthesised list of
- *     numeric parameters — validated at construction and inlined into the SQL only after that
- *     validation (trusted configuration, no injection)
+ *     integer}, {@code decimal(10,2)}, {@code date}, {@code time} or {@code uuid}; a single word
+ *     with an optional parenthesised list of numeric parameters — validated at construction and
+ *     inlined into the SQL only after that validation (trusted configuration, no injection)
  */
 public record TrinoIdColumnCast(String column, String type) {}

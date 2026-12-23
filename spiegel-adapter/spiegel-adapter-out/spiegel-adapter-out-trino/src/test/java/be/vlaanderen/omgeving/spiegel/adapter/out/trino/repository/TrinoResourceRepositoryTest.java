@@ -575,4 +575,208 @@ class TrinoResourceRepositoryTest {
         .isInstanceOf(SourceException.class)
         .hasMessageContaining("takes none");
   }
+
+  // Feature 097 (ADR 0125): explicit, mapping-declared casts for temporal and uuid id columns.
+
+  private static void createDated() throws SQLException {
+    try (Connection connection = DriverManager.getConnection(URL);
+        Statement statement = connection.createStatement()) {
+      statement.execute("DROP TABLE IF EXISTS dated");
+      statement.execute("CREATE TABLE dated (id DATE, label VARCHAR(100))");
+      statement.execute("INSERT INTO dated VALUES (DATE '2024-01-15', 'New year')");
+      statement.execute("INSERT INTO dated VALUES (DATE '2018-11-04', 'DST change')");
+    }
+  }
+
+  private static void createUuided() throws SQLException {
+    try (Connection connection = DriverManager.getConnection(URL);
+        Statement statement = connection.createStatement()) {
+      statement.execute("DROP TABLE IF EXISTS uuided");
+      statement.execute("CREATE TABLE uuided (id UUID, label VARCHAR(100))");
+      statement.execute(
+          "INSERT INTO uuided VALUES (UUID '12345678-1234-1234-1234-123456789abc', 'First')");
+      statement.execute(
+          "INSERT INTO uuided VALUES (UUID 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee', 'Second')");
+    }
+  }
+
+  private static void createTimed() throws SQLException {
+    // H2 stores a plain TIME at second precision, so the fractional-second exactness is pinned
+    // against a real Trino 484 in the container test; whole seconds keep H2 and Trino identical.
+    try (Connection connection = DriverManager.getConnection(URL);
+        Statement statement = connection.createStatement()) {
+      statement.execute("DROP TABLE IF EXISTS timed");
+      statement.execute("CREATE TABLE timed (id TIME, label VARCHAR(100))");
+      statement.execute("INSERT INTO timed VALUES (TIME '12:34:56', 'Standup')");
+      statement.execute("INSERT INTO timed VALUES (TIME '00:00:00', 'Midnight')");
+    }
+  }
+
+  private static TrinoMapping temporalMapping(String table, String type) {
+    return new TrinoMapping(
+        table,
+        "https://example.org/id/{id}",
+        List.of(new TrinoColumnMapping("label", RDFS_LABEL, null, null, false)),
+        List.of(new TrinoIdColumnCast("id", type)));
+  }
+
+  @Test
+  void aDateIdWithADeclaredCastYieldsTheMappedTriples() throws SQLException {
+    createDated();
+    TrinoResourceRepository repository = repository(temporalMapping("dated", "date"));
+
+    // The generated SQL and probe carry the declared cast.
+    assertThat(repository.selectSql())
+        .isEqualTo("SELECT id, label FROM dated WHERE id = CAST(? AS date)");
+    assertThat(repository.probeSql())
+        .isEqualTo("SELECT id, label FROM dated WHERE id = CAST(NULL AS date) AND 1 = 0");
+
+    Optional<Graph> description = repository.findByResource(user, resource("2024-01-15"), profile);
+
+    assertThat(description).isPresent();
+    Graph graph = description.get();
+    IRI subject = rdf.createIRI("https://example.org/id/2024-01-15");
+    assertThat(graph.contains(subject, rdf.createIRI(RDFS_LABEL), rdf.createLiteral("New year")))
+        .isTrue();
+    assertThat(graph.size()).isEqualTo(1);
+
+    // The second row answers its own id; an absent date is not found.
+    assertThat(repository.findByResource(user, resource("2018-11-04"), profile)).isPresent();
+    assertThat(repository.findByResource(user, resource("1900-01-01"), profile)).isEmpty();
+  }
+
+  @Test
+  void aValueThatCannotHaveTheDeclaredDateTypeIsNotFound() throws SQLException {
+    createDated();
+    TrinoResourceRepository repository = repository(temporalMapping("dated", "date"));
+
+    // No row can have these ids, so they are not found without querying, like an IRI outside the
+    // template — not a query failure. The filter accepts only the canonical zero-padded ISO form;
+    // Trino's own cast would accept some of these (1996-1-2), but the filter is deliberately
+    // stricter and the database remains the final arbiter for what reaches it.
+    assertThat(repository.findByResource(user, resource("abc"), profile)).isEmpty();
+    assertThat(repository.findByResource(user, resource("2024-02-30"), profile)).isEmpty();
+    assertThat(repository.findByResource(user, resource("2024-1-15"), profile)).isEmpty();
+    assertThat(repository.findByResource(user, resource("15-01-2024"), profile)).isEmpty();
+    assertThat(repository.findByResource(user, resource("+10000-01-01"), profile)).isEmpty();
+    assertThat(repository.findByResource(user, resource(""), profile)).isEmpty();
+  }
+
+  @Test
+  void aUuidIdWithADeclaredCastYieldsTheMappedTriples() throws SQLException {
+    createUuided();
+    TrinoResourceRepository repository = repository(temporalMapping("uuided", "uuid"));
+
+    assertThat(repository.selectSql())
+        .isEqualTo("SELECT id, label FROM uuided WHERE id = CAST(? AS uuid)");
+    assertThat(repository.probeSql())
+        .isEqualTo("SELECT id, label FROM uuided WHERE id = CAST(NULL AS uuid) AND 1 = 0");
+
+    Optional<Graph> description =
+        repository.findByResource(user, resource("12345678-1234-1234-1234-123456789abc"), profile);
+
+    assertThat(description).isPresent();
+    IRI subject = rdf.createIRI("https://example.org/id/12345678-1234-1234-1234-123456789abc");
+    assertThat(
+            description
+                .get()
+                .contains(subject, rdf.createIRI(RDFS_LABEL), rdf.createLiteral("First")))
+        .isTrue();
+
+    // The database's cast folds case, so the upper-case form aliases the same row — verified
+    // against a real Trino 484 in the container test, like the numeric aliasing of ADR 0104.
+    assertThat(
+            repository.findByResource(
+                user, resource("12345678-1234-1234-1234-123456789ABC"), profile))
+        .isPresent();
+    // An absent uuid is not found.
+    assertThat(
+            repository.findByResource(
+                user, resource("bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb"), profile))
+        .isEmpty();
+  }
+
+  @Test
+  void aValueThatCannotHaveTheDeclaredUuidTypeIsNotFound() throws SQLException {
+    createUuided();
+    TrinoResourceRepository repository = repository(temporalMapping("uuided", "uuid"));
+
+    // '1-1-1-1-1' and the 35-character form parse with java.util.UUID.fromString, but Trino's
+    // cast rejects them; the strict shape filter keeps them a not-found instead of a query
+    // failure.
+    assertThat(repository.findByResource(user, resource("not-a-uuid"), profile)).isEmpty();
+    assertThat(repository.findByResource(user, resource("1-1-1-1-1"), profile)).isEmpty();
+    assertThat(
+            repository.findByResource(
+                user, resource("12345678-1234-1234-1234-123456789ab"), profile))
+        .isEmpty();
+    assertThat(
+            repository.findByResource(user, resource("12345678123412341234123456789abc"), profile))
+        .isEmpty();
+    assertThat(repository.findByResource(user, resource(""), profile)).isEmpty();
+  }
+
+  @Test
+  void aTimeIdWithADeclaredCastYieldsTheMappedTriples() throws SQLException {
+    createTimed();
+    TrinoResourceRepository repository = repository(temporalMapping("timed", "time"));
+
+    assertThat(repository.selectSql())
+        .isEqualTo("SELECT id, label FROM timed WHERE id = CAST(? AS time)");
+    assertThat(repository.probeSql())
+        .isEqualTo("SELECT id, label FROM timed WHERE id = CAST(NULL AS time) AND 1 = 0");
+
+    Optional<Graph> description = repository.findByResource(user, resource("12:34:56"), profile);
+
+    assertThat(description).isPresent();
+    IRI subject = rdf.createIRI("https://example.org/id/12:34:56");
+    assertThat(
+            description
+                .get()
+                .contains(subject, rdf.createIRI(RDFS_LABEL), rdf.createLiteral("Standup")))
+        .isTrue();
+
+    // The second row answers its own id; an absent time is not found.
+    assertThat(repository.findByResource(user, resource("00:00:00"), profile)).isPresent();
+    assertThat(repository.findByResource(user, resource("01:02:03"), profile)).isEmpty();
+  }
+
+  @Test
+  void aValueThatCannotHaveTheDeclaredTimeTypeIsNotFound() throws SQLException {
+    createTimed();
+    TrinoResourceRepository repository = repository(temporalMapping("timed", "time"));
+
+    assertThat(repository.findByResource(user, resource("24:00:00"), profile)).isEmpty();
+    assertThat(repository.findByResource(user, resource("12:34:60"), profile)).isEmpty();
+    assertThat(repository.findByResource(user, resource("abc"), profile)).isEmpty();
+    assertThat(repository.findByResource(user, resource(""), profile)).isEmpty();
+    // The HH:mm form is valid and casts to zero seconds, which no row has here.
+    assertThat(repository.findByResource(user, resource("12:34"), profile)).isEmpty();
+  }
+
+  @Test
+  void anUnsupportedTemporalCastTypeFailsFast() {
+    // timestamp: Trino's cast accepts only the space-separated form, which is illegal in the
+    // resource IRI the lookup matches against, and rejects the ISO T form — ADR 0125 records the
+    // evidence, so the declaration fails the boot instead of failing per request.
+    assertThatThrownBy(() -> repository(temporalMapping("dated", "timestamp")))
+        .isInstanceOf(SourceException.class)
+        .hasMessageContaining("unsupported SQL type");
+
+    // time with time zone: the type name carries spaces, outside the validated single-word shape.
+    assertThatThrownBy(() -> repository(temporalMapping("dated", "time with time zone")))
+        .isInstanceOf(SourceException.class)
+        .hasMessageContaining("invalid SQL type");
+
+    // The whitespace-stripped form of that name is not a type Trino knows either.
+    assertThatThrownBy(() -> repository(temporalMapping("dated", "timestampwithtimezone")))
+        .isInstanceOf(SourceException.class)
+        .hasMessageContaining("unsupported SQL type");
+
+    // Precision-qualified temporal types stay behind the parameters rule: only decimal and
+    // numeric take parameters in a declared cast.
+    assertThatThrownBy(() -> repository(temporalMapping("dated", "time(3)")))
+        .isInstanceOf(SourceException.class)
+        .hasMessageContaining("takes none");
+  }
 }
