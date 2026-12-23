@@ -154,6 +154,7 @@ nav:
       - 0059 Geometry values get a configured map viewer link: adr/0059-geometry-values-get-a-configured-map-viewer-link.md
       - 0060 Externally published domains are configured portal entries: adr/0060-externally-published-domains-are-configured-portal-entries.md
       - 0061 Example queries are verified against the store when the build opt-in is set: adr/0061-example-queries-are-verified-against-the-store-when-the-build-opt-in-is-set.md
+      - 0064 Class expressions are rendered as readable member lists: adr/0064-class-expressions-are-rendered-as-readable-member-lists.md
       - Template: adr/template.md
   - Specifications:
       - 001 Dereference a resource as RDF:
@@ -224,3 +225,5 @@ nav:
           - Specification: specs/033-portal-external-entries/spec.md
       - 034 Build-time verification of the example queries:
           - Specification: specs/034-example-query-verification/spec.md
+      - 037 Class expressions as readable member lists:
+          - Specification: specs/037-class-expressions/spec.md
