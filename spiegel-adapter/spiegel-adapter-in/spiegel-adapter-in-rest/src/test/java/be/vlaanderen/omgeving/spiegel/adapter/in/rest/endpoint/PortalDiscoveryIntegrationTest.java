@@ -133,7 +133,8 @@ class PortalDiscoveryIntegrationTest {
           null,
           null,
           null,
-          null, null);
+          null,
+          null);
     }
 
     private static TenantConfiguration domainTenant() {
@@ -165,7 +166,8 @@ class PortalDiscoveryIntegrationTest {
           null,
           null,
           null,
-          null, null);
+          null,
+          null);
     }
 
     @Bean

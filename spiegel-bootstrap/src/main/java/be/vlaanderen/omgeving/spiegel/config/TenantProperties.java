@@ -137,13 +137,13 @@ import java.util.Map;
  *     appended after {@code dumps}) as ONE component (the {@link MapSettingsProperties} group
  *     record), so every existing positional argument keeps its meaning.
  * @param portalEntries the externally published domains added to the tenant's {@code portal}
- *     endpoint as configured entries (FR-HTML-08, feature 033): domains published by other
- *     services that are not tenants of this deployment, each with a {@code name}, an optional
- *     {@code description} and the {@code url} of the external domain's front page; listed on the
- *     portal page and in its {@code dcat:Catalog} next to the configured tenants and the
- *     discovered catalogue domains, in every source mode, merged by URI (an entry whose URI is
- *     already listed does not double it); empty when the tenant configures none. Only read on the
- *     tenant that has the {@code portal} endpoint
+ *     endpoint as configured entries (FR-HTML-08, feature 033): domains published by other services
+ *     that are not tenants of this deployment, each with a {@code name}, an optional {@code
+ *     description} and the {@code url} of the external domain's front page; listed on the portal
+ *     page and in its {@code dcat:Catalog} next to the configured tenants and the discovered
+ *     catalogue domains, in every source mode, merged by URI (an entry whose URI is already listed
+ *     does not double it); empty when the tenant configures none. Only read on the tenant that has
+ *     the {@code portal} endpoint
  *     <p>Insertion position (feature 033): {@code portalEntries} is <strong>appended after {@code
  *     mapSettings}</strong> (which feature 032 appended after {@code renderRules}) as ONE component
  *     (the {@link PortalEntriesProperties} group record), so every existing positional argument
@@ -350,8 +350,8 @@ public record TenantProperties(
 
   /**
    * The externally published domains of a tenant (FR-HTML-08, feature 033): domains published by
-   * other services — not tenants of this deployment — that are added to the tenant's {@code
-   * portal} endpoint as configured entries.
+   * other services — not tenants of this deployment — that are added to the tenant's {@code portal}
+   * endpoint as configured entries.
    *
    * @param entries the configured entries, in configuration order
    */

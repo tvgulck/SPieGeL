@@ -445,8 +445,8 @@ public record TenantConfiguration(
 
   /**
    * The externally published domains of a tenant (FR-HTML-08, feature 033): domains published by
-   * other services — not tenants of this deployment — that are added to the tenant's {@code
-   * portal} endpoint as configured entries. They are listed on the portal page and in its {@code
+   * other services — not tenants of this deployment — that are added to the tenant's {@code portal}
+   * endpoint as configured entries. They are listed on the portal page and in its {@code
    * dcat:Catalog} next to the configured tenants and the discovered catalogue domains, in every
    * source mode, merged by URI like the other domains.
    *
@@ -653,7 +653,8 @@ public record TenantConfiguration(
         null,
         null,
         null,
-        null, null);
+        null,
+        null);
   }
 
   /** Constructor without a prefix map. */
@@ -693,7 +694,8 @@ public record TenantConfiguration(
         null,
         null,
         null,
-        null, null);
+        null,
+        null);
   }
 
   /** Constructor without dataset metadata. */
@@ -734,7 +736,8 @@ public record TenantConfiguration(
         null,
         null,
         null,
-        null, null);
+        null,
+        null);
   }
 
   /** Constructor with large properties and the default page size. */
@@ -773,7 +776,8 @@ public record TenantConfiguration(
         null,
         null,
         null,
-        null, null);
+        null,
+        null);
   }
 
   /**
@@ -818,7 +822,8 @@ public record TenantConfiguration(
         null,
         null,
         null,
-        null, null);
+        null,
+        null);
   }
 
   /**
@@ -869,7 +874,8 @@ public record TenantConfiguration(
         null,
         null,
         null,
-        null, null);
+        null,
+        null);
   }
 
   /**
@@ -919,6 +925,7 @@ public record TenantConfiguration(
         null,
         null,
         null,
-        null, null);
+        null,
+        null);
   }
 }
