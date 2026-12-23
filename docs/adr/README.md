@@ -88,3 +88,4 @@ Use [`template.md`](template.md) for new records.
 | [0080](0080-direct-file-and-jdbc-sources-in-spiegel.md) | File and JDBC sources are also read directly in SPieGeL, next to Ontop and RML | Accepted (amends [0009](0009-ontop-for-relational-sources.md)) |
 | [0082](0082-cross-source-search.md) | Cross-source search merges several configured data sources in one request | Accepted |
 | [0083](0083-comunica-phase4.md) | The Comunica editor lists configured example queries and allows self-hosting the pinned build | Accepted |
+| [0084](0084-cache-refresh-phase2.md) | Cache refresh phase 2: retry with backoff and jitter, and refresh-ahead for the derived dataset statistics | Accepted |
