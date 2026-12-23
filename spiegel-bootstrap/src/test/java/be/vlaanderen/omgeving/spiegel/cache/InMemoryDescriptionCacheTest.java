@@ -9,10 +9,11 @@ import org.apache.commons.rdf.simple.SimpleRDF;
 import org.junit.jupiter.api.Test;
 
 /**
- * Tests of the refresh-aware in-memory description cache (feature 048, ADR 0075): entries carry
- * their storage time and reloader for the background refresher, a fresh put clears a previous
- * refresh failure, the first failure of a stale episode sets the bound, and a cache without a
- * refresher serves exactly what it was given.
+ * Tests of the refresh-aware in-memory description cache (feature 048, ADR 0075; backoff state
+ * since feature 056, ADR 0084): entries carry their storage time and reloader for the background
+ * refresher, a fresh put clears a previous refresh failure, the first failure of a stale episode
+ * sets the bound while later failures grow the consecutive-failure count and move the next attempt,
+ * and a cache without a refresher serves exactly what it was given.
  */
 class InMemoryDescriptionCacheTest {
 
@@ -72,19 +73,29 @@ class InMemoryDescriptionCacheTest {
     assertThat(entry.storedAtMillis()).isEqualTo(5000);
     assertThat(entry.reloader()).isSameAs(reloader);
     assertThat(entry.failedAtMillis()).isNull();
+    assertThat(entry.consecutiveFailures()).isZero();
+    assertThat(entry.nextAttemptAtMillis()).isNull();
   }
 
   @Test
-  void firstFailureSetsTheBoundAndAFreshPutClearsIt() {
+  void firstFailureSetsTheBoundAndLaterFailuresGrowTheCountAndMoveTheNextAttempt() {
     cache.put(KEY, graph("value"), () -> graph("new"));
-    cache.markRefreshFailed(KEY, 1000);
-    cache.markRefreshFailed(KEY, 2000);
-    assertThat(cache.entries().get(KEY).failedAtMillis()).isEqualTo(1000);
+    cache.markRefreshFailed(KEY, 1000, 1500);
+    cache.markRefreshFailed(KEY, 2000, 3000);
+    InMemoryDescriptionCache.Entry entry = cache.entries().get(KEY);
+    // The bound of the stale episode does not move.
+    assertThat(entry.failedAtMillis()).isEqualTo(1000);
+    // The consecutive-failure count grows and the next attempt moves (feature 056).
+    assertThat(entry.consecutiveFailures()).isEqualTo(2);
+    assertThat(entry.nextAttemptAtMillis()).isEqualTo(3000);
 
     clock.advanceSeconds(3);
     cache.put(KEY, graph("fresh"), () -> graph("new"));
-    assertThat(cache.entries().get(KEY).failedAtMillis()).isNull();
-    assertThat(cache.entries().get(KEY).storedAtMillis()).isEqualTo(3000);
+    InMemoryDescriptionCache.Entry fresh = cache.entries().get(KEY);
+    assertThat(fresh.failedAtMillis()).isNull();
+    assertThat(fresh.consecutiveFailures()).isZero();
+    assertThat(fresh.nextAttemptAtMillis()).isNull();
+    assertThat(fresh.storedAtMillis()).isEqualTo(3000);
   }
 
   @Test

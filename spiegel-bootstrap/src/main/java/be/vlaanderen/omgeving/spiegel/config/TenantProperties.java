@@ -524,10 +524,12 @@ public record TenantProperties(
    * was stored and the background refresher reloads it {@code refreshAheadSeconds} before that
    * expiry, so a request hits a fresh cache entry and never waits for the store. When a reload
    * fails, the stale entry may be served for up to {@code maxStaleSeconds} after the failure
-   * (stale-if-error) and is dropped after; the failure is logged and metered. All four settings may
-   * be omitted; the bootstrap applies the defaults (disabled, 300 s time-to-live, 30 s
-   * refresh-ahead, 60 s stale-if-error). Validated when the bootstrap maps the properties to the
-   * web adapter's configuration.
+   * (stale-if-error) and is dropped after; the failure is logged and metered. Since phase 2
+   * (feature 056, ADR 0084) a failed reload is retried within the stale window: the next attempt is
+   * delayed exponentially, with jitter, up to {@code maxBackoffSeconds}, and a successful reload
+   * resets the backoff. All five settings may be omitted; the bootstrap applies the defaults
+   * (disabled, 300 s time-to-live, 30 s refresh-ahead, 60 s stale-if-error, 60 s maximum backoff).
+   * Validated when the bootstrap maps the properties to the web adapter's configuration.
    *
    * @param enabled whether the background refresh runs for this tenant; {@code false} when omitted
    * @param ttlSeconds how long a cached description stays fresh, in seconds; 300 when omitted
@@ -535,9 +537,15 @@ public record TenantProperties(
    *     seconds; 30 when omitted
    * @param maxStaleSeconds how long a stale entry may be served after a failed reload, in seconds;
    *     60 when omitted
+   * @param maxBackoffSeconds the maximum delay between two refresh attempts of a failing entry, in
+   *     seconds; 60 when omitted
    */
   public record CacheRefreshProperties(
-      Boolean enabled, Long ttlSeconds, Long refreshAheadSeconds, Long maxStaleSeconds) {}
+      Boolean enabled,
+      Long ttlSeconds,
+      Long refreshAheadSeconds,
+      Long maxStaleSeconds,
+      Long maxBackoffSeconds) {}
 
   /**
    * The federated query editor settings of a tenant (FR-HTML-08, feature 052, phase 3, ADR 0025):

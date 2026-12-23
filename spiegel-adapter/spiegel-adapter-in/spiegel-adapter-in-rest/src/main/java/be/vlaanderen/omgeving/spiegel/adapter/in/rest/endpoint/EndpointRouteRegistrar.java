@@ -74,6 +74,10 @@ public class EndpointRouteRegistrar implements SmartInitializingSingleton {
   @Override
   public void afterSingletonsInstantiated() {
     for (TenantConfiguration tenant : configuration.tenants()) {
+      // Feature 016 (FR-HTML-15) / feature 056 (ADR 0084): one derived-statistics cache per
+      // tenant, shared by the front page and the well-known description, whose background refresh
+      // is started once here.
+      DatasetStatistics statistics = statisticsOf(tenant);
       for (EndpointConfiguration endpoint : tenant.endpoints()) {
         if (endpoint.kind() == EndpointConfiguration.Kind.REDIRECT) {
           registerRedirect(tenant, endpoint);
@@ -84,7 +88,7 @@ public class EndpointRouteRegistrar implements SmartInitializingSingleton {
         } else if (endpoint.kind() == EndpointConfiguration.Kind.SPARQL) {
           registerSparql(tenant, endpoint);
         } else if (endpoint.kind() == EndpointConfiguration.Kind.PAGE) {
-          registerPage(tenant, endpoint, statisticsOf(tenant));
+          registerPage(tenant, endpoint, statistics);
         } else if (endpoint.kind() == EndpointConfiguration.Kind.PORTAL) {
           registerPortal(tenant, endpoint);
         } else if (endpoint.kind() == EndpointConfiguration.Kind.COLLECTION) {
@@ -97,7 +101,7 @@ public class EndpointRouteRegistrar implements SmartInitializingSingleton {
       }
       // Feature 006 (FR-META-01): every tenant also serves its dataset description at the fixed
       // well-known path, with the derived statistics of feature 016 shared with the front page.
-      registerDatasetDescription(tenant, statisticsOf(tenant));
+      registerDatasetDescription(tenant, statistics);
       // Feature 018 (FR-HTML-16, ADR 0019): every tenant also serves its sitemap and robots.txt.
       registerSitemap(tenant);
       registerRobots(tenant);
@@ -182,14 +186,17 @@ public class EndpointRouteRegistrar implements SmartInitializingSingleton {
   }
 
   /**
-   * The derived dataset statistics of a tenant (FR-HTML-15, feature 016): queried from the tenant's
-   * default data source at the public access level, cached for the boot, shared by the front page
-   * and the well-known description.
+   * The derived dataset statistics of a tenant (FR-HTML-15, feature 016; background refresh since
+   * feature 056, ADR 0084): queried from the tenant's default data source at the public access
+   * level, cached per tenant and shared by the front page and the well-known description. The
+   * background refresh starts here and runs only when the tenant enables {@code cache-refresh}.
    */
   private DatasetStatistics statisticsOf(TenantConfiguration tenant) {
     DataSourceBinding binding =
         tenant.defaultDataSource() != null ? dataSources.get(tenant.defaultDataSource()) : null;
-    return new DatasetStatistics(tenant, binding);
+    DatasetStatistics statistics = new DatasetStatistics(tenant, binding);
+    statistics.start();
+    return statistics;
   }
 
   /**

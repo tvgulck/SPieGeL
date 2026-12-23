@@ -77,7 +77,7 @@ public class InMemoryDescriptionCache implements DescriptionCache {
     // The cached description is immutable (ADR 0020, decision 2): store a copy, so a later
     // change to the caller's graph cannot corrupt the cache. A fresh put starts a new freshness
     // interval and clears a previous refresh failure (feature 048, ADR 0075).
-    descriptions.put(key, new Entry(copyOf(description), reloader, clock.millis(), null));
+    descriptions.put(key, new Entry(copyOf(description), reloader, clock.millis(), null, 0, null));
   }
 
   /**
@@ -88,14 +88,15 @@ public class InMemoryDescriptionCache implements DescriptionCache {
   }
 
   /**
-   * Marks the first failed refresh of an entry (feature 048, ADR 0075). The first failure of a
-   * stale episode sets the bound; later failures do not move it, so the entry is still dropped
-   * {@code maxStaleSeconds} after the failure that made it stale. A successful {@link #put} clears
-   * the mark.
+   * Marks a failed refresh of an entry (feature 048, ADR 0075; backoff since feature 056, ADR
+   * 0084). The first failure of a stale episode sets the bound; later failures do not move it, so
+   * the entry is still dropped {@code maxStaleSeconds} after the failure that made it stale. Every
+   * failure increments the consecutive-failure count and sets the time of the next attempt (the
+   * backoff the refresher computed); a successful {@link #put} clears both.
    */
-  void markRefreshFailed(CacheKey key, long atMillis) {
+  void markRefreshFailed(CacheKey key, long atMillis, long nextAttemptAtMillis) {
     descriptions.computeIfPresent(
-        key, (k, entry) -> entry.failedAtMillis() == null ? entry.withFailedAt(atMillis) : entry);
+        key, (k, entry) -> entry.withRefreshFailed(atMillis, nextAttemptAtMillis));
   }
 
   /**
@@ -115,10 +116,12 @@ public class InMemoryDescriptionCache implements DescriptionCache {
   }
 
   /**
-   * One cached description with its refresh state (feature 048, ADR 0075): the immutable graph, the
-   * reloader that fetches it again ({@code null} when the entry was stored without one, in which
-   * case the refresher leaves it alone), the time it was stored and the time of the first failed
-   * refresh of the current stale episode ({@code null} while no refresh has failed).
+   * One cached description with its refresh state (feature 048, ADR 0075; backoff since feature
+   * 056, ADR 0084): the immutable graph, the reloader that fetches it again ({@code null} when the
+   * entry was stored without one, in which case the refresher leaves it alone), the time it was
+   * stored, the time of the first failed refresh of the current stale episode ({@code null} while
+   * no refresh has failed), the number of consecutive failed refreshes of the episode and the time
+   * of the next refresh attempt ({@code null} while no attempt is scheduled).
    */
   static final class Entry {
 
@@ -126,12 +129,22 @@ public class InMemoryDescriptionCache implements DescriptionCache {
     private final Supplier<Graph> reloader;
     private final long storedAtMillis;
     private final Long failedAtMillis;
+    private final int consecutiveFailures;
+    private final Long nextAttemptAtMillis;
 
-    Entry(Graph graph, Supplier<Graph> reloader, long storedAtMillis, Long failedAtMillis) {
+    Entry(
+        Graph graph,
+        Supplier<Graph> reloader,
+        long storedAtMillis,
+        Long failedAtMillis,
+        int consecutiveFailures,
+        Long nextAttemptAtMillis) {
       this.graph = graph;
       this.reloader = reloader;
       this.storedAtMillis = storedAtMillis;
       this.failedAtMillis = failedAtMillis;
+      this.consecutiveFailures = consecutiveFailures;
+      this.nextAttemptAtMillis = nextAttemptAtMillis;
     }
 
     Graph graph() {
@@ -150,8 +163,29 @@ public class InMemoryDescriptionCache implements DescriptionCache {
       return failedAtMillis;
     }
 
-    Entry withFailedAt(long atMillis) {
-      return new Entry(graph, reloader, storedAtMillis, atMillis);
+    int consecutiveFailures() {
+      return consecutiveFailures;
+    }
+
+    Long nextAttemptAtMillis() {
+      return nextAttemptAtMillis;
+    }
+
+    /**
+     * The entry after one more failed refresh: the first failure of the episode sets the stale
+     * bound, later failures keep it; the consecutive-failure count grows and the next attempt is
+     * scheduled.
+     */
+    Entry withRefreshFailed(long atMillis, long nextAttemptAtMillis) {
+      return failedAtMillis == null
+          ? new Entry(graph, reloader, storedAtMillis, atMillis, 1, nextAttemptAtMillis)
+          : new Entry(
+              graph,
+              reloader,
+              storedAtMillis,
+              failedAtMillis,
+              consecutiveFailures + 1,
+              nextAttemptAtMillis);
     }
   }
 }

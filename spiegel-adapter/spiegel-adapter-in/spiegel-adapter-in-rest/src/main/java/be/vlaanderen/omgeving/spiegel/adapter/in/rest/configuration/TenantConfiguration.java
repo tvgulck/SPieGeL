@@ -772,14 +772,16 @@ public record TenantConfiguration(
   }
 
   /**
-   * The background cache-refresh settings of a tenant (NFR-PERF-02, feature 048, phase 1, ADR
-   * 0075). When {@code enabled}, a cached description stays fresh for {@code ttlSeconds} after it
-   * was stored, and the background refresher reloads it {@code refreshAheadSeconds} before that
-   * expiry, so a request hits a fresh cache entry and never waits for the store. When a reload
-   * fails, the stale entry may still be served for up to {@code maxStaleSeconds} after the failure
-   * (stale-if-error, RFC 5861) and is dropped after; the failure is logged and metered. When
-   * disabled — the default — nothing changes: entries live until the end of the boot, exactly as
-   * before feature 048.
+   * The background cache-refresh settings of a tenant (NFR-PERF-02, feature 048, phase 1, ADR 0075;
+   * phase 2, feature 056, ADR 0084). When {@code enabled}, a cached description stays fresh for
+   * {@code ttlSeconds} after it was stored, and the background refresher reloads it {@code
+   * refreshAheadSeconds} before that expiry, so a request hits a fresh cache entry and never waits
+   * for the store. When a reload fails, the stale entry may still be served for up to {@code
+   * maxStaleSeconds} after the failure (stale-if-error, RFC 5861) and is dropped after; the failure
+   * is logged and metered. Since phase 2 the refresh is retried within the stale window: after each
+   * failure the next attempt is delayed exponentially, with jitter, up to {@code
+   * maxBackoffSeconds}; a successful reload resets the backoff. When disabled — the default —
+   * nothing changes: entries live until the end of the boot, exactly as before feature 048.
    *
    * @param enabled whether the background refresh runs for this tenant's cache entries
    * @param ttlSeconds how long a cached description stays fresh, in seconds; {@link
@@ -790,9 +792,17 @@ public record TenantConfiguration(
    * @param maxStaleSeconds how long a stale entry may be served after a failed reload
    *     (stale-if-error), in seconds; {@link #DEFAULT_MAX_STALE_SECONDS} when the tenant configures
    *     none
+   * @param maxBackoffSeconds the maximum delay between two refresh attempts of a failing entry, in
+   *     seconds; the delay grows exponentially from one second and is capped here, with jitter
+   *     (feature 056, phase 2); must be positive; {@link #DEFAULT_MAX_BACKOFF_SECONDS} when the
+   *     tenant configures none
    */
   public record CacheRefresh(
-      boolean enabled, long ttlSeconds, long refreshAheadSeconds, long maxStaleSeconds) {
+      boolean enabled,
+      long ttlSeconds,
+      long refreshAheadSeconds,
+      long maxStaleSeconds,
+      long maxBackoffSeconds) {
 
     /** The default time-to-live of a cached description (feature 048): five minutes. */
     public static final long DEFAULT_TTL_SECONDS = 300;
@@ -803,10 +813,17 @@ public record TenantConfiguration(
     /** The default stale-if-error bound (feature 048): one minute after a failed reload. */
     public static final long DEFAULT_MAX_STALE_SECONDS = 60;
 
+    /** The default maximum backoff between two refresh attempts (feature 056): one minute. */
+    public static final long DEFAULT_MAX_BACKOFF_SECONDS = 60;
+
     /** The cache-refresh settings of a tenant that configures none: the refresh is disabled. */
     public static final CacheRefresh DEFAULT =
         new CacheRefresh(
-            false, DEFAULT_TTL_SECONDS, DEFAULT_REFRESH_AHEAD_SECONDS, DEFAULT_MAX_STALE_SECONDS);
+            false,
+            DEFAULT_TTL_SECONDS,
+            DEFAULT_REFRESH_AHEAD_SECONDS,
+            DEFAULT_MAX_STALE_SECONDS,
+            DEFAULT_MAX_BACKOFF_SECONDS);
 
     public CacheRefresh {
       if (ttlSeconds < 1) {
@@ -821,6 +838,10 @@ public record TenantConfiguration(
       if (maxStaleSeconds < 0) {
         throw new IllegalArgumentException(
             "cacheRefresh maxStaleSeconds must not be negative: " + maxStaleSeconds);
+      }
+      if (maxBackoffSeconds < 1) {
+        throw new IllegalArgumentException(
+            "cacheRefresh maxBackoffSeconds must be positive: " + maxBackoffSeconds);
       }
     }
   }

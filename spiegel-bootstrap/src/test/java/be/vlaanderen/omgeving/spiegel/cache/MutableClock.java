@@ -26,6 +26,11 @@ final class MutableClock extends Clock {
     millis += seconds * 1000;
   }
 
+  /** Advances the clock by the given number of milliseconds (feature 056: sub-second backoff). */
+  void advanceMillis(long deltaMillis) {
+    millis += deltaMillis;
+  }
+
   @Override
   public ZoneId getZone() {
     return ZoneOffset.UTC;

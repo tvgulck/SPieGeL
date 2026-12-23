@@ -13,16 +13,19 @@ import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.ScheduledThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.DoubleSupplier;
 import java.util.function.Supplier;
 import org.apache.commons.rdf.api.Graph;
 import org.apache.commons.rdf.simple.SimpleRDF;
 import org.junit.jupiter.api.Test;
 
 /**
- * Tests of the background cache refresher (NFR-PERF-02, feature 048, phase 1, ADR 0075): a due
- * entry is reloaded ahead of its expiry so a request hits a fresh cache entry; a failed reload
- * keeps serving the stale entry for up to maxStaleSeconds (stale-if-error) and drops it after, with
- * the failure metered; a reload that finds the data invalidated drops the entry at once; a tenant
+ * Tests of the background cache refresher (NFR-PERF-02, feature 048, phase 1, ADR 0075; phase 2,
+ * feature 056, ADR 0084): a due entry is reloaded ahead of its expiry so a request hits a fresh
+ * cache entry; a failed reload keeps serving the stale entry for up to maxStaleSeconds
+ * (stale-if-error) and drops it after, with the failure metered; since phase 2 the failed reload is
+ * retried within the stale window with an exponential backoff and jitter, and a successful reload
+ * resets the backoff; a reload that finds the data invalidated drops the entry at once; a tenant
  * that does not enable cache-refresh changes nothing. Every test runs on a manual clock and invokes
  * the refresher directly or through a fake scheduler, so no test waits.
  */
@@ -30,9 +33,9 @@ class CacheRefresherTest {
 
   private static final String TENANT = "example";
 
-  /** ttl 60 s, refresh 10 s ahead of the expiry, stale-if-error 30 s. */
+  /** ttl 60 s, refresh 10 s ahead of the expiry, stale-if-error 30 s, max backoff 60 s. */
   private static final TenantConfiguration.CacheRefresh SETTINGS =
-      new TenantConfiguration.CacheRefresh(true, 60, 10, 30);
+      new TenantConfiguration.CacheRefresh(true, 60, 10, 30, 60);
 
   private static final CacheKey KEY =
       new CacheKey(
@@ -48,6 +51,13 @@ class CacheRefresherTest {
   private final InMemoryDescriptionCache cache = new InMemoryDescriptionCache("test-boot", clock);
   private final SimpleMeterRegistry registry = new SimpleMeterRegistry();
 
+  /**
+   * The jitter source of the refresher under test: the lower bound of every backoff delay, so the
+   * retry times are deterministic. The jitter-bounds test exercises the static backoff computation
+   * directly.
+   */
+  private DoubleSupplier jitter = () -> 0.0;
+
   private static Graph graph(String value) {
     SimpleRDF rdf = new SimpleRDF();
     Graph graph = rdf.createGraph();
@@ -59,7 +69,8 @@ class CacheRefresherTest {
   }
 
   private CacheRefresher refresher(Map<String, TenantConfiguration.CacheRefresh> settings) {
-    return new CacheRefresher(cache, settings, clock, registry);
+    return new CacheRefresher(
+        cache, settings, clock, registry, CacheRefresher.DEFAULT_TICK_SECONDS, jitter);
   }
 
   private static Supplier<Graph> counting(Supplier<Graph> delegate, AtomicInteger calls) {
@@ -96,7 +107,7 @@ class CacheRefresherTest {
   }
 
   @Test
-  void keepsServingStaleWithinMaxStaleAndDropsItAfter() {
+  void retriesWithBackoffWithinTheStaleWindowAndDropsAtTheBound() {
     AtomicInteger calls = new AtomicInteger();
     cache.put(
         KEY,
@@ -108,26 +119,122 @@ class CacheRefresherTest {
             calls));
     CacheRefresher refresher = refresher(Map.of(TENANT, SETTINGS));
 
+    // The first failure at 50 s: metered, and the stale entry is still served.
     clock.advanceSeconds(50);
     refresher.refreshDue();
     assertThat(calls.get()).isEqualTo(1);
-    // The failure is metered, and the stale entry is still served.
     assertThat(registry.get(CacheRefresher.FAILURES_METER).tag("tenant", TENANT).counter().count())
         .isEqualTo(1);
     assertThat(cache.get(KEY)).hasValueSatisfying(g -> assertThat(onlyLiteral(g)).isEqualTo("old"));
 
-    // Within the stale-if-error window the refresh is not retried and the entry is still served.
-    clock.advanceSeconds(29);
+    // Backoff with jitter at its lower bound: the next attempt is 500 ms out, not on the next
+    // round immediately.
+    clock.advanceMillis(400);
     refresher.refreshDue();
     assertThat(calls.get()).isEqualTo(1);
-    assertThat(cache.get(KEY)).hasValueSatisfying(g -> assertThat(onlyLiteral(g)).isEqualTo("old"));
-    assertThat(registry.get(CacheRefresher.FAILURES_METER).tag("tenant", TENANT).counter().count())
-        .isEqualTo(1);
 
-    // After maxStaleSeconds (30 s after the failure at 50 s) the entry is dropped.
-    clock.advanceSeconds(1);
+    // At 50.5 s the backoff has elapsed: the refresh is retried within the stale window and fails
+    // again; the next delay doubles (cap 2 s, lower bound 1 s).
+    clock.advanceMillis(100);
     refresher.refreshDue();
+    assertThat(calls.get()).isEqualTo(2);
+    assertThat(cache.get(KEY)).hasValueSatisfying(g -> assertThat(onlyLiteral(g)).isEqualTo("old"));
+
+    // A round long after the last attempt retries once more (cap 4 s, lower bound 2 s, so the next
+    // attempt would fall at 81.9 s) and the stale entry is still served.
+    clock.advanceMillis(29_400);
+    refresher.refreshDue();
+    assertThat(calls.get()).isEqualTo(3);
+    assertThat(cache.get(KEY)).hasValueSatisfying(g -> assertThat(onlyLiteral(g)).isEqualTo("old"));
+
+    // At 80 s — maxStaleSeconds (30 s) after the first failure — the entry is dropped, even though
+    // the pending backoff attempt (81.9 s) would fall after the bound: the stale-if-error bound
+    // wins over the backoff.
+    clock.advanceMillis(100);
+    refresher.refreshDue();
+    assertThat(calls.get()).isEqualTo(3);
     assertThat(cache.get(KEY)).isEmpty();
+  }
+
+  @Test
+  void backoffIntervalsGrowAndResetOnASuccessfulReload() {
+    AtomicInteger calls = new AtomicInteger();
+    cache.put(
+        KEY,
+        graph("old"),
+        counting(
+            () -> {
+              int attempt = calls.get();
+              if (attempt <= 2 || attempt >= 4) {
+                throw new RuntimeException("store down");
+              }
+              return graph("new");
+            },
+            calls));
+    CacheRefresher refresher = refresher(Map.of(TENANT, SETTINGS));
+
+    // First failure at 50 s: backoff cap 1 s, lower bound 500 ms.
+    clock.advanceSeconds(50);
+    refresher.refreshDue();
+    assertThat(calls.get()).isEqualTo(1);
+    clock.advanceMillis(400);
+    refresher.refreshDue();
+    assertThat(calls.get()).isEqualTo(1);
+
+    // Second failure at 50.5 s: the interval grows — cap 2 s, lower bound 1 s.
+    clock.advanceMillis(100);
+    refresher.refreshDue();
+    assertThat(calls.get()).isEqualTo(2);
+    clock.advanceMillis(900);
+    refresher.refreshDue();
+    assertThat(calls.get()).isEqualTo(2);
+
+    // Third attempt at 51.5 s succeeds: the entry is fresh again and the backoff resets.
+    clock.advanceMillis(100);
+    refresher.refreshDue();
+    assertThat(calls.get()).isEqualTo(3);
+    assertThat(cache.get(KEY)).hasValueSatisfying(g -> assertThat(onlyLiteral(g)).isEqualTo("new"));
+
+    // The successful reload started a new freshness interval: the next window opens at 101.5 s.
+    clock.advanceMillis(49_900);
+    refresher.refreshDue();
+    assertThat(calls.get()).isEqualTo(3);
+
+    // The next failure at 101.5 s starts the backoff over at cap 1 s (lower bound 500 ms), not at
+    // the grown interval of the previous episode.
+    clock.advanceMillis(100);
+    refresher.refreshDue();
+    assertThat(calls.get()).isEqualTo(4);
+    clock.advanceMillis(400);
+    refresher.refreshDue();
+    assertThat(calls.get()).isEqualTo(4);
+    clock.advanceMillis(100);
+    refresher.refreshDue();
+    assertThat(calls.get()).isEqualTo(5);
+  }
+
+  @Test
+  void jitterStaysWithinBounds() {
+    // The capped delay doubles per consecutive failure and never exceeds maxBackoffSeconds.
+    long[] expectedCaps = {1, 2, 4, 8, 16, 32, 60, 60, 60, 60};
+    for (int failures = 1; failures <= expectedCaps.length; failures++) {
+      long capMillis = expectedCaps[failures - 1] * 1000;
+      long lowerMillis = capMillis / 2;
+      // The lower bound of the equal jitter.
+      assertThat(CacheRefresher.backoffMillis(failures, 60, () -> 0.0)).isEqualTo(lowerMillis);
+      // A draw approaching 1 reaches the cap.
+      assertThat(CacheRefresher.backoffMillis(failures, 60, () -> 0.999999)).isEqualTo(capMillis);
+      // Every draw stays within [cap/2, cap].
+      java.util.Random random = new java.util.Random(42);
+      for (int sample = 0; sample < 200; sample++) {
+        double draw = random.nextDouble();
+        assertThat(CacheRefresher.backoffMillis(failures, 60, () -> draw))
+            .isBetween(lowerMillis, capMillis);
+      }
+    }
+    // The cap is respected also when the exponential delay would exceed it.
+    assertThat(CacheRefresher.backoffMillis(20, 60, () -> 0.999999)).isEqualTo(60_000);
+    assertThat(CacheRefresher.backoffMillis(20, 60, () -> 0.0)).isEqualTo(30_000);
   }
 
   @Test

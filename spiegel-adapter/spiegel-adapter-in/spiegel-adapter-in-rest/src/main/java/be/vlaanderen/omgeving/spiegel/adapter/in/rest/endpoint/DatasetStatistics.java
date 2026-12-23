@@ -4,9 +4,13 @@ import be.vlaanderen.omgeving.spiegel.adapter.in.rest.configuration.DataSourceBi
 import be.vlaanderen.omgeving.spiegel.adapter.in.rest.configuration.TenantConfiguration;
 import be.vlaanderen.omgeving.spiegel.application.port.out.QueryResult;
 import be.vlaanderen.omgeving.spiegel.model.UserContext;
+import java.time.Clock;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.TimeUnit;
 import org.apache.commons.rdf.api.Literal;
 import org.apache.commons.rdf.api.RDFTerm;
 import org.apache.jena.rdf.model.Model;
@@ -14,6 +18,8 @@ import org.apache.jena.rdf.model.Property;
 import org.apache.jena.rdf.model.Resource;
 import org.apache.jena.vocabulary.RDF;
 import org.apache.jena.vocabulary.VOID;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /**
  * The derived statistics of a tenant's dataset (FR-HTML-15 derived structure, FR-META-01): the
@@ -21,11 +27,26 @@ import org.apache.jena.vocabulary.VOID;
  * source at the public access level, bounded, and cached for the boot (NFR-OPS-03 — deriving them
  * is costly on a large store, so they are computed once, not per request). When the data source
  * fails, the description is served without the derived statistics.
+ *
+ * <p>Since feature 056 (NFR-PERF-02 phase 2, ADR 0084) the same refresh-ahead mechanism as the
+ * description cache (feature 048, ADR 0075) applies to this second per-boot cache: when the tenant
+ * enables {@code cache-refresh}, a background round recomputes the statistics when they come within
+ * {@code refreshAheadSeconds} of their {@code ttlSeconds} expiry, so a request hits fresh
+ * statistics. A failed recomputation keeps serving the previous statistics (stale-if-error) and is
+ * not retried within the stale window; after {@code maxStaleSeconds} the statistics are dropped and
+ * the description is served without them, as before this feature — the next request then recomputes
+ * them synchronously, like any cache miss. Without {@code cache-refresh} nothing changes: the
+ * statistics are computed on the first request and live until the end of the boot.
  */
-public class DatasetStatistics {
+public class DatasetStatistics implements AutoCloseable {
 
   /** The maximum number of class or property partitions published (FR-HTML-15: bounded). */
   public static final int MAX_PARTITIONS = 100;
+
+  /** The default interval between two refresh rounds (feature 056): one second. */
+  public static final long DEFAULT_TICK_SECONDS = 1;
+
+  private static final Logger log = LoggerFactory.getLogger(DatasetStatistics.class);
 
   private static final String TRIPLES_QUERY = "SELECT (COUNT(*) AS ?count) WHERE { ?s ?p ?o }";
 
@@ -41,13 +62,40 @@ public class DatasetStatistics {
 
   private final TenantConfiguration tenant;
   private final DataSourceBinding binding;
+  private final Clock clock;
 
   /** The derived statistics of this boot; computed once, then served from memory. */
   private volatile Stats stats;
 
+  /**
+   * When the cached statistics were stored (feature 056); only meaningful when {@code stats} is.
+   */
+  private volatile long storedAtMillis;
+
+  /**
+   * The first failed background refresh of the current stale episode (feature 056); {@code null}
+   * while no refresh has failed.
+   */
+  private volatile Long failedAtMillis;
+
+  private ScheduledExecutorService scheduler;
+
   public DatasetStatistics(TenantConfiguration tenant, DataSourceBinding binding) {
+    this(tenant, binding, Clock.systemUTC());
+  }
+
+  /**
+   * Creates the statistics with the given clock (a manual clock in tests, so the background refresh
+   * can be tested without waiting).
+   *
+   * @param tenant the tenant, for the query policy and the cache-refresh settings
+   * @param binding the tenant's data source; {@code null} derives nothing
+   * @param clock the clock that times the cached statistics
+   */
+  public DatasetStatistics(TenantConfiguration tenant, DataSourceBinding binding, Clock clock) {
     this.tenant = tenant;
     this.binding = binding;
+    this.clock = clock;
   }
 
   /** A statistics object that derives nothing (no data source bound). */
@@ -68,7 +116,13 @@ public class DatasetStatistics {
     Stats computed = stats;
     if (computed == null) {
       computed = compute();
-      stats = computed;
+      if (computed != null) {
+        // A fresh computation starts a new freshness interval and clears a previous refresh
+        // failure (feature 056, ADR 0084).
+        stats = computed;
+        storedAtMillis = clock.millis();
+        failedAtMillis = null;
+      }
     }
     if (computed == null) {
       return;
@@ -117,14 +171,137 @@ public class DatasetStatistics {
       return null;
     }
     try {
-      Long triples =
-          countOf(
-              select(TRIPLES_QUERY).stream().findFirst().map(row -> row.get("count")).orElse(null));
-      List<Map<String, RDFTerm>> classes = select(CLASS_PARTITIONS_QUERY);
-      List<Map<String, RDFTerm>> properties = select(PROPERTY_PARTITIONS_QUERY);
-      return new Stats(triples, classes, properties);
+      return queryStatistics();
     } catch (Exception e) {
       return null;
+    }
+  }
+
+  /** Queries the statistics; throws when the data source fails. */
+  private Stats queryStatistics() {
+    Long triples =
+        countOf(
+            select(TRIPLES_QUERY).stream().findFirst().map(row -> row.get("count")).orElse(null));
+    List<Map<String, RDFTerm>> classes = select(CLASS_PARTITIONS_QUERY);
+    List<Map<String, RDFTerm>> properties = select(PROPERTY_PARTITIONS_QUERY);
+    return new Stats(triples, classes, properties);
+  }
+
+  /**
+   * Whether the background refresh runs: a tenant that enables {@code cache-refresh}, with a data
+   * source.
+   */
+  private boolean refreshEnabled() {
+    return tenant != null
+        && binding != null
+        && tenant.cacheRefresh() != null
+        && tenant.cacheRefresh().enabled();
+  }
+
+  /**
+   * Starts the background refresh on a new daemon thread (feature 056, ADR 0084); no-op when the
+   * tenant does not enable {@code cache-refresh} or has no data source, so nothing changes for a
+   * deployment that configures none.
+   */
+  public void start() {
+    if (!refreshEnabled()) {
+      return;
+    }
+    start(
+        Executors.newSingleThreadScheduledExecutor(
+            runnable -> {
+              Thread thread = new Thread(runnable, "spiegel-dataset-statistics-refresh");
+              thread.setDaemon(true);
+              return thread;
+            }));
+  }
+
+  /**
+   * Starts the background refresh on the given scheduler (a fake or manual one in tests, so no real
+   * waiting is needed); no-op when the refresh is not enabled.
+   */
+  public void start(ScheduledExecutorService scheduler) {
+    if (!refreshEnabled()) {
+      return;
+    }
+    this.scheduler = scheduler;
+    scheduler.scheduleWithFixedDelay(
+        this::refreshDueSafely, DEFAULT_TICK_SECONDS, DEFAULT_TICK_SECONDS, TimeUnit.SECONDS);
+  }
+
+  /**
+   * One refresh round (feature 056, ADR 0084): recomputes the cached statistics when they come
+   * within {@code refreshAheadSeconds} of their {@code ttlSeconds} expiry, so a request hits fresh
+   * statistics. A failed recomputation keeps serving the previous statistics (stale-if-error) and
+   * is not retried within the stale window; after {@code maxStaleSeconds} the statistics are
+   * dropped and the description is served without them, as before this feature. Called by the
+   * scheduler on each tick; public so a test can invoke it directly with a manual clock, without
+   * waiting. Does nothing when the refresh is disabled or no statistics are cached yet (the first
+   * request computes them).
+   */
+  public void refreshDue() {
+    if (!refreshEnabled()) {
+      return;
+    }
+    TenantConfiguration.CacheRefresh refresh = tenant.cacheRefresh();
+    long now = clock.millis();
+    if (stats == null) {
+      return;
+    }
+    Long failedAt = failedAtMillis;
+    if (failedAt != null) {
+      // Stale-if-error: the previous statistics may be served up to maxStaleSeconds after the
+      // failed refresh, then they are dropped. No retry within the window.
+      if (now >= failedAt + refresh.maxStaleSeconds() * 1000) {
+        stats = null;
+        failedAtMillis = null;
+        log.debug(
+            "Dropped the stale dataset statistics of tenant {} after a failed refresh",
+            tenant.id());
+      }
+      return;
+    }
+    long refreshFrom =
+        storedAtMillis + (refresh.ttlSeconds() - refresh.refreshAheadSeconds()) * 1000;
+    if (now < refreshFrom) {
+      return;
+    }
+    try {
+      Stats fresh = queryStatistics();
+      stats = fresh;
+      storedAtMillis = now;
+      log.debug(
+          "Background refresh of the dataset statistics of tenant {} stored fresh statistics",
+          tenant.id());
+    } catch (RuntimeException failure) {
+      // Stale-if-error: keep the previous statistics, mark the first failure (the bound does not
+      // move) and log; the next request still sees the previous statistics.
+      if (failedAtMillis == null) {
+        failedAtMillis = now;
+      }
+      log.warn(
+          "Background refresh of the dataset statistics of tenant {} failed; the stale statistics"
+              + " may be served for at most {} more seconds: {}",
+          tenant.id(),
+          refresh.maxStaleSeconds(),
+          failure.toString());
+    }
+  }
+
+  /** One refresh round that never throws: a failing round must not suppress the next ticks. */
+  private void refreshDueSafely() {
+    try {
+      refreshDue();
+    } catch (RuntimeException failure) {
+      log.warn("Background dataset statistics refresh round failed: {}", failure.toString());
+    }
+  }
+
+  /** Stops the background refresh. */
+  @Override
+  public void close() {
+    if (scheduler != null) {
+      scheduler.shutdown();
     }
   }
 

@@ -319,13 +319,17 @@ spiegel:
       # reloads it refresh-ahead-seconds before that expiry (default 30), so a request hits a
       # fresh cache entry and never waits for the store. When a reload fails, the stale entry may
       # be served for up to max-stale-seconds after the failure (default 60, stale-if-error) and
-      # is dropped after; the failure is logged and metered. All settings may be omitted, in which
-      # case the refresh is disabled and the cache behaves exactly as before.
+      # is dropped after; the failure is logged and metered. A failed reload is retried within the
+      # stale window: the next attempt is delayed exponentially, with jitter, up to
+      # max-backoff-seconds (default 60), and a successful reload resets the backoff (feature 056,
+      # ADR 0084). All settings may be omitted, in which case the refresh is disabled and the cache
+      # behaves exactly as before.
       # cache-refresh:
       #   enabled: true
       #   ttl-seconds: 300
       #   refresh-ahead-seconds: 30
       #   max-stale-seconds: 60
+      #   max-backoff-seconds: 60
       # Federated query editor (feature 052, FR-HTML-08 phase 3, ADR 0025; phase 4 feature 055,
       # ADR 0083): when enabled, this domain serves an editor page at /editor — a SPARQL query
       # textarea and a results area, wired to Comunica in the visitor's browser for client-side

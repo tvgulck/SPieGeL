@@ -82,17 +82,18 @@ class ApplicationConfigCacheRefreshTest {
   @Test
   void mapsTheConfiguredValues() {
     TenantConfiguration.CacheRefresh cacheRefresh =
-        map(tenantWith(new TenantProperties.CacheRefreshProperties(true, 120L, 15L, 45L)));
+        map(tenantWith(new TenantProperties.CacheRefreshProperties(true, 120L, 15L, 45L, 90L)));
     assertThat(cacheRefresh.enabled()).isTrue();
     assertThat(cacheRefresh.ttlSeconds()).isEqualTo(120);
     assertThat(cacheRefresh.refreshAheadSeconds()).isEqualTo(15);
     assertThat(cacheRefresh.maxStaleSeconds()).isEqualTo(45);
+    assertThat(cacheRefresh.maxBackoffSeconds()).isEqualTo(90);
   }
 
   @Test
   void appliesTheDefaultsForTheSettingsTheTenantOmits() {
     TenantConfiguration.CacheRefresh cacheRefresh =
-        map(tenantWith(new TenantProperties.CacheRefreshProperties(true, null, null, null)));
+        map(tenantWith(new TenantProperties.CacheRefreshProperties(true, null, null, null, null)));
     assertThat(cacheRefresh.enabled()).isTrue();
     assertThat(cacheRefresh.ttlSeconds())
         .isEqualTo(TenantConfiguration.CacheRefresh.DEFAULT_TTL_SECONDS);
@@ -100,6 +101,8 @@ class ApplicationConfigCacheRefreshTest {
         .isEqualTo(TenantConfiguration.CacheRefresh.DEFAULT_REFRESH_AHEAD_SECONDS);
     assertThat(cacheRefresh.maxStaleSeconds())
         .isEqualTo(TenantConfiguration.CacheRefresh.DEFAULT_MAX_STALE_SECONDS);
+    assertThat(cacheRefresh.maxBackoffSeconds())
+        .isEqualTo(TenantConfiguration.CacheRefresh.DEFAULT_MAX_BACKOFF_SECONDS);
   }
 
   @Test
@@ -107,13 +110,26 @@ class ApplicationConfigCacheRefreshTest {
     assertThatIllegalArgumentException()
         .isThrownBy(
             () ->
-                map(tenantWith(new TenantProperties.CacheRefreshProperties(true, 60L, 60L, 30L))));
-    assertThatIllegalArgumentException()
-        .isThrownBy(
-            () -> map(tenantWith(new TenantProperties.CacheRefreshProperties(true, 0L, 10L, 30L))));
+                map(
+                    tenantWith(
+                        new TenantProperties.CacheRefreshProperties(true, 60L, 60L, 30L, 60L))));
     assertThatIllegalArgumentException()
         .isThrownBy(
             () ->
-                map(tenantWith(new TenantProperties.CacheRefreshProperties(true, 60L, 10L, -1L))));
+                map(
+                    tenantWith(
+                        new TenantProperties.CacheRefreshProperties(true, 0L, 10L, 30L, 60L))));
+    assertThatIllegalArgumentException()
+        .isThrownBy(
+            () ->
+                map(
+                    tenantWith(
+                        new TenantProperties.CacheRefreshProperties(true, 60L, 10L, -1L, 60L))));
+    assertThatIllegalArgumentException()
+        .isThrownBy(
+            () ->
+                map(
+                    tenantWith(
+                        new TenantProperties.CacheRefreshProperties(true, 60L, 10L, 30L, 0L))));
   }
 }

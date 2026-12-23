@@ -443,10 +443,11 @@ public class ApplicationConfig {
 
   /**
    * Maps the tenant's background cache-refresh settings (NFR-PERF-02, feature 048, phase 1, ADR
-   * 0075) to the web adapter's type; disabled when the tenant configures none, with the shared
-   * defaults for the settings it omits. An invalid setting (a non-positive time-to-live, a
-   * refresh-ahead that is not smaller than the time-to-live, a negative stale bound) fails the boot
-   * here, at the mapping, like an invalid layout rule.
+   * 0075; phase 2, feature 056, ADR 0084) to the web adapter's type; disabled when the tenant
+   * configures none, with the shared defaults for the settings it omits. An invalid setting (a
+   * non-positive time-to-live, a refresh-ahead that is not smaller than the time-to-live, a
+   * negative stale bound, a non-positive maximum backoff) fails the boot here, at the mapping, like
+   * an invalid layout rule.
    */
   private static TenantConfiguration.CacheRefresh cacheRefreshOf(TenantProperties tenant) {
     TenantProperties.CacheRefreshProperties cacheRefresh = tenant.cacheRefresh();
@@ -463,7 +464,10 @@ public class ApplicationConfig {
             : TenantConfiguration.CacheRefresh.DEFAULT_REFRESH_AHEAD_SECONDS,
         cacheRefresh.maxStaleSeconds() != null
             ? cacheRefresh.maxStaleSeconds()
-            : TenantConfiguration.CacheRefresh.DEFAULT_MAX_STALE_SECONDS);
+            : TenantConfiguration.CacheRefresh.DEFAULT_MAX_STALE_SECONDS,
+        cacheRefresh.maxBackoffSeconds() != null
+            ? cacheRefresh.maxBackoffSeconds()
+            : TenantConfiguration.CacheRefresh.DEFAULT_MAX_BACKOFF_SECONDS);
   }
 
   /**
