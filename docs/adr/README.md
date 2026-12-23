@@ -111,3 +111,5 @@ Use [`template.md`](template.md) for new records.
 | [0103](0103-file-reader-convergence.md) | The mirror file readers converge on one threshold-based reading mechanism, and large classpath: resources are streamed too | Accepted |
 | [0104](0104-trino-id-casts.md) | A numeric Trino id column declares an explicit cast in the mapping | Accepted |
 | [0105](0105-web-refresh-parallel.md) | Parallel and prioritised web-adapter refreshes, phase 5 of the background refresh | Accepted |
+| [0106](0106-dutch-interface-texts.md) | The default language renders Dutch: the nl bundle of the interface texts ships, and the pages negotiated in nl show Dutch words on purpose | Accepted |
+| [0107](0107-json-on-disk-subject-index.md) | The streaming strategy's subject index lives on disk, so memory no longer grows with the number of distinct subjects | Accepted |

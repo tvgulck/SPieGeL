@@ -198,6 +198,8 @@ nav:
       - "0103 The mirror file readers converge on one threshold-based reading mechanism, and large classpath: resources are streamed too": adr/0103-file-reader-convergence.md
       - 0104 A numeric Trino id column declares an explicit cast in the mapping: adr/0104-trino-id-casts.md
       - 0105 Parallel and prioritised web-adapter refreshes, phase 5 of the background refresh: adr/0105-web-refresh-parallel.md
+      - "0106 The default language renders Dutch: the nl bundle of the interface texts ships, and the pages negotiated in nl show Dutch words on purpose": adr/0106-dutch-interface-texts.md
+      - 0107 The streaming strategy's subject index lives on disk, so memory no longer grows with the number of distinct subjects: adr/0107-json-on-disk-subject-index.md
       - Template: adr/template.md
   - Specifications:
       - 001 Dereference a resource as RDF:
@@ -356,3 +358,7 @@ nav:
           - Specification: specs/076-trino-id-casts/spec.md
       - 077 Parallel and prioritised web-adapter refreshes (NFR-PERF-02, phase 5):
           - Specification: specs/077-web-refresh-parallel/spec.md
+      - 078 Dutch interface texts — the `nl` bundle the product owner chose (FR-HTML-12, ADR 0106):
+          - Specification: specs/078-dutch-interface-texts/spec.md
+      - 079 An on-disk subject index for large JSON dumps (FR-DS-02, phase 3):
+          - Specification: specs/079-json-on-disk-index/spec.md
