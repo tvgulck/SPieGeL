@@ -355,6 +355,24 @@ the follow-up base ec22930 ran 1336 tests, all green, 0 failures/errors, 16 skip
 1344 tests, all green, 0 failures/errors, 16 skipped (`ConfigurationValidatorTest` 104 → 112). The
 other deliberate 087 deviations are unchanged.
 
+- **Follow-up A5 — untranslated `ARQException` now answers 400 (fixed).** The re-review (§7)
+  recorded that a client value which cannot be bound into the query template — Jena's injection
+  guard refusing the term, for example a `>` in a client path segment bound as an IRI — raised an
+  untranslated `ARQException` inside `substituteBindings` and surfaced as a 500 rather than a
+  client 400. Fixed on branch `fix/arq-exception-to-400`: the repository translates the
+  binding-step `ARQException` into `InvalidQueryBindingException` (new, `spiegel-model`) and
+  `ContentNegotiationProblemHandler` answers it with the existing `400` `invalid-request` problem;
+  only the binding step is wrapped, so a malformed server template (`QueryParseException`, 500) and
+  endpoint failures (`SourceException`/`SourceTimeoutException`, 502/504) keep their mappings, and
+  the query is never run. Red-first and preservation are pinned by
+  `SparqlEndpointRepositoryTest.aPathValueWithAnIriBreakoutCharacterIsReportedAsAnInvalidQueryBinding`,
+  `aMalformedServerTemplateIsNotTranslatedIntoAClientError` and `InvalidQueryBindingIntegrationTest`.
+  **Residual risk (reported, not fixed):** for the shipped templates, which embed every path
+  variable in the resource URI, a raw `>` is refused earlier by `URI.create` in the endpoint handler
+  (`IllegalArgumentException` → 500) before the binding layer, and the default `StrictHttpFirewall`
+  refuses the percent-encoded `%3E`; fixing that earlier refusal means editing the endpoint handler
+  — a separate follow-up.
+
 **Open cell — AC-2.4 (emission order) is not implemented.** The criterion asks `HydraListPage.render`
 and the HTML `collectionView` to show members in the order the query emitted them, on the assumption
 that the shipped templates emit IRI order so their answers would not change. That assumption does

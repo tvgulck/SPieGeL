@@ -280,3 +280,32 @@ Follow-up after central integration (the residual LOW-5 of the second re-review,
   skipped (`ConfigurationValidatorTest` 104 → 112, bootstrap module 296 → 304; the totals differ
   from the 1278 of the round-2 note because central integration brought in further work, among it
   the feature 088 ontop tests). The other deliberate 087 deviations are unchanged.
+
+**Follow-up A5 (security re-review residual) — an unbindable request value now answers 400, not
+500.** The re-review (§7) recorded that a client value which cannot be bound into the query
+template — Jena's injection guard refusing the term, for example a `>` in a client path segment
+bound as an IRI — raised an untranslated `org.apache.jena.sparql.ARQException` inside
+`substituteBindings` and surfaced as a 500 rather than a client 400. Fixed on branch
+`fix/arq-exception-to-400`: `SparqlEndpointRepository.executeConstructQuery` now translates the
+`ARQException` raised by the parameterized binding step into `InvalidQueryBindingException` (new,
+`spiegel-model`), and `ContentNegotiationProblemHandler` answers it with the existing `400`
+problem type `invalid-request` (FR-4, ADR 0016). Only the binding step is wrapped, so a malformed
+server-side query template still fails at parsing as a `QueryParseException` (500) and a failure of
+the endpoint itself is still translated to `SourceException`/`SourceTimeoutException` (502/504) —
+no unrelated server failure is swallowed; Jena's guard still refuses the term and the query is
+never parsed or run. Red-first: `SparqlEndpointRepositoryTest.aPathValueWithAnIriBreakoutCharacterIsReportedAsAnInvalidQueryBinding`
+failed on the pre-fix repository with the raw `ARQException`, and
+`InvalidQueryBindingIntegrationTest.aPathSegmentWithAnIriBreakoutCharacterAnswers400InvalidRequest`
+failed with a 500 before the advice mapping existed; preservation is pinned by
+`aMalformedServerTemplateIsNotTranslatedIntoAClientError` (repository) and
+`aRawArqExceptionReachingTheWebLayerStillAnswers500`, `aServerTemplateParseFailureStillAnswers500`
+and `aSourceFailureStillAnswers502` (web). This follow-up adds 2 repository tests
+(`SparqlEndpointRepositoryTest` 17→19, sparqlendpoint adapter 61→63) and a 4-test
+`InvalidQueryBindingIntegrationTest` (REST adapter 592→596 on this integration base); the full
+Java 21 reactor is green (0 failures/errors). **Residual risk, reported not fixed:** for the
+shipped document/collection templates, which embed every path variable in the resource URI, a raw
+`>` is already refused earlier by `URI.create` in the endpoint handler (`IllegalArgumentException`
+→ 500) before the binding layer is reached, and the default `StrictHttpFirewall` refuses the
+percent-encoded form `%3E`; the binding-layer route fixed here is reachable when the resource URI
+stays clean. Addressing that earlier `URI.create` refusal means editing the endpoint handler,
+outside this change's ownership — recommended as a separate follow-up.
