@@ -88,6 +88,30 @@ spiegel:
     #       - column: population
     #         predicate: "https://example.org/ns/population"
     #         datatype: "http://www.w3.org/2001/XMLSchema#integer"
+    # JSON file as a read-only Linked Data source (feature 045, FR-DS-02, phase 1). Like the CSV
+    # source, the file is read into memory at boot; url is a file path or a classpath: location.
+    # The json-mapping's rows-pointer is a JSONPointer to the array holding the records, the
+    # subject-template renders the subject IRI of every record — {pointer} placeholders hold the
+    # record's value at that JSONPointer — and each pointer mapping turns a present, non-empty
+    # value node into a literal triple, optionally with a datatype or a language tag (never both).
+    # Point a tenant's default-data-source at this source to publish it.
+    # json-store:
+    #   kind: json
+    #   url: classpath:/data/json-store.json
+    #   json-mapping:
+    #     rows-pointer: /items
+    #     subject-template: "https://example.org/id/{/code}"
+    #     mappings:
+    #       - pointer: /code
+    #         predicate: "https://example.org/ns/code"
+    #       - pointer: /name
+    #         predicate: "http://www.w3.org/2000/01/rdf-schema#label"
+    #         language: en
+    #       - pointer: /population
+    #         predicate: "https://example.org/ns/population"
+    #         datatype: "http://www.w3.org/2001/XMLSchema#integer"
+    #       - pointer: /capital/name
+    #         predicate: "https://example.org/ns/capital"
   tenants:
     omgeving:
       base: https://data.omgeving.vlaanderen.be

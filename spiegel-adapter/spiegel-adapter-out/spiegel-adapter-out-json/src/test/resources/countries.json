@@ -1,0 +1,31 @@
+{
+  "items": [
+    {
+      "code": "BE",
+      "name": "Belgie",
+      "population": 11700000,
+      "note": "",
+      "capital": { "name": "Brussel" }
+    },
+    {
+      "code": "NL",
+      "name": "Nederland",
+      "population": 18000000,
+      "note": "Low lands",
+      "capital": { "name": "Amsterdam" }
+    },
+    {
+      "code": "FR",
+      "name": "Frankrijk",
+      "population": 68000000,
+      "capital": { "name": "Parijs" }
+    },
+    {
+      "code": "DE",
+      "name": "Duitsland",
+      "population": 84000000,
+      "note": "",
+      "capital": { "name": "Berlijn" }
+    }
+  ]
+}

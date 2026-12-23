@@ -92,16 +92,21 @@ public class ConfigurationValidator {
     }
     dataSources.forEach(
         (name, dataSource) -> {
-          if (!"sparql".equals(dataSource.kind()) && !"csv".equals(dataSource.kind())) {
+          if (!"sparql".equals(dataSource.kind())
+              && !"csv".equals(dataSource.kind())
+              && !"json".equals(dataSource.kind())) {
             violations.add(
                 "data source '"
                     + name
                     + "' has unsupported kind '"
                     + dataSource.kind()
-                    + "': only 'sparql' and 'csv' are supported");
+                    + "': only 'sparql', 'csv' and 'json' are supported");
           }
           if ("csv".equals(dataSource.kind())) {
             validateCsvMapping(name, dataSource, violations);
+          }
+          if ("json".equals(dataSource.kind())) {
+            validateJsonMapping(name, dataSource, violations);
           }
           if (dataSource.levelCredentialKeys() != null) {
             for (String level : dataSource.levelCredentialKeys().keySet()) {
@@ -161,6 +166,49 @@ public class ConfigurationValidator {
             prefix
                 + "csv column '"
                 + column.column()
+                + "' has both datatype and language (FR-DS-02)");
+      }
+    }
+  }
+
+  /**
+   * Validates the pointer-to-predicate mapping of a {@code json} data source (feature 045,
+   * FR-DS-02): a rows pointer, a subject template and at least one pointer mapping, each with a
+   * pointer and a predicate, and a literal that is either typed or language-tagged, never both.
+   */
+  private static void validateJsonMapping(
+      String name, DataSourceProperties dataSource, List<String> violations) {
+    String prefix = "data source '" + name + "': ";
+    DataSourceProperties.JsonMapping mapping = dataSource.jsonMapping();
+    if (mapping == null) {
+      violations.add(prefix + "kind json requires a json-mapping (FR-DS-02)");
+      return;
+    }
+    if (mapping.rowsPointer() == null || mapping.rowsPointer().isBlank()) {
+      violations.add(prefix + "the json-mapping has no rows-pointer (FR-DS-02)");
+    }
+    if (mapping.subjectTemplate() == null || mapping.subjectTemplate().isBlank()) {
+      violations.add(prefix + "the json-mapping has no subject-template (FR-DS-02)");
+    }
+    if (mapping.mappings().isEmpty()) {
+      violations.add(prefix + "the json-mapping has no pointer mappings (FR-DS-02)");
+    }
+    for (DataSourceProperties.PointerMapping pointer : mapping.mappings()) {
+      if (pointer.pointer() == null || pointer.pointer().isBlank()) {
+        violations.add(prefix + "a json pointer mapping has no pointer (FR-DS-02)");
+      }
+      if (pointer.predicate() == null || pointer.predicate().isBlank()) {
+        violations.add(
+            prefix + "json pointer '" + pointer.pointer() + "' has no predicate (FR-DS-02)");
+      }
+      if (pointer.datatype() != null
+          && !pointer.datatype().isBlank()
+          && pointer.language() != null
+          && !pointer.language().isBlank()) {
+        violations.add(
+            prefix
+                + "json pointer '"
+                + pointer.pointer()
                 + "' has both datatype and language (FR-DS-02)");
       }
     }

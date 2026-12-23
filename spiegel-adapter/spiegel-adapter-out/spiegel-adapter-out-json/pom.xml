@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+
+    <parent>
+        <groupId>be.vlaanderen.omgeving.spiegel</groupId>
+        <artifactId>spiegel-adapter-out</artifactId>
+        <version>0.1.1-SNAPSHOT</version>
+    </parent>
+
+    <artifactId>spiegel-adapter-out-json</artifactId>
+    <name>SPieGeL :: JSON adapter</name>
+    <description>ResourceRepository over a read-only JSON file with a declarative pointer-to-predicate mapping (FR-DS-02).</description>
+
+    <dependencies>
+        <dependency>
+            <groupId>be.vlaanderen.omgeving.spiegel</groupId>
+            <artifactId>spiegel-application</artifactId>
+            <version>${project.version}</version>
+        </dependency>
+
+        <!-- External: Jackson 3 (tools.jackson), the version managed by the Spring Boot BOM that
+             the parent pom inherits; the same Jackson the web adapter already uses. -->
+        <dependency>
+            <groupId>tools.jackson.core</groupId>
+            <artifactId>jackson-databind</artifactId>
+        </dependency>
+    </dependencies>
+
+</project>

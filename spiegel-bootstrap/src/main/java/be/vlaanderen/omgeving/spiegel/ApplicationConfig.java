@@ -6,6 +6,8 @@ import be.vlaanderen.omgeving.spiegel.adapter.in.rest.configuration.TenantConfig
 import be.vlaanderen.omgeving.spiegel.adapter.in.rest.configuration.WebAdapterConfiguration;
 import be.vlaanderen.omgeving.spiegel.adapter.out.csv.repository.CsvColumnMapping;
 import be.vlaanderen.omgeving.spiegel.adapter.out.csv.repository.CsvResourceRepository;
+import be.vlaanderen.omgeving.spiegel.adapter.out.json.repository.JsonPointerMapping;
+import be.vlaanderen.omgeving.spiegel.adapter.out.json.repository.JsonResourceRepository;
 import be.vlaanderen.omgeving.spiegel.adapter.out.sparqlendpoint.repository.SparqlEndpointRepository;
 import be.vlaanderen.omgeving.spiegel.adapter.out.sparqlendpoint.repository.SparqlQueryPort;
 import be.vlaanderen.omgeving.spiegel.adapter.out.sparqlendpoint.repository.SparqlSearchPort;
@@ -642,6 +644,9 @@ public class ApplicationConfig {
     if ("csv".equals(dataSource.kind())) {
       return csvRepository(dataSource);
     }
+    if ("json".equals(dataSource.kind())) {
+      return jsonRepository(dataSource);
+    }
     return new SparqlEndpointRepository(
         dataSource.url(),
         null,
@@ -673,6 +678,31 @@ public class ApplicationConfig {
                             column.language()))
                 .toList();
     return new CsvResourceRepository(dataSource.url(), subjectTemplate, columns);
+  }
+
+  /**
+   * Maps the YAML mapping of a {@code json} data source (feature 045, FR-DS-02) to the JSON
+   * adapter's own configuration type (ADR 0028, decision 4) and builds its repository. The file is
+   * read into memory here, at boot: a missing or unreadable file, or a rows pointer that does not
+   * point to an array, fails the boot.
+   */
+  private static JsonResourceRepository jsonRepository(DataSourceProperties dataSource) {
+    DataSourceProperties.JsonMapping mapping = dataSource.jsonMapping();
+    String rowsPointer = mapping != null ? mapping.rowsPointer() : null;
+    String subjectTemplate = mapping != null ? mapping.subjectTemplate() : null;
+    List<JsonPointerMapping> pointers =
+        mapping == null
+            ? List.of()
+            : mapping.mappings().stream()
+                .map(
+                    pointer ->
+                        new JsonPointerMapping(
+                            pointer.pointer(),
+                            pointer.predicate(),
+                            pointer.datatype(),
+                            pointer.language()))
+                .toList();
+    return new JsonResourceRepository(dataSource.url(), rowsPointer, subjectTemplate, pointers);
   }
 
   /**

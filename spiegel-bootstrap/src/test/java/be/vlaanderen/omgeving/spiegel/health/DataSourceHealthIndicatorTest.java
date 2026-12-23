@@ -37,7 +37,8 @@ class DataSourceHealthIndicatorTest {
     return new SpiegelProperties(
         Map.of(
             "store",
-            new DataSourceProperties("sparql", url, null, Duration.ofSeconds(10), null, null)),
+            new DataSourceProperties(
+                "sparql", url, null, Duration.ofSeconds(10), null, null, null)),
         Map.of(),
         java.util.List.of(),
         null);
@@ -78,7 +79,7 @@ class DataSourceHealthIndicatorTest {
 
   private SpiegelProperties csvProperties(URI url) {
     return new SpiegelProperties(
-        Map.of("store", new DataSourceProperties("csv", url, null, null, null, null)),
+        Map.of("store", new DataSourceProperties("csv", url, null, null, null, null, null)),
         Map.of(),
         java.util.List.of(),
         null);
@@ -100,6 +101,51 @@ class DataSourceHealthIndicatorTest {
     URI url = dir.resolve("missing.csv").toUri();
 
     Health health = new DataSourceHealthIndicator(csvProperties(url)).health();
+
+    assertThat(health.getStatus()).isEqualTo(Status.DOWN);
+    assertThat(health.getDetails()).containsEntry("store", "DOWN");
+  }
+
+  private SpiegelProperties jsonProperties(URI url, String rowsPointer) {
+    DataSourceProperties.JsonMapping mapping =
+        new DataSourceProperties.JsonMapping(
+            rowsPointer, "https://example.org/id/{/code}", java.util.List.of());
+    return new SpiegelProperties(
+        Map.of("store", new DataSourceProperties("json", url, null, null, null, null, mapping)),
+        Map.of(),
+        java.util.List.of(),
+        null);
+  }
+
+  @Test
+  void upWhenTheJsonFileIsReadable(@TempDir java.nio.file.Path dir) throws Exception {
+    java.nio.file.Path json = dir.resolve("store.json");
+    java.nio.file.Files.writeString(json, "{\"items\":[{\"code\":\"BE\"}]}");
+
+    Health health = new DataSourceHealthIndicator(jsonProperties(json.toUri(), "/items")).health();
+
+    assertThat(health.getStatus()).isEqualTo(Status.UP);
+    assertThat(health.getDetails()).containsEntry("store", "UP");
+  }
+
+  @Test
+  void downWhenTheJsonFileIsMissing(@TempDir java.nio.file.Path dir) {
+    URI url = dir.resolve("missing.json").toUri();
+
+    Health health = new DataSourceHealthIndicator(jsonProperties(url, "/items")).health();
+
+    assertThat(health.getStatus()).isEqualTo(Status.DOWN);
+    assertThat(health.getDetails()).containsEntry("store", "DOWN");
+  }
+
+  @Test
+  void downWhenTheJsonRowsPointerDoesNotPointToAnArray(@TempDir java.nio.file.Path dir)
+      throws Exception {
+    java.nio.file.Path json = dir.resolve("store.json");
+    java.nio.file.Files.writeString(json, "{\"items\":[{\"code\":\"BE\"}]}");
+
+    Health health =
+        new DataSourceHealthIndicator(jsonProperties(json.toUri(), "/nonexistent")).health();
 
     assertThat(health.getStatus()).isEqualTo(Status.DOWN);
     assertThat(health.getDetails()).containsEntry("store", "DOWN");
