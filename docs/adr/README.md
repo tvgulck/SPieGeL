@@ -96,3 +96,8 @@ Use [`template.md`](template.md) for new records.
 | [0088](0088-withdrawn-resources.md) | A withdrawn or ended resource keeps its description, with a status banner and a successor link | Accepted (amends [0038](0038-moves-and-removals-are-data-on-the-resource-answered-with-301-and-410.md)) |
 | [0089](0089-hash-uri-fragments.md) | Hash URIs phase 2 — a document with all its fragments, found by the start of their URI | Accepted |
 | [0090](0090-async-event-publisher.md) | Asynchronous event delivery with bounded retry, phase 2 of the event publisher | Accepted |
+| [0091](0091-postgres-connection-pooling.md) | PostgreSQL connections come from a small JDK-only pool with module-local defaults | Accepted |
+| [0092](0092-trino-connection-pooling.md) | Trino connections are pooled in a small JDK-only pool with module-local documented defaults | Accepted |
+| [0093](0093-csv-large-file-reader.md) | A CSV file beyond the in-memory threshold is streamed instead of held in memory | Accepted |
+| [0094](0094-json-large-file-reader.md) | A JSON file beyond the in-memory threshold is streamed through a byte-offset index instead of held in memory | Accepted |
+| [0095](0095-head-remaining-endpoints.md) | Verify the exact Content-Length of HEAD on the remaining endpoints | Accepted |

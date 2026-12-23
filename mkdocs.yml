@@ -183,6 +183,11 @@ nav:
       - 0088 A withdrawn or ended resource keeps its description, with a status banner and a successor link: adr/0088-withdrawn-resources.md
       - 0089 Hash URIs phase 2 — a document with all its fragments, found by the start of their URI: adr/0089-hash-uri-fragments.md
       - 0090 Asynchronous event delivery with bounded retry, phase 2 of the event publisher: adr/0090-async-event-publisher.md
+      - 0091 PostgreSQL connections come from a small JDK-only pool with module-local defaults: adr/0091-postgres-connection-pooling.md
+      - 0092 Trino connections are pooled in a small JDK-only pool with module-local documented defaults: adr/0092-trino-connection-pooling.md
+      - 0093 A CSV file beyond the in-memory threshold is streamed instead of held in memory: adr/0093-csv-large-file-reader.md
+      - 0094 A JSON file beyond the in-memory threshold is streamed through a byte-offset index instead of held in memory: adr/0094-json-large-file-reader.md
+      - 0095 Verify the exact Content-Length of HEAD on the remaining endpoints: adr/0095-head-remaining-endpoints.md
       - Template: adr/template.md
   - Specifications:
       - 001 Dereference a resource as RDF:
@@ -311,3 +316,13 @@ nav:
           - Specification: specs/061-hash-uri-fragments/spec.md
       - 062 Asynchronous event delivery with retry (FR-ES-01, phase 2 write side):
           - Specification: specs/062-async-event-publisher/spec.md
+      - 063 PostgreSQL connection pooling (FR-DS-02, ADR 0091):
+          - Specification: specs/063-postgres-pooling/spec.md
+      - 064 Trino connection pooling (FR-DS-02, phase 2):
+          - Specification: specs/064-trino-pooling/spec.md
+      - 065 A streaming reader for large CSV files (FR-DS-02, phase 3):
+          - Specification: specs/065-csv-large-files/spec.md
+      - 066 A streaming reader for large JSON files (FR-DS-02, phase 3):
+          - Specification: specs/066-json-large-files/spec.md
+      - 067 HEAD with the exact Content-Length on the remaining endpoints (FR-CN-09):
+          - Specification: specs/067-head-remaining-endpoints/spec.md
