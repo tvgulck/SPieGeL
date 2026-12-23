@@ -8,12 +8,17 @@ import java.util.Optional;
 import java.util.Properties;
 
 /**
- * Opens plain JDBC connections to a Trino data source (feature 049, FR-DS-02, phase 1): no ORM, no
- * connection pooling beyond what {@link DriverManager} gives by default. The read-only credentials
- * come from the platform's secret store (ADR 0028, decision 6): the data source's {@code
- * credential-key} resolves to a {@code username:password} secret, supplied to the driver as the
- * {@code user} and {@code password} properties. Without a key, or when the key resolves to nothing,
- * the connection is opened with no credentials (e.g. a local Trino with no authentication).
+ * Opens plain JDBC connections to a Trino data source (feature 049, FR-DS-02, phase 1). The
+ * read-only credentials come from the platform's secret store (ADR 0028, decision 6): the data
+ * source's {@code credential-key} resolves to a {@code username:password} secret, supplied to the
+ * driver as the {@code user} and {@code password} properties. Without a key, or when the key
+ * resolves to nothing, the connection is opened with no credentials (e.g. a local Trino with no
+ * authentication).
+ *
+ * <p>Since feature 064 (ADR 0092) the repository borrows its connections from {@link
+ * TrinoConnectionPool}; this class keeps the one-shot {@link #connect(String, String, SecretStore)}
+ * for single probes — the health indicator's {@code SELECT 1} — where pooling a single connection
+ * would add nothing, and shares the credential resolution with the pool.
  */
 public final class TrinoConnections {
 
@@ -31,6 +36,16 @@ public final class TrinoConnections {
    */
   public static Connection connect(String jdbcUrl, String credentialKey, SecretStore secretStore)
       throws SQLException {
+    return DriverManager.getConnection(jdbcUrl, credentials(credentialKey, secretStore));
+  }
+
+  /**
+   * Resolves the credential key through the secret store into the JDBC {@code user} and {@code
+   * password} properties; without a key, or when the key resolves to nothing, an empty properties
+   * object (no credentials). Package-private: shared with {@link TrinoConnectionPool}, which
+   * resolves the key once at construction.
+   */
+  static Properties credentials(String credentialKey, SecretStore secretStore) {
     Properties credentials = new Properties();
     if (credentialKey != null && !credentialKey.isBlank() && secretStore != null) {
       Optional<String> secret = secretStore.secret(credentialKey);
@@ -38,7 +53,7 @@ public final class TrinoConnections {
         credentials = credentialsOf(secret.get());
       }
     }
-    return DriverManager.getConnection(jdbcUrl, credentials);
+    return credentials;
   }
 
   /**

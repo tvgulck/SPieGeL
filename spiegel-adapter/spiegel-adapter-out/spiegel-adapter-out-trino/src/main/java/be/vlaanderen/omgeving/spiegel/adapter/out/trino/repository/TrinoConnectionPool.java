@@ -1,0 +1,300 @@
+package be.vlaanderen.omgeving.spiegel.adapter.out.trino.repository;
+
+import be.vlaanderen.omgeving.spiegel.application.port.out.SecretStore;
+import java.lang.reflect.InvocationTargetException;
+import java.lang.reflect.Proxy;
+import java.sql.Connection;
+import java.sql.DriverManager;
+import java.sql.SQLException;
+import java.util.ArrayDeque;
+import java.util.Deque;
+import java.util.Properties;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.locks.Condition;
+import java.util.concurrent.locks.ReentrantLock;
+
+/**
+ * A small JDK-only JDBC connection pool for a Trino data source (feature 064, ADR 0092): the
+ * pooling that ADR 0076 explicitly postponed to a later phase. No external pool library — the
+ * project's dependency-convergence rule and the modest read-only load favour a small implementation
+ * over a dependency such as HikariCP.
+ *
+ * <p>Semantics, mirroring a {@code DataSource}: {@link #getConnection()} borrows a <em>logical</em>
+ * connection; {@link Connection#close()} on it <strong>returns it to the pool</strong> instead of
+ * closing it physically, so the existing try-with-resources code in {@link TrinoResourceRepository}
+ * keeps its shape. A logical connection is a JDK dynamic proxy over the physical connection; using
+ * it after its {@code close()} throws an {@link SQLException}, and closing it twice returns it only
+ * once. The pool never hands out more than {@link TrinoPoolConfig#maximumPoolSize()} physical
+ * connections; when none is idle and none can be created, a borrow waits up to {@link
+ * TrinoPoolConfig#borrowTimeout()} and then fails with an {@link SQLException} — an exhausted pool
+ * fails the request instead of queuing it forever, and the failed borrow leaks no slot.
+ *
+ * <p>Physical connections are created <strong>lazily</strong> on the first borrow; the credential
+ * key is resolved <strong>once</strong>, at construction, through the platform's secret store (ADR
+ * 0028, decision 6) — rotating the secret requires a restart, like the boot-time probe of feature
+ * 049 did. A physically closed connection is never handed out again: it is discarded on borrow or
+ * on return and replaced by a fresh one. There is no validation query on borrow ({@code isClosed}
+ * only); a connection that fails mid-query has already surfaced its error to the caller and is
+ * returned as-is — a {@code testOnBorrow} refinement is a named later phase in ADR 0092.
+ *
+ * <p>{@link #close()} closes every idle physical connection and refuses new borrows; a connection
+ * still borrowed when the pool closes is physically closed when it is returned, so nothing leaks.
+ * The pool is closed through {@link TrinoResourceRepository#close()}.
+ */
+public final class TrinoConnectionPool implements AutoCloseable {
+
+  /**
+   * Opens a fresh physical connection. Package-private so tests can inject a counting provider; the
+   * public constructors build one from the JDBC URL and the resolved credentials.
+   */
+  @FunctionalInterface
+  interface ConnectionProvider {
+    Connection open() throws SQLException;
+  }
+
+  private final ConnectionProvider provider;
+  private final int maximumPoolSize;
+  private final long borrowTimeoutNanos;
+
+  private final ReentrantLock lock = new ReentrantLock();
+  private final Condition returned = lock.newCondition();
+  private final Deque<Connection> idle = new ArrayDeque<>();
+
+  /** Physical connections open or being opened, idle and borrowed together; guarded by the lock. */
+  private int physicalCount;
+
+  /** Guarded by the lock. */
+  private boolean closed;
+
+  /**
+   * Creates a pool with the {@link TrinoPoolConfig#defaults() documented default settings}.
+   *
+   * @param jdbcUrl the JDBC URL, e.g. {@code jdbc:trino://trino.example.org:8080/mycatalog}
+   * @param credentialKey the key of the {@code username:password} secret; may be {@code null}
+   * @param secretStore the platform's secret store; may be {@code null}
+   */
+  public TrinoConnectionPool(String jdbcUrl, String credentialKey, SecretStore secretStore) {
+    this(jdbcUrl, credentialKey, secretStore, TrinoPoolConfig.defaults());
+  }
+
+  /**
+   * Creates a pool with the given settings. The credential key is resolved once, here, and every
+   * physical connection is opened with those credentials.
+   *
+   * @param jdbcUrl the JDBC URL, e.g. {@code jdbc:trino://trino.example.org:8080/mycatalog}
+   * @param credentialKey the key of the {@code username:password} secret; may be {@code null}
+   * @param secretStore the platform's secret store; may be {@code null}
+   * @param config the pool settings
+   */
+  public TrinoConnectionPool(
+      String jdbcUrl, String credentialKey, SecretStore secretStore, TrinoPoolConfig config) {
+    this(providerOf(jdbcUrl, credentialKey, secretStore), config);
+  }
+
+  /** Creates a pool over an injected provider; package-private for tests. */
+  TrinoConnectionPool(ConnectionProvider provider, TrinoPoolConfig config) {
+    this.provider = provider;
+    this.maximumPoolSize = config.maximumPoolSize();
+    this.borrowTimeoutNanos = config.borrowTimeout().toNanos();
+  }
+
+  private static ConnectionProvider providerOf(
+      String jdbcUrl, String credentialKey, SecretStore secretStore) {
+    Properties credentials = TrinoConnections.credentials(credentialKey, secretStore);
+    return () -> DriverManager.getConnection(jdbcUrl, credentials);
+  }
+
+  /**
+   * Borrows a logical connection, waiting up to the configured borrow timeout when the pool is
+   * exhausted. Closing the returned connection returns it to the pool.
+   *
+   * @return a logical connection; the caller closes it to return it
+   * @throws SQLException when the pool is closed, when no connection becomes available within the
+   *     borrow timeout, when the waiting thread is interrupted (the interrupt flag is restored), or
+   *     when the driver refuses a fresh connection
+   */
+  public Connection getConnection() throws SQLException {
+    long deadline = System.nanoTime() + borrowTimeoutNanos;
+    lock.lock();
+    try {
+      while (true) {
+        if (closed) {
+          throw new SQLException("The trino connection pool is closed.");
+        }
+        Connection connection = idle.poll();
+        if (connection != null) {
+          if (isUsable(connection)) {
+            return logical(connection);
+          }
+          // A physically closed connection is discarded, never handed out again; its slot frees.
+          physicalCount--;
+          closeQuietly(connection);
+          continue;
+        }
+        if (physicalCount < maximumPoolSize) {
+          physicalCount++; // reserve the slot; the connection is opened outside the lock
+          break;
+        }
+        long remaining = deadline - System.nanoTime();
+        if (remaining <= 0) {
+          throw new SQLException(
+              "The trino connection pool is exhausted: no connection became available within the"
+                  + " borrow timeout.");
+        }
+        try {
+          returned.awaitNanos(remaining); // wakes on a return, a discard or close(); then re-checks
+        } catch (InterruptedException exception) {
+          Thread.currentThread().interrupt();
+          throw new SQLException("Interrupted while waiting for a trino connection.", exception);
+        }
+      }
+    } finally {
+      lock.unlock();
+    }
+    // Opening a connection can do network I/O, so it happens outside the lock.
+    Connection fresh;
+    try {
+      fresh = provider.open();
+    } catch (SQLException | RuntimeException error) {
+      lock.lock();
+      try {
+        physicalCount--; // release the reserved slot and wake one waiter
+        returned.signal();
+      } finally {
+        lock.unlock();
+      }
+      throw error;
+    }
+    lock.lock();
+    try {
+      if (closed) {
+        // The pool closed while the connection was opening; do not leak it.
+        physicalCount--;
+        closeQuietly(fresh);
+        throw new SQLException("The trino connection pool is closed.");
+      }
+      return logical(fresh);
+    } finally {
+      lock.unlock();
+    }
+  }
+
+  /**
+   * Returns a physical connection to the pool, or discards it when the pool is closed or the
+   * connection is physically closed. Called by the logical connection's {@code close()}.
+   */
+  private void release(Connection connection) {
+    lock.lock();
+    try {
+      if (closed || !isUsable(connection)) {
+        physicalCount--;
+        closeQuietly(connection);
+      } else {
+        idle.offer(connection);
+      }
+      returned.signal(); // an idle connection or a freed slot: wake one waiter
+    } finally {
+      lock.unlock();
+    }
+  }
+
+  /**
+   * Closes the pool: every idle physical connection is closed, new borrows are refused, and a
+   * connection still borrowed is physically closed when it is returned. Idle connections are never
+   * leaked.
+   */
+  @Override
+  public void close() {
+    lock.lock();
+    try {
+      if (closed) {
+        return;
+      }
+      closed = true;
+      returned.signalAll(); // waiters wake and refuse
+      Connection connection;
+      while ((connection = idle.poll()) != null) {
+        physicalCount--;
+        closeQuietly(connection);
+      }
+    } finally {
+      lock.unlock();
+    }
+  }
+
+  /** The number of idle physical connections; package-private, for tests and monitoring. */
+  int idleCount() {
+    lock.lock();
+    try {
+      return idle.size();
+    } finally {
+      lock.unlock();
+    }
+  }
+
+  /** The number of borrowed (logical) connections; package-private, for tests and monitoring. */
+  int borrowedCount() {
+    lock.lock();
+    try {
+      return physicalCount - idle.size();
+    } finally {
+      lock.unlock();
+    }
+  }
+
+  /** A connection is usable when the driver does not report it closed; no validation query. */
+  private static boolean isUsable(Connection connection) {
+    try {
+      return !connection.isClosed();
+    } catch (SQLException exception) {
+      return false;
+    }
+  }
+
+  private static void closeQuietly(Connection connection) {
+    try {
+      connection.close();
+    } catch (SQLException exception) {
+      // Closing a broken connection is best-effort; it is discarded either way.
+    }
+  }
+
+  /**
+   * Wraps a physical connection in a logical one: {@code close()} returns it to the pool (once),
+   * {@code isClosed()} reports the logical state, and any other use after {@code close()} throws an
+   * {@link SQLException}.
+   */
+  private Connection logical(Connection physical) {
+    AtomicBoolean logicallyClosed = new AtomicBoolean();
+    return (Connection)
+        Proxy.newProxyInstance(
+            Connection.class.getClassLoader(),
+            new Class<?>[] {Connection.class},
+            (proxy, method, args) -> {
+              switch (method.getName()) {
+                case "close":
+                  if (logicallyClosed.compareAndSet(false, true)) {
+                    release(physical);
+                  }
+                  return null;
+                case "isClosed":
+                  return logicallyClosed.get() || physical.isClosed();
+                case "toString":
+                  return "TrinoPooledConnection[" + physical + "]";
+                case "hashCode":
+                  return System.identityHashCode(proxy);
+                case "equals":
+                  return proxy == args[0];
+                default:
+                  if (logicallyClosed.get()) {
+                    throw new SQLException("The connection is closed.");
+                  }
+                  try {
+                    return method.invoke(physical, args);
+                  } catch (InvocationTargetException exception) {
+                    throw exception.getCause();
+                  }
+              }
+            });
+  }
+}

@@ -44,14 +44,19 @@ import org.apache.commons.rdf.simple.SimpleRDF;
  * ({@link ResultSet#getString(int)}); a typed literal therefore relies on the database's textual
  * representation of the column.
  *
- * <p>Phase 1 is single-table and read-only, with no connection pooling beyond the {@code
- * DriverManager} default: every query opens and closes its own connection. The mapping is validated
- * at construction — a missing table or subject-template, an invalid identifier, or a table or
- * column the database does not have fails fast as a {@link SourceException}, so a misconfigured
- * source stops the boot instead of failing per request. Table and column names are inlined into the
- * SQL unquoted after validation against an identifier pattern (trusted configuration, no
- * injection); they are folded by the database's own rules. A Trino table name is usually fully
- * qualified ({@code catalog.schema.table}), which the identifier validation accepts part by part.
+ * <p>The mapping is single-table and read-only. Since feature 064 (ADR 0092) the queries borrow
+ * their connections from a {@link TrinoConnectionPool} — the pooling ADR 0076 postponed — instead
+ * of opening a fresh {@code DriverManager} connection per query; closing a borrowed connection
+ * returns it to the pool, so the try-with-resources shape is unchanged. The pool settings are
+ * module-local with the {@link TrinoPoolConfig#defaults() documented defaults}; the bootstrap wires
+ * the four-argument constructor and therefore always runs with those defaults. The mapping is
+ * validated at construction — a missing table or subject-template, an invalid identifier, or a
+ * table or column the database does not have fails fast as a {@link SourceException}, so a
+ * misconfigured source stops the boot instead of failing per request. Table and column names are
+ * inlined into the SQL unquoted after validation against an identifier pattern (trusted
+ * configuration, no injection); they are folded by the database's own rules. A Trino table name is
+ * usually fully qualified ({@code catalog.schema.table}), which the identifier validation accepts
+ * part by part.
  *
  * <p>The lookup SQL is standard SQL, so the unit tests run against plain H2 in-memory. The Trino
  * dialect differences that phase 1 does not verify against a real Trino (only the opt-in
@@ -60,14 +65,12 @@ import org.apache.commons.rdf.simple.SimpleRDF;
  * relies on it), the case folding of unquoted identifiers (Trino folds to lowercase), and the
  * behaviour of the boot-time probe query on Trino-specific connectors.
  */
-public class TrinoResourceRepository implements ResourceRepository {
+public class TrinoResourceRepository implements ResourceRepository, AutoCloseable {
 
   private static final Pattern PLACEHOLDER = Pattern.compile("\\{([^}]+)\\}");
   private static final Pattern IDENTIFIER = Pattern.compile("[A-Za-z_][A-Za-z0-9_]*");
 
-  private final String jdbcUrl;
-  private final String credentialKey;
-  private final SecretStore secretStore;
+  private final TrinoConnectionPool pool;
   private final List<TrinoColumnMapping> columns;
   private final List<String> literals;
   private final List<String> idColumns;
@@ -76,7 +79,9 @@ public class TrinoResourceRepository implements ResourceRepository {
   private final RDF rdf = new SimpleRDF();
 
   /**
-   * Validates the mapping against the database and prepares the lookup query.
+   * Validates the mapping against the database and prepares the lookup query, with the {@link
+   * TrinoPoolConfig#defaults() documented default pool settings}. This is the constructor the
+   * bootstrap wires; its signature is unchanged since feature 049.
    *
    * @param jdbcUrl the JDBC URL of the data source, e.g. {@code
    *     jdbc:trino://trino.example.org:8080/mycatalog}
@@ -89,12 +94,32 @@ public class TrinoResourceRepository implements ResourceRepository {
    */
   public TrinoResourceRepository(
       String jdbcUrl, TrinoMapping mapping, String credentialKey, SecretStore secretStore) {
+    this(jdbcUrl, mapping, credentialKey, secretStore, TrinoPoolConfig.defaults());
+  }
+
+  /**
+   * Validates the mapping against the database and prepares the lookup query, with the given
+   * module-local pool settings (feature 064, ADR 0092).
+   *
+   * @param jdbcUrl the JDBC URL of the data source, e.g. {@code
+   *     jdbc:trino://trino.example.org:8080/mycatalog}
+   * @param mapping the table mapping: table, subject-template and column-to-predicate mappings
+   * @param credentialKey the key of the {@code username:password} secret in the platform's secret
+   *     store; may be {@code null}
+   * @param secretStore the platform's secret store; may be {@code null}
+   * @param poolConfig the connection-pool settings
+   * @throws SourceException when the mapping is incomplete or invalid, or when the database cannot
+   *     be reached or does not have the mapped table or columns
+   */
+  public TrinoResourceRepository(
+      String jdbcUrl,
+      TrinoMapping mapping,
+      String credentialKey,
+      SecretStore secretStore,
+      TrinoPoolConfig poolConfig) {
     if (jdbcUrl == null || jdbcUrl.isBlank()) {
       throw new SourceException("The trino data source has no JDBC url.", null);
     }
-    this.jdbcUrl = jdbcUrl;
-    this.credentialKey = credentialKey;
-    this.secretStore = secretStore;
     if (mapping == null) {
       throw new SourceException("The trino data source has no mapping.", null);
     }
@@ -139,18 +164,28 @@ public class TrinoResourceRepository implements ResourceRepository {
     }
     this.selectSql = "SELECT " + selectCsv + " FROM " + table + " WHERE " + where;
 
-    // Fail fast: a probe query proves the table and every referenced column exist.
+    // Fail fast: a probe query proves the table and every referenced column exist. The pool is
+    // created lazily, so the probe also opens the first physical connection: an unreachable
+    // database or wrong credentials fail here, at boot.
+    this.pool = new TrinoConnectionPool(jdbcUrl, credentialKey, secretStore, poolConfig);
     String probeSql = "SELECT " + selectCsv + " FROM " + table + " WHERE 1 = 0";
-    try (Connection connection = TrinoConnections.connect(jdbcUrl, credentialKey, secretStore);
+    try (Connection connection = pool.getConnection();
         Statement statement = connection.createStatement();
         ResultSet probe = statement.executeQuery(probeSql)) {
       // Executing the probe is the check; an empty result is expected.
     } catch (SQLException exception) {
+      pool.close(); // the repository is never returned; do not leak the pool's connections
       throw new SourceException(
           "The trino data source cannot be reached, or the mapping refers to an unknown table"
               + " or column.",
           exception);
     }
+  }
+
+  /** Closes the connection pool; the bootstrap's bean destruction calls this automatically. */
+  @Override
+  public void close() {
+    pool.close();
   }
 
   /**
@@ -241,7 +276,7 @@ public class TrinoResourceRepository implements ResourceRepository {
     if (values == null) {
       return Optional.empty();
     }
-    try (Connection connection = TrinoConnections.connect(jdbcUrl, credentialKey, secretStore);
+    try (Connection connection = pool.getConnection();
         PreparedStatement statement = connection.prepareStatement(selectSql)) {
       for (int i = 0; i < values.size(); i++) {
         statement.setString(i + 1, values.get(i));
