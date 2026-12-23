@@ -17,6 +17,33 @@ FR-URI-09 wants a thing that existed but is no longer valid — a dissolved orga
 - The **HTML document page shows a status banner at the top** when a status triple is present, with the status value and, when a successor exists, a link to it; **RDF answers keep the status and successor triples from the store**.
 - The lifecycle scan of the core (FR-URI-11) **looks for moves/tombstones only when the resource's own description is empty apart from the marker**, so a withdrawn resource that keeps its description answers `200` and its `dct:isReplacedBy` reads as a successor; referring triples of other resources never block the marker, so open question 49 needs no extra query (amends ADR 0038, whose answer to open question 49 is preserved).
 
+## Deviations from the Requirements
+
+This section records where the implementation departs from the **literal text** of the requirements in [functional.md](../../analysis/03-requirements/functional.md), so that the requirements stay the reference and every deviation stays a decision to review rather than a silent change.
+
+### FR-URI-09 — implemented as specified
+
+FR-URI-09 asks for a withdrawn or ended resource to keep its URI and its description, answered `200`, with its status and its successor (`dct:isReplacedBy`) visible and the HTML page showing the status at the top with a link to the successor. The banner, the status values, the successor link and the `200` answer are implemented as written. **No deviation.**
+
+### FR-URI-11 — the scan condition, and one remaining deviation (review point)
+
+FR-URI-11 states: *"SPieGeL only looks for a move or a tombstone when a description comes back empty, so ordinary requests need no extra query."*
+
+- **Feature 011 (ADR 0038) was the original deviation.** It let the scan *take precedence over an ordinary description*: every fetched description was scanned, so any `dct:isReplacedBy` answered `301`, even on a resource that kept its own description. That made FR-URI-09 unreachable for a withdrawn resource with a successor, because the shipped default successor predicate is the same `dct:isReplacedBy` that ADR 0038 reads as a move marker.
+- **Feature 060 restores most of the literal text.** The scan fires only when the description holds no triple **about the resource itself** apart from the lifecycle markers (`dct:isReplacedBy`, `owl:sameAs`, `spiegel:removed`). A withdrawn resource that keeps its own description keeps its `200`, and its `dct:isReplacedBy` reads as a successor, not a move.
+- **The remaining deviation:** triples whose subject is *another* resource (referring triples, fetched only by an endpoint's configured queries, ADR 0032) never block the marker. Under the strictest reading of FR-URI-11 such a description does not come back empty, so the scan would not fire at all and a removed resource to which others still refer would answer `200` instead of `410`. Feature 060 keeps ADR 0038's answer to open question 49 here (a tombstone wins over referring triples, AC-4.2), because an FR-URI-10 removal — including GDPR erasure — must not be suppressed by incoming relations.
+
+With the shipped default queries (`CONSTRUCT { ?resource ?p ?o }`) the two readings are identical, because referring triples never occur. The difference shows only on endpoints whose configured queries fetch incoming relations.
+
+| Description fetched | Strict reading of FR-URI-11 | Implemented since feature 060 |
+| --- | --- | --- |
+| Own triples + status/successor | `200` (not empty) | `200` |
+| Only a move/tombstone marker | `301`/`410` | `301`/`410` |
+| Marker + referring triples of other resources | `200` (not empty) | `301`/`410` (marker wins) |
+| Referring triples only, no marker | `200` | `200` |
+
+ADR 0038 is amended accordingly (see [ADR 0088](../../adr/0088-withdrawn-resources.md)): its answer to open question 49 is preserved, its "scan takes precedence over an ordinary description" is not.
+
 ## Non-Goals
 
 - **New query machinery**: no new SPARQL queries, no changes to the default queries or the query catalog; the banner renders the graph the store already returns.
