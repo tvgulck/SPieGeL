@@ -46,23 +46,23 @@ import org.apache.commons.rdf.simple.SimpleRDF;
  * description. Values are read as strings ({@link ResultSet#getString(int)}); a typed literal
  * therefore relies on the database's textual representation of the column.
  *
- * <p>Phase 1 is single-table and read-only, with no connection pooling beyond the {@code
- * DriverManager} default: every query opens and closes its own connection. The mapping is validated
- * at construction — a missing table or subject-template, an invalid identifier, or a table or
- * column the database does not have fails fast as a {@link SourceException}, so a misconfigured
- * source stops the boot instead of failing per request. Table and column names are inlined into the
- * SQL unquoted after validation against an identifier pattern (trusted configuration, no
- * injection); they are folded by the database's own rules, so lowercase names are portable between
- * PostgreSQL and H2 in PostgreSQL compatibility mode.
+ * <p>The repository is single-table and read-only. Since feature 063 (ADR 0091) its connections
+ * come from a {@link PostgresqlConnectionPool} — the pooling ADR 0073 postponed to a later phase —
+ * instead of a fresh {@code DriverManager} connection per query: every query borrows a logical
+ * connection and returns it with {@code close()}, so sequential queries reuse one physical
+ * connection. The mapping is validated at construction — a missing table or subject-template, an
+ * invalid identifier, or a table or column the database does not have fails fast as a {@link
+ * SourceException}, so a misconfigured source stops the boot instead of failing per request. Table
+ * and column names are inlined into the SQL unquoted after validation against an identifier pattern
+ * (trusted configuration, no injection); they are folded by the database's own rules, so lowercase
+ * names are portable between PostgreSQL and H2 in PostgreSQL compatibility mode.
  */
-public class PostgresqlResourceRepository implements ResourceRepository {
+public class PostgresqlResourceRepository implements ResourceRepository, AutoCloseable {
 
   private static final Pattern PLACEHOLDER = Pattern.compile("\\{([^}]+)\\}");
   private static final Pattern IDENTIFIER = Pattern.compile("[A-Za-z_][A-Za-z0-9_]*");
 
-  private final String jdbcUrl;
-  private final String credentialKey;
-  private final SecretStore secretStore;
+  private final PostgresqlConnectionPool pool;
   private final List<PostgresqlColumnMapping> columns;
   private final List<String> literals;
   private final List<String> idColumns;
@@ -71,7 +71,9 @@ public class PostgresqlResourceRepository implements ResourceRepository {
   private final RDF rdf = new SimpleRDF();
 
   /**
-   * Validates the mapping against the database and prepares the lookup query.
+   * Validates the mapping against the database and prepares the lookup query, with the documented
+   * default pool options (feature 063, ADR 0091). This is the constructor the bootstrap wires (its
+   * signature is unchanged since feature 046).
    *
    * @param jdbcUrl the JDBC URL of the data source, e.g. {@code
    *     jdbc:postgresql://db.example.org:5432/mydb}
@@ -84,12 +86,33 @@ public class PostgresqlResourceRepository implements ResourceRepository {
    */
   public PostgresqlResourceRepository(
       String jdbcUrl, PostgresqlMapping mapping, String credentialKey, SecretStore secretStore) {
+    this(jdbcUrl, mapping, credentialKey, secretStore, PostgresqlPoolOptions.defaults());
+  }
+
+  /**
+   * Validates the mapping against the database and prepares the lookup query, with explicit pool
+   * options (feature 063, ADR 0091). The pool options are module-local: the bootstrap cannot yet
+   * supply them from {@code application.yml}, so it uses the defaulting constructor above.
+   *
+   * @param jdbcUrl the JDBC URL of the data source, e.g. {@code
+   *     jdbc:postgresql://db.example.org:5432/mydb}
+   * @param mapping the table mapping: table, subject-template and column-to-predicate mappings
+   * @param credentialKey the key of the {@code username:password} secret in the platform's secret
+   *     store; may be {@code null}
+   * @param secretStore the platform's secret store; may be {@code null}
+   * @param poolOptions the pool size and time-outs of the connection pool
+   * @throws SourceException when the mapping is incomplete or invalid, or when the database cannot
+   *     be reached or does not have the mapped table or columns
+   */
+  public PostgresqlResourceRepository(
+      String jdbcUrl,
+      PostgresqlMapping mapping,
+      String credentialKey,
+      SecretStore secretStore,
+      PostgresqlPoolOptions poolOptions) {
     if (jdbcUrl == null || jdbcUrl.isBlank()) {
       throw new SourceException("The postgresql data source has no JDBC url.", null);
     }
-    this.jdbcUrl = jdbcUrl;
-    this.credentialKey = credentialKey;
-    this.secretStore = secretStore;
     if (mapping == null) {
       throw new SourceException("The postgresql data source has no mapping.", null);
     }
@@ -136,19 +159,38 @@ public class PostgresqlResourceRepository implements ResourceRepository {
     }
     this.selectSql = "SELECT " + selectCsv + " FROM " + table + " WHERE " + where;
 
-    // Fail fast: a probe query proves the table and every referenced column exist.
+    // The pool is created only once the mapping itself is valid, so a mapping error leaks no
+    // connections.
+    this.pool = new PostgresqlConnectionPool(jdbcUrl, credentialKey, secretStore, poolOptions);
+
+    // Fail fast: a probe query proves the table and every referenced column exist. The probe
+    // borrows from the pool and returns the connection, which the first query then reuses.
     String probeSql = "SELECT " + selectCsv + " FROM " + table + " WHERE 1 = 0";
-    try (Connection connection =
-            PostgresqlConnections.connect(jdbcUrl, credentialKey, secretStore);
+    try (Connection connection = pool.borrow();
         Statement statement = connection.createStatement();
         ResultSet probe = statement.executeQuery(probeSql)) {
       // Executing the probe is the check; an empty result is expected.
     } catch (SQLException exception) {
+      pool.close();
       throw new SourceException(
           "The postgresql data source cannot be reached, or the mapping refers to an unknown table"
               + " or column.",
           exception);
     }
+  }
+
+  /**
+   * The connection pool behind this repository; visible for testing and for a future operational
+   * wiring (ADR 0091).
+   */
+  PostgresqlConnectionPool pool() {
+    return pool;
+  }
+
+  /** Closes the connection pool: every idle physical connection is physically closed. */
+  @Override
+  public void close() {
+    pool.close();
   }
 
   /**
@@ -237,8 +279,7 @@ public class PostgresqlResourceRepository implements ResourceRepository {
     if (values == null) {
       return Optional.empty();
     }
-    try (Connection connection =
-            PostgresqlConnections.connect(jdbcUrl, credentialKey, secretStore);
+    try (Connection connection = pool.borrow();
         PreparedStatement statement = connection.prepareStatement(selectSql)) {
       for (int i = 0; i < values.size(); i++) {
         statement.setString(i + 1, values.get(i));
