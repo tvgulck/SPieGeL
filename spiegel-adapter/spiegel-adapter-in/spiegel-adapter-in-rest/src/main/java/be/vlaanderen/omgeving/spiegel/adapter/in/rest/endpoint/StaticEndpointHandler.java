@@ -12,7 +12,6 @@ import org.springframework.core.io.FileSystemResource;
 import org.springframework.core.io.Resource;
 import org.springframework.core.io.ResourceLoader;
 import org.springframework.http.HttpHeaders;
-import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
 import org.springframework.http.MediaTypeFactory;
 import org.springframework.http.ResponseEntity;
@@ -97,8 +96,9 @@ public class StaticEndpointHandler {
               .contentType(contentTypeOf(file))
               .header(HttpHeaders.CACHE_CONTROL, CACHE_CONTROL)
               .header(HttpHeaders.ACCESS_CONTROL_ALLOW_ORIGIN, "*");
-      // Like the document endpoint, HEAD answers with the same headers and an empty body.
-      return response.body(HttpMethod.HEAD.matches(request.getMethod()) ? null : body);
+      // AC-3.10, FR-CN-09 (feature 047): HEAD answers with the same status and headers as GET —
+      // among them the Content-Length of the GET body — and an empty body.
+      return HeadContentLength.respond(response, request, body);
     } catch (IOException exception) {
       return NotFoundFallbackHandler.notFoundResponse(request);
     }

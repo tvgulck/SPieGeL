@@ -42,7 +42,6 @@ import org.apache.jena.riot.RDFDataMgr;
 import org.apache.jena.sparql.vocabulary.FOAF;
 import org.apache.jena.vocabulary.SKOS;
 import org.springframework.http.HttpHeaders;
-import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -315,17 +314,17 @@ public class CollectionEndpointHandler {
           .header(HttpHeaders.VARY, HttpHeaders.ACCEPT)
           .header(HttpHeaders.CONTENT_LOCATION, suffixUrl(request, variant.format(), null));
     }
-    // AC-3.10: HEAD answers with the same status and headers as GET, and an empty body.
-    if (HttpMethod.HEAD.matches(request.getMethod())) {
-      return response.body(null);
-    }
+    // AC-3.10, FR-CN-09 (feature 047): HEAD answers with the same status and headers as GET —
+    // among them the Content-Length of the GET body — and an empty body.
     if (variant.format() == RdfFormat.JSON_LD) {
       // ADR 0017, amended 2026-12-17: the JSON-LD variants are framed; ADR 0015, decision 10: a
       // graph with a hydra:Collection uses the fixed Hydra context instead of the tenant's.
-      return response.body(
+      return HeadContentLength.respond(
+          response,
+          request,
           framedJsonLd.write(model, documentUri, contextUri).getBytes(StandardCharsets.UTF_8));
     }
-    return response.body(model);
+    return HeadContentLength.respond(response, request, model, variant.mediaType());
   }
 
   /**
@@ -459,17 +458,17 @@ public class CollectionEndpointHandler {
           .header(HttpHeaders.VARY, HttpHeaders.ACCEPT)
           .header(HttpHeaders.CONTENT_LOCATION, suffixUrl(request, variant.format(), listQuery));
     }
-    // AC-3.10: HEAD answers with the same status and headers as GET, and an empty body.
-    if (HttpMethod.HEAD.matches(request.getMethod())) {
-      return response.body(null);
-    }
+    // AC-3.10, FR-CN-09 (feature 047): HEAD answers with the same status and headers as GET —
+    // among them the Content-Length of the GET body — and an empty body.
     if (variant.format() == RdfFormat.JSON_LD) {
       // ADR 0017, amended 2026-12-17: the JSON-LD variants are framed; ADR 0015, decision 10: a
       // graph with a hydra:Collection uses the fixed Hydra context instead of the tenant's.
-      return response.body(
+      return HeadContentLength.respond(
+          response,
+          request,
           framedJsonLd.write(model, collectionUri, contextUri).getBytes(StandardCharsets.UTF_8));
     }
-    return response.body(model);
+    return HeadContentLength.respond(response, request, model, variant.mediaType());
   }
 
   /**
@@ -589,10 +588,9 @@ public class CollectionEndpointHandler {
           .header(HttpHeaders.VARY, HttpHeaders.ACCEPT)
           .header(HttpHeaders.CONTENT_LOCATION, htmlUrl(request, listQuery));
     }
-    if (HttpMethod.HEAD.matches(request.getMethod())) {
-      return response.body(null);
-    }
-    return response.body(html);
+    // AC-3.10, FR-CN-09 (feature 047): HEAD answers with the same status and headers as GET —
+    // among them the Content-Length of the GET body — and an empty body.
+    return HeadContentLength.respond(response, request, html);
   }
 
   /**

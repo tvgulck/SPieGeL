@@ -22,7 +22,6 @@ import org.apache.jena.rdf.model.Resource;
 import org.apache.jena.vocabulary.RDF;
 import org.apache.jena.vocabulary.RDFS;
 import org.springframework.http.HttpHeaders;
-import org.springframework.http.HttpMethod;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.util.UriUtils;
 import org.thymeleaf.context.Context;
@@ -106,10 +105,9 @@ public class SearchEndpointHandler {
       if (negotiation.byAccept()) {
         response.header(HttpHeaders.VARY, HttpHeaders.ACCEPT);
       }
-      if (HttpMethod.HEAD.matches(request.getMethod())) {
-        return response.body(null);
-      }
-      return response.body(html);
+      // AC-3.10, FR-CN-09 (feature 047): HEAD answers with the same status and headers as GET —
+      // among them the Content-Length of the GET body — and an empty body.
+      return HeadContentLength.respond(response, request, html);
     }
     // An RDF request gets a minimal hydra:Collection of the results; without a data source there
     // is no collection to serve, so the request gets the 404 problem like an unmatched path.
@@ -123,10 +121,9 @@ public class SearchEndpointHandler {
     if (negotiation.byAccept()) {
       response.header(HttpHeaders.VARY, HttpHeaders.ACCEPT);
     }
-    if (HttpMethod.HEAD.matches(request.getMethod())) {
-      return response.body(null);
-    }
-    return response.body(model);
+    // AC-3.10, FR-CN-09 (feature 047): HEAD answers with the same status and headers as GET —
+    // among them the Content-Length of the GET body — and an empty body.
+    return HeadContentLength.respond(response, request, model, variant.mediaType());
   }
 
   /** The search template model: the form, the keyword, the results and the unavailable note. */

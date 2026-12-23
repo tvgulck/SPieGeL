@@ -23,7 +23,6 @@ import org.apache.jena.rdf.model.Resource;
 import org.apache.jena.vocabulary.DCTerms;
 import org.apache.jena.vocabulary.RDF;
 import org.springframework.http.HttpHeaders;
-import org.springframework.http.HttpMethod;
 import org.springframework.http.ResponseEntity;
 import org.thymeleaf.context.Context;
 import org.thymeleaf.spring6.SpringTemplateEngine;
@@ -98,10 +97,9 @@ public class EventsEndpointHandler {
       if (negotiation.byAccept()) {
         response.header(HttpHeaders.VARY, HttpHeaders.ACCEPT);
       }
-      if (HttpMethod.HEAD.matches(request.getMethod())) {
-        return response.body(null);
-      }
-      return response.body(html);
+      // AC-3.10, FR-CN-09 (feature 047): HEAD answers with the same status and headers as GET —
+      // among them the Content-Length of the GET body — and an empty body.
+      return HeadContentLength.respond(response, request, html);
     }
     Model model = eventsGraph(eventsUri);
     RdfFormat.Variant variant = negotiation.candidates().get(0);
@@ -109,10 +107,9 @@ public class EventsEndpointHandler {
     if (negotiation.byAccept()) {
       response.header(HttpHeaders.VARY, HttpHeaders.ACCEPT);
     }
-    if (HttpMethod.HEAD.matches(request.getMethod())) {
-      return response.body(null);
-    }
-    return response.body(model);
+    // AC-3.10, FR-CN-09 (feature 047): HEAD answers with the same status and headers as GET —
+    // among them the Content-Length of the GET body — and an empty body.
+    return HeadContentLength.respond(response, request, model, variant.mediaType());
   }
 
   /** The events template model: the stream URI, its language, the events and a failure note. */

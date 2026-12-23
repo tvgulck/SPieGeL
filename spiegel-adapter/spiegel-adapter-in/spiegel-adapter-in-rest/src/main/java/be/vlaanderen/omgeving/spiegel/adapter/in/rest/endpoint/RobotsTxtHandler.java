@@ -3,7 +3,6 @@ package be.vlaanderen.omgeving.spiegel.adapter.in.rest.endpoint;
 import be.vlaanderen.omgeving.spiegel.adapter.in.rest.configuration.TenantConfiguration;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.http.HttpHeaders;
-import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 
@@ -42,9 +41,8 @@ public class RobotsTxtHandler {
         ResponseEntity.ok()
             .contentType(MediaType.TEXT_PLAIN)
             .header(HttpHeaders.CACHE_CONTROL, "public, max-age=3600");
-    if (HttpMethod.HEAD.matches(request.getMethod())) {
-      return response.body(null);
-    }
-    return response.body(body);
+    // AC-3.10, FR-CN-09 (feature 047): HEAD answers with the same status and headers as GET —
+    // among them the Content-Length of the GET body — and an empty body.
+    return HeadContentLength.respond(response, request, body);
   }
 }

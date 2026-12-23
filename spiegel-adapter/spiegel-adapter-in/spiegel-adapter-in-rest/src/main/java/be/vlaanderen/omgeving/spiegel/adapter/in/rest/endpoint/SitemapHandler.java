@@ -16,7 +16,6 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Function;
 import org.apache.commons.rdf.api.RDFTerm;
 import org.springframework.http.HttpHeaders;
-import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 
@@ -72,10 +71,9 @@ public class SitemapHandler {
             .contentType(SITEMAP_MEDIA_TYPE)
             .header(HttpHeaders.CACHE_CONTROL, "public, max-age=3600")
             .header(HttpHeaders.ACCESS_CONTROL_ALLOW_ORIGIN, "*");
-    if (HttpMethod.HEAD.matches(request.getMethod())) {
-      return response.body(null);
-    }
-    return response.body(xml.toString());
+    // AC-3.10, FR-CN-09 (feature 047): HEAD answers with the same status and headers as GET —
+    // among them the Content-Length of the GET body — and an empty body.
+    return HeadContentLength.respond(response, request, xml.toString());
   }
 
   /**
