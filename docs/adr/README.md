@@ -113,3 +113,4 @@ Use [`template.md`](template.md) for new records.
 | [0105](0105-web-refresh-parallel.md) | Parallel and prioritised web-adapter refreshes, phase 5 of the background refresh | Accepted |
 | [0106](0106-dutch-interface-texts.md) | The default language renders Dutch: the nl bundle of the interface texts ships, and the pages negotiated in nl show Dutch words on purpose | Accepted |
 | [0107](0107-json-on-disk-subject-index.md) | The streaming strategy's subject index lives on disk, so memory no longer grows with the number of distinct subjects | Accepted |
+| [0111](0111-ldes-tree-stream-metadata.md) | The event stream declares its TREE collection metadata and member shape, additively | Accepted |

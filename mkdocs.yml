@@ -200,6 +200,7 @@ nav:
       - 0105 Parallel and prioritised web-adapter refreshes, phase 5 of the background refresh: adr/0105-web-refresh-parallel.md
       - "0106 The default language renders Dutch: the nl bundle of the interface texts ships, and the pages negotiated in nl show Dutch words on purpose": adr/0106-dutch-interface-texts.md
       - 0107 The streaming strategy's subject index lives on disk, so memory no longer grows with the number of distinct subjects: adr/0107-json-on-disk-subject-index.md
+      - 0111 The event stream declares its TREE collection metadata and member shape, additively: adr/0111-ldes-tree-stream-metadata.md
       - Template: adr/template.md
   - Specifications:
       - 001 Dereference a resource as RDF:
@@ -362,3 +363,5 @@ nav:
           - Specification: specs/078-dutch-interface-texts/spec.md
       - 079 An on-disk subject index for large JSON dumps (FR-DS-02, phase 3):
           - Specification: specs/079-json-on-disk-index/spec.md
+      - 083 TREE/LDES stream metadata — `tree:shape` and the collection description (FR-ES-01 further):
+          - Specification: specs/083-ldes-tree-shape/spec.md
