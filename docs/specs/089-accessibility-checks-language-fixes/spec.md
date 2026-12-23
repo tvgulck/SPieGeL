@@ -297,3 +297,7 @@ and `interface-texts_de.properties` are optional additions, not required.
    checks + traceability update); inline-script extraction (NFR-UI-03); per-family rewiring of
    the remaining hardcoded English chrome (ADR 0102 decision 5); Flux `vl-header-next` adoption
    with `skip-to-content-id`.
+
+## Integration note (feature 084)
+
+Feature 084 (ADR 0112) already delivers the `pageLang`/`lang` portion of AC-1.1 and AC-1.2 and the bundle portion of AC-1.7, plus the localised chrome of the collection, front-page, portal, search, editor and error templates. It does **not** yet provide the matching Thymeleaf `Locale` or `Content-Language` header, so AC-1.1 and AC-1.2 are still open. The remaining criteria and the event/SPARQL template chrome are unchanged. Implement this spec against the post-084 code rather than duplicating feature 084.

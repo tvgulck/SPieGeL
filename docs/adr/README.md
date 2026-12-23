@@ -117,6 +117,7 @@ Use [`template.md`](template.md) for new records.
 | [0109](0109-sparql-streaming-results.md) | SPARQL results stream to the client within the existing timeout and result bounds | Accepted |
 | [0110](0110-trino-test-on-borrow.md) | The Trino pool gains an optional validation query on borrow (testOnBorrow), off by default | Accepted |
 | [0111](0111-ldes-tree-stream-metadata.md) | The event stream declares its TREE collection metadata and member shape, additively | Accepted |
+| [0112](0112-remaining-template-texts.md) | The remaining template families render their interface texts in the negotiated language | Accepted |
 | [0113](0113-cross-endpoint-successor-mapping.md) | Cross-endpoint successor mapping, with document endpoints only | Accepted |
 | [0114](0114-shared-file-reader-module.md) | Shared file-reader module for the CSV and JSON sources | Accepted |
 | [0115](0115-collection-filter-and-sort-design.md) | Collection filter and sort design, configured per query-collection endpoint | Proposed |

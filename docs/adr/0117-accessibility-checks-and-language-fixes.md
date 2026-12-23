@@ -127,3 +127,7 @@ fixed by intentionally changing rendered pages, as feature 078 did for the Dutch
   sent garbage keep working and simply get the negotiated default page.
 - **Two known NFR-UI-03 violations remain** (the inline scripts of the map island and the Comunica
   editor) until their own follow-up feature; they are now guarded and listed instead of invisible.
+
+## Integration amendment (feature 084)
+
+Feature 084 (ADR 0112) has since implemented part of decisions 2 and 5: the error page now negotiates `pageLang`, renders the `lang` attribute from it and resolves `Request id:`/`Licence:` through the bundles; the collection, front-page, portal, search, editor and error chrome is localised as well. The error renderer still uses `Locale.ENGLISH` and does not set `Content-Language`, so AC-1.1 and AC-1.2 remain open. The dataset-description and SPARQL hardcoded `nl`, `?lang=` validation, skip links, table/landmark structure, jsoup checks, and the event/SPARQL template chrome also remain open. A future implementation must start from the post-084 code and must not repeat the work already delivered there.
