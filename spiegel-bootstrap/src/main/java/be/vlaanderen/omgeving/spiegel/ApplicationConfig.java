@@ -17,6 +17,9 @@ import be.vlaanderen.omgeving.spiegel.adapter.out.sparqlendpoint.repository.Spar
 import be.vlaanderen.omgeving.spiegel.adapter.out.sparqlendpoint.service.ConfigDrivenQueryCatalog;
 import be.vlaanderen.omgeving.spiegel.adapter.out.sparqlendpoint.service.ListQueries;
 import be.vlaanderen.omgeving.spiegel.adapter.out.sparqlendpoint.service.QueryCatalog;
+import be.vlaanderen.omgeving.spiegel.adapter.out.trino.TrinoMapping;
+import be.vlaanderen.omgeving.spiegel.adapter.out.trino.repository.TrinoColumnMapping;
+import be.vlaanderen.omgeving.spiegel.adapter.out.trino.repository.TrinoResourceRepository;
 import be.vlaanderen.omgeving.spiegel.application.port.in.GetResourceUseCase;
 import be.vlaanderen.omgeving.spiegel.application.port.out.DescriptionCache;
 import be.vlaanderen.omgeving.spiegel.application.port.out.EventPublisher;
@@ -739,6 +742,9 @@ public class ApplicationConfig {
     if ("postgresql".equals(dataSource.kind())) {
       return postgresqlRepository(dataSource, secretStore);
     }
+    if ("trino".equals(dataSource.kind())) {
+      return trinoRepository(dataSource, secretStore);
+    }
     return new SparqlEndpointRepository(
         dataSource.url(),
         null,
@@ -831,6 +837,38 @@ public class ApplicationConfig {
     return new PostgresqlResourceRepository(
         dataSource.url() != null ? dataSource.url().toString() : null,
         new PostgresqlMapping(table, subjectTemplate, columns),
+        dataSource.credentialKey(),
+        secretStore);
+  }
+
+  /**
+   * Maps the YAML mapping of a {@code trino} data source (feature 049, FR-DS-02, phase 1) to the
+   * Trino adapter's own configuration types (ADR 0028, decision 4) and builds its repository. The
+   * mapping is validated against the database here, at boot: an unreachable database or an unknown
+   * table or column fails the boot.
+   */
+  private static TrinoResourceRepository trinoRepository(
+      DataSourceProperties dataSource,
+      be.vlaanderen.omgeving.spiegel.application.port.out.SecretStore secretStore) {
+    DataSourceProperties.TrinoMapping mapping = dataSource.trinoMapping();
+    String table = mapping != null ? mapping.table() : null;
+    String subjectTemplate = mapping != null ? mapping.subjectTemplate() : null;
+    List<TrinoColumnMapping> columns =
+        mapping == null
+            ? List.of()
+            : mapping.columns().stream()
+                .map(
+                    column ->
+                        new TrinoColumnMapping(
+                            column.column(),
+                            column.predicate(),
+                            column.datatype(),
+                            column.language(),
+                            column.iri()))
+                .toList();
+    return new TrinoResourceRepository(
+        dataSource.url() != null ? dataSource.url().toString() : null,
+        new TrinoMapping(table, subjectTemplate, columns),
         dataSource.credentialKey(),
         secretStore);
   }

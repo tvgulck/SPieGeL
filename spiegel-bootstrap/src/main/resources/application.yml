@@ -137,6 +137,33 @@ spiegel:
     #       - column: population
     #         predicate: "https://example.org/ns/population"
     #         datatype: "http://www.w3.org/2001/XMLSchema#integer"
+    # Trino table as a read-only Linked Data source (feature 049, FR-DS-02, phase 1). Same mapping
+    # shape as the PostgreSQL source, over the Trino JDBC driver: single-table, read-only, plain
+    # JDBC (no ORM, no connection pooling beyond the DriverManager default). url is a JDBC URL
+    # (jdbc:trino://host:8080/catalog); credential-key resolves to a username:password secret in the
+    # platform's secret store (SPIEGEL_SECRET_<KEY>) that supplies the JDBC user and password. The
+    # table is usually fully qualified (catalog.schema.table). The subject-template renders the
+    # subject IRI of every row — {column} placeholders hold the column values and double as the id
+    # columns of the lookup (WHERE <column> = ?) — and each column mapping turns a non-null,
+    # non-empty value into a literal triple, optionally with a datatype or a language tag (never
+    # both). An unknown table or column fails the boot. Point a tenant's default-data-source at
+    # this source to publish it.
+    # trino-store:
+    #   kind: trino
+    #   url: jdbc:trino://trino.example.org:8080/mycatalog
+    #   credential-key: trino-store
+    #   trino-mapping:
+    #     table: mycatalog.myschema.countries
+    #     subject-template: "https://example.org/id/{code}"
+    #     columns:
+    #       - column: code
+    #         predicate: "https://example.org/ns/code"
+    #       - column: name
+    #         predicate: "http://www.w3.org/2000/01/rdf-schema#label"
+    #         language: en
+    #       - column: population
+    #         predicate: "https://example.org/ns/population"
+    #         datatype: "http://www.w3.org/2001/XMLSchema#integer"
   tenants:
     omgeving:
       base: https://data.omgeving.vlaanderen.be

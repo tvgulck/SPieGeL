@@ -10,15 +10,18 @@ import java.util.Map;
  * tenants.
  *
  * @param kind the kind of store; {@code sparql} (feature 001), {@code csv} (feature 043, FR-DS-02)
- *     {@code json} (feature 045, FR-DS-02) and {@code postgresql} (feature 046, FR-DS-02) are
- *     supported
+ *     {@code json} (feature 045, FR-DS-02), {@code postgresql} (feature 046, FR-DS-02) and {@code
+ *     trino} (feature 049, FR-DS-02) are supported
  * @param url the URL of the data source, for example a SPARQL endpoint; for kinds {@code csv} and
- *     {@code json} a file path or a {@code classpath:} location of the file; for kind {@code
- *     postgresql} a JDBC URL, e.g. {@code jdbc:postgresql://db.example.org:5432/mydb}
+ *     {@code json} a file path or a {@code classpath:} location of the file; for kinds {@code
+ *     postgresql} and {@code trino} a JDBC URL, e.g. {@code
+ *     jdbc:postgresql://db.example.org:5432/mydb} or {@code
+ *     jdbc:trino://trino.example.org:8080/mycatalog}
  * @param credentialKey key of the read-only credentials in the platform's secret store (ADR 0028,
  *     decision 6); never the secret itself. Used for callers at the {@code public} level, and as
- *     the fallback for levels without their own key. For kind {@code postgresql} (feature 046) the
- *     resolved {@code username:password} secret supplies the JDBC user and password
+ *     the fallback for levels without their own key. For kinds {@code postgresql} (feature 046) and
+ *     {@code trino} (feature 049) the resolved {@code username:password} secret supplies the JDBC
+ *     user and password
  * @param timeout time-out per query; defaults to 10 seconds (spec 001, AC-5.5)
  * @param levelCredentialKeys per-access-level credential keys (FR-AC-03): access level name (e.g.
  *     {@code INTERNAL}) to a key in the secret store; a caller at a level uses that level's
@@ -39,6 +42,10 @@ import java.util.Map;
  *     modification time changed, so edits appear without a restart; {@code 0} checks on every
  *     query; {@code null} (the default) keeps the read-once-at-boot behaviour of phase 1 and is
  *     ignored for other kinds. Appended at the END of the record, per the insertion-position rule
+ * @param trinoMapping the table mapping of a {@code trino} data source (feature 049, FR-DS-02,
+ *     phase 1): the table to read, the subject-template and the column-to-predicate mappings;
+ *     {@code null} for other kinds. Appended at the END of the record, per the insertion-position
+ *     rule
  */
 public record DataSourceProperties(
     String kind,
@@ -49,7 +56,8 @@ public record DataSourceProperties(
     CsvMapping mapping,
     JsonMapping jsonMapping,
     PostgresqlMapping postgresqlMapping,
-    Integer reloadSeconds) {
+    Integer reloadSeconds,
+    TrinoMapping trinoMapping) {
 
   public DataSourceProperties {
     if (timeout == null) {
@@ -100,12 +108,34 @@ public record DataSourceProperties(
   }
 
   /**
-   * One column-to-predicate mapping (features 043 and 046, FR-DS-02): a non-empty value of the
+   * The declarative mapping of a Trino table to Linked Data (feature 049, FR-DS-02, phase 1): the
+   * subject template renders the subject IRI of every row, the column mappings turn column values
+   * into triples. Phase 1 is single-table and read-only.
+   *
+   * @param table the name of the table to read, fully qualified ({@code catalog.schema.table}) or
+   *     schema-qualified ({@code schema.table})
+   * @param subjectTemplate the subject IRI template of a row, with {@code {column}} placeholders
+   *     replaced by the row's column values, e.g. {@code https://example.org/id/{code}}; the
+   *     placeholders double as the id columns of the lookup ({@code WHERE <column> = ?})
+   * @param columns the column-to-predicate mappings; at least one
+   */
+  public record TrinoMapping(String table, String subjectTemplate, List<ColumnMapping> columns) {
+
+    public TrinoMapping {
+      if (columns == null) {
+        columns = List.of();
+      }
+    }
+  }
+
+  /**
+   * One column-to-predicate mapping (features 043, 046 and 049, FR-DS-02): a non-empty value of the
    * column becomes a literal triple with the configured predicate, or — when {@code iri} is {@code
    * true} (feature 050, FR-DS-02, phase 2) — a triple whose object is the IRI resource the value
-   * names. Shared by the {@code csv} and {@code postgresql} mappings.
+   * names. Shared by the {@code csv}, {@code postgresql} and {@code trino} mappings.
    *
-   * @param column the name of the CSV column (the header record) or the PostgreSQL column
+   * @param column the name of the CSV column (the header record), the PostgreSQL column or the
+   *     Trino column
    * @param predicate the predicate IRI of the triple
    * @param datatype the optional datatype IRI of the literal; mutually exclusive with {@code
    *     language}; ignored when {@code iri} is {@code true}

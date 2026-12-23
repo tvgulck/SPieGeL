@@ -22,7 +22,7 @@ class ConfigurationValidatorTest {
           null,
           null,
           null,
-          null);
+          null, null);
 
   private static EndpointProperties redirect(String path, String location) {
     return new EndpointProperties(
@@ -153,7 +153,7 @@ class ConfigurationValidatorTest {
             null,
             null,
             null,
-            null);
+            null, null);
     SpiegelProperties props =
         new SpiegelProperties(
             Map.of("store", storeWithBadLevel),
@@ -176,7 +176,7 @@ class ConfigurationValidatorTest {
             null,
             null,
             null,
-            null);
+            null, null);
     SpiegelProperties props =
         new SpiegelProperties(
             Map.of("store", storeWithLevel), Map.of("example", tenant(Map.of())), List.of(), null);
@@ -728,12 +728,12 @@ class ConfigurationValidatorTest {
 
   private static DataSourceProperties csvStore(DataSourceProperties.CsvMapping mapping) {
     return new DataSourceProperties(
-        "csv", URI.create("classpath:/store.csv"), null, null, null, mapping, null, null, null);
+        "csv", URI.create("classpath:/store.csv"), null, null, null, mapping, null, null, null, null);
   }
 
   private static DataSourceProperties jsonStore(DataSourceProperties.JsonMapping mapping) {
     return new DataSourceProperties(
-        "json", URI.create("classpath:/store.json"), null, null, null, null, mapping, null, null);
+        "json", URI.create("classpath:/store.json"), null, null, null, null, mapping, null, null, null);
   }
 
   @Test
@@ -896,7 +896,7 @@ class ConfigurationValidatorTest {
         null,
         null,
         mapping,
-        null);
+        null, null);
   }
 
   private static DataSourceProperties.PostgresqlMapping postgresqlMapping() {
@@ -976,6 +976,97 @@ class ConfigurationValidatorTest {
                     "nl",
                     false)));
     assertThat(ConfigurationValidator.validate(propertiesWithDataSource(postgresqlStore(mapping))))
+        .anyMatch(v -> v.contains("both datatype and language"));
+  }
+
+  private static DataSourceProperties trinoStore(DataSourceProperties.TrinoMapping mapping) {
+    return new DataSourceProperties(
+        "trino",
+        URI.create("jdbc:trino://trino.example.org:8080/mycatalog"),
+        null,
+        null,
+        null,
+        null,
+        null,
+        null, null,
+        mapping);
+  }
+
+  private static DataSourceProperties.TrinoMapping trinoMapping() {
+    return new DataSourceProperties.TrinoMapping(
+        "mycatalog.myschema.countries",
+        "https://example.org/id/{code}",
+        List.of(
+            new DataSourceProperties.ColumnMapping(
+                "code", "https://example.org/ns/code", null, null, false),
+            new DataSourceProperties.ColumnMapping(
+                "name", "http://www.w3.org/2000/01/rdf-schema#label", null, "nl", false)));
+  }
+
+  @Test
+  void trinoDataSourceWithAValidMappingIsAccepted() {
+    assertThat(
+            ConfigurationValidator.validate(propertiesWithDataSource(trinoStore(trinoMapping()))))
+        .isEmpty();
+  }
+
+  @Test
+  void trinoDataSourceWithoutMappingIsRefused() {
+    assertThat(ConfigurationValidator.validate(propertiesWithDataSource(trinoStore(null))))
+        .anyMatch(v -> v.contains("kind trino requires a trino-mapping"));
+  }
+
+  @Test
+  void trinoMappingWithoutTableIsRefused() {
+    DataSourceProperties.TrinoMapping mapping =
+        new DataSourceProperties.TrinoMapping(
+            null, "https://example.org/id/{code}", trinoMapping().columns());
+    assertThat(ConfigurationValidator.validate(propertiesWithDataSource(trinoStore(mapping))))
+        .anyMatch(v -> v.contains("the trino mapping has no table"));
+  }
+
+  @Test
+  void trinoMappingWithoutSubjectTemplateIsRefused() {
+    DataSourceProperties.TrinoMapping mapping =
+        new DataSourceProperties.TrinoMapping(
+            "mycatalog.myschema.countries", null, trinoMapping().columns());
+    assertThat(ConfigurationValidator.validate(propertiesWithDataSource(trinoStore(mapping))))
+        .anyMatch(v -> v.contains("the trino mapping has no subject-template"));
+  }
+
+  @Test
+  void trinoMappingWithoutColumnsIsRefused() {
+    DataSourceProperties.TrinoMapping mapping =
+        new DataSourceProperties.TrinoMapping(
+            "mycatalog.myschema.countries", "https://example.org/id/{code}", List.of());
+    assertThat(ConfigurationValidator.validate(propertiesWithDataSource(trinoStore(mapping))))
+        .anyMatch(v -> v.contains("the trino mapping has no column mappings"));
+  }
+
+  @Test
+  void trinoColumnWithoutPredicateIsRefused() {
+    DataSourceProperties.TrinoMapping mapping =
+        new DataSourceProperties.TrinoMapping(
+            "mycatalog.myschema.countries",
+            "https://example.org/id/{code}",
+            List.of(new DataSourceProperties.ColumnMapping("code", null, null, null, false)));
+    assertThat(ConfigurationValidator.validate(propertiesWithDataSource(trinoStore(mapping))))
+        .anyMatch(v -> v.contains("has no predicate"));
+  }
+
+  @Test
+  void trinoColumnWithBothDatatypeAndLanguageIsRefused() {
+    DataSourceProperties.TrinoMapping mapping =
+        new DataSourceProperties.TrinoMapping(
+            "mycatalog.myschema.countries",
+            "https://example.org/id/{code}",
+            List.of(
+                new DataSourceProperties.ColumnMapping(
+                    "code",
+                    "https://example.org/ns/code",
+                    "http://www.w3.org/2001/XMLSchema#integer",
+                    "nl", false)));
+    assertThat(ConfigurationValidator.validate(propertiesWithDataSource(trinoStore(mapping))))
         .anyMatch(v -> v.contains("both datatype and language"));
   }
 }

@@ -54,6 +54,11 @@
       <version>${project.version}</version>
     </dependency>
     <dependency>
+      <groupId>be.vlaanderen.omgeving.spiegel</groupId>
+      <artifactId>spiegel-adapter-out-trino</artifactId>
+      <version>${project.version}</version>
+    </dependency>
+    <dependency>
       <groupId>org.springframework.boot</groupId>
       <artifactId>spring-boot-starter-actuator</artifactId>
     </dependency>
@@ -64,8 +69,8 @@
       <artifactId>spring-boot-starter-test</artifactId>
       <scope>test</scope>
     </dependency>
-    <!-- H2 in-memory in PostgreSQL compatibility mode stands in for a real PostgreSQL in the
-         data-source health indicator test (feature 046). No transitive dependencies. -->
+    <!-- H2 in-memory stands in for a real PostgreSQL (feature 046) or Trino (feature 049) in the
+         data-source health indicator and wiring tests. No transitive dependencies. -->
     <dependency>
       <groupId>com.h2database</groupId>
       <artifactId>h2</artifactId>

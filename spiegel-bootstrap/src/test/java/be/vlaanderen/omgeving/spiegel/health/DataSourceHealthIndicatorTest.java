@@ -38,7 +38,7 @@ class DataSourceHealthIndicatorTest {
         Map.of(
             "store",
             new DataSourceProperties(
-                "sparql", url, null, Duration.ofSeconds(10), null, null, null, null, null)),
+                "sparql", url, null, Duration.ofSeconds(10), null, null, null, null, null, null)),
         Map.of(),
         java.util.List.of(),
         null);
@@ -81,7 +81,7 @@ class DataSourceHealthIndicatorTest {
     return new SpiegelProperties(
         Map.of(
             "store",
-            new DataSourceProperties("csv", url, null, null, null, null, null, null, null)),
+            new DataSourceProperties("csv", url, null, null, null, null, null, null, null, null)),
         Map.of(),
         java.util.List.of(),
         null);
@@ -115,7 +115,7 @@ class DataSourceHealthIndicatorTest {
     return new SpiegelProperties(
         Map.of(
             "store",
-            new DataSourceProperties("json", url, null, null, null, null, mapping, null, null)),
+            new DataSourceProperties("json", url, null, null, null, null, mapping, null, null, null)),
         Map.of(),
         java.util.List.of(),
         null);
@@ -159,7 +159,7 @@ class DataSourceHealthIndicatorTest {
     return new SpiegelProperties(
         Map.of(
             "store",
-            new DataSourceProperties("postgresql", url, null, null, null, null, null, null, null)),
+            new DataSourceProperties("postgresql", url, null, null, null, null, null, null, null, null)),
         Map.of(),
         java.util.List.of(),
         null);
@@ -186,6 +186,40 @@ class DataSourceHealthIndicatorTest {
     URI url = URI.create("jdbc:postgresql://127.0.0.1:1/nope");
 
     Health health = new DataSourceHealthIndicator(postgresqlProperties(url)).health();
+
+    assertThat(health.getStatus()).isEqualTo(Status.DOWN);
+    assertThat(health.getDetails()).containsEntry("store", "DOWN");
+  }
+
+  private SpiegelProperties trinoProperties(URI url) {
+    return new SpiegelProperties(
+        Map.of(
+            "store",
+            new DataSourceProperties("trino", url, null, null, null, null, null, null, null, null)),
+        Map.of(),
+        java.util.List.of(),
+        null);
+  }
+
+  @Test
+  void upWhenTheTrinoDatabaseAnswers() {
+    // H2 in-memory stands in for a real Trino: the health probe is plain JDBC (SELECT 1), and the
+    // lookup SQL of the repository is standard SQL. H2 has no Trino compatibility mode.
+    String url = "jdbc:h2:mem:trinohealth;DB_CLOSE_DELAY=-1";
+
+    Health health = new DataSourceHealthIndicator(trinoProperties(URI.create(url))).health();
+
+    assertThat(health.getStatus()).isEqualTo(Status.UP);
+    assertThat(health.getDetails()).containsEntry("store", "UP");
+  }
+
+  @Test
+  void downWhenTheTrinoDatabaseDoesNotAnswer() {
+    // Nothing listens on this port; the Trino driver connects lazily, so the probe query is what
+    // fails with an SQLException.
+    URI url = URI.create("jdbc:trino://127.0.0.1:1/nope");
+
+    Health health = new DataSourceHealthIndicator(trinoProperties(url)).health();
 
     assertThat(health.getStatus()).isEqualTo(Status.DOWN);
     assertThat(health.getDetails()).containsEntry("store", "DOWN");

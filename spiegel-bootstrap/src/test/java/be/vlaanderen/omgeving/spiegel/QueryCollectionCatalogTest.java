@@ -37,7 +37,7 @@ class QueryCollectionCatalogTest {
           null,
           null,
           null,
-          null);
+          null, null);
 
   @Test
   void theConfiguredQueryIsServedAsTheListProfileOfTheEndpoint() {
