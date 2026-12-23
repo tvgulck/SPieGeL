@@ -292,8 +292,11 @@ four LOW findings:
   including the feature 088 ontop tests — uses a colliding name, so the rule refuses no currently
   valid configuration (`nonCollidingPathVariablesKeepPassing` pins that). Both routes are pinned
   red-first (the five new refusal tests failed on the pre-fix validator with an empty violation
-  list). `property`/`inverse` are deliberately not reserved: they cannot collide on a query
-  collection, and a document-endpoint collision is a pre-existing overwrite outside this diff.
+  list). `property`/`inverse` were deliberately not reserved in this round, on a justification the
+  follow-up review proved half inaccurate (corrected in the follow-up note below): they cannot
+  collide on a query collection, but a document-endpoint collision is not a pre-existing overwrite
+  outside this diff — it hijacks the list query template selection and bypasses the tenant's policy
+  checks.
 - **LOW-3 — two filters sharing one variable name (fixed at start-up).** Two filters declaring the
   same `variable` bind the same SPARQL variable and one value would silently overwrite the other;
   the validator now refuses the sharing, mirroring the filter/sort check (pinned red-first by
@@ -320,6 +323,37 @@ four LOW findings:
   `theQueryCollectionWithoutFilterSortKeepsWorkingUnchanged` is corrected, and
   `theSearchKeywordGetsItsOwnCacheEntriesOnAnEndpointWithoutFilterSort` newly pins the deviation's
   cache consequence.
+
+**Follow-up after central integration (the residual LOW-5 of the second re-review, fixed).** The
+second re-review left one residual LOW finding and showed the LOW-2 bullet's `property`/`inverse`
+justification to be inaccurate for document endpoints (corrected above). Probe-confirmed with the
+real handler and the real `ListQueries`: a document endpoint whose path template names a variable
+`property` or `inverse` was accepted, and on a bare `_inverse` request the client-controlled path
+segment survives in the request's variable map under that contract name — the handler overwrites
+the key only when the `_property`/`_inverse` request parameter is present and non-empty — so
+`ListQueries.queriesFor` selects the property-list templates (`property` takes precedence) or the
+inverse-list templates instead of the incoming-predicates overview, and the
+large-properties/inverse-properties policy checks, which inspect only the request parameters, never
+see the segment (the probe's segment, in neither policy list, was answered 200 instead of the 404
+problem). Fixed at start-up: `ConfigurationValidator.validatePathVariables` now refuses a path
+variable named `property` or `inverse` on document and collection endpoints, through a separate
+`LIST_REQUEST_VARIABLES` set deliberately not merged into `RESERVED_VARIABLES` — filter and sort
+variables named `property`/`inverse` collide with nothing (datatype-prefixed filter keys; a query
+collection's own query wins over the shipped list templates) and stay valid. Compatibility
+re-scanned before choosing the rule: no shipped or test configuration uses either name as a path
+variable, so the rule refuses no currently valid configuration. Pinned red-first by five new
+`ConfigurationValidatorTest` tests — `aPathVariableNamedPropertyIsRefused`,
+`aPathVariableNamedInverseIsRefused`, `aPathVariableNamedPropertyOnACollectionIsRefused`,
+`aPathVariableNamedInverseOnACollectionIsRefused` and `aCollidingListRequestPathVariableFailsTheBoot`
+(all five failed on the pre-fix validator: the four refusal tests with an empty violation list, the
+boot-gate test with no throwable) — plus three compatibility pins green before and after by design
+(`aDocumentEndpointWithPolicyListsAndNonCollidingPathVariablesKeepPassing`,
+`filterAndSortVariablesNamedPropertyOrInverseKeepPassing`,
+`aListRequestNameOnAnEndpointThatBindsNoQueryVariablesKeepPassing`). Verified on Java 21 with
+`mvn -o -s /tmp/maven-settings-central.xml -Dmaven.legacyLocalRepo=true test`: the full reactor at
+the follow-up base ec22930 ran 1336 tests, all green, 0 failures/errors, 16 skipped; with this fix
+1344 tests, all green, 0 failures/errors, 16 skipped (`ConfigurationValidatorTest` 104 → 112). The
+other deliberate 087 deviations are unchanged.
 
 **Open cell — AC-2.4 (emission order) is not implemented.** The criterion asks `HydraListPage.render`
 and the HTML `collectionView` to show members in the order the query emitted them, on the assumption

@@ -180,10 +180,13 @@ Second independent review (four LOW findings, all closed before central integrat
   a colliding name (path variables in use: `concept`, `id`, `file`, `path`, `base`, `uri`, `extra`,
   `x`, `y`, `z`, `a`), so the rule refuses no currently valid configuration;
   `ConfigurationValidatorTest.nonCollidingPathVariablesKeepPassing` pins that. `property` and
-  `inverse` are deliberately not added to the reserved set: on a query collection they cannot
-  collide (filter keys always carry a datatype prefix and the list queries are not consulted), and
-  on a document endpoint a collision is a pre-existing overwrite of one client-controlled value by
-  another through the parameterized substitution — outside this feature's diff. Both demonstrated
+  `inverse` were deliberately left out of the reserved set in this round, on a justification the
+  follow-up review proved half inaccurate (corrected in the follow-up section below): on a query
+  collection they indeed cannot collide (filter keys always carry a datatype prefix and the list
+  queries are not consulted), but on a document endpoint a collision is not a pre-existing
+  overwrite of one client-controlled value by another through the parameterized substitution — it
+  hijacks the list query template selection and bypasses the tenant's policy checks. Both
+  demonstrated
   routes are pinned red-first by `aPathVariableNamedSortIsRefused`,
   `aPathVariableWithAReservedContractNameIsRefused`, `aPathVariableSharingASortVariableIsRefused`
   and `aPathVariableSharingAFilterVariableIsRefused` (all five new refusal tests failed on the
@@ -236,3 +239,44 @@ validator tests (104 in `ConfigurationValidatorTest`, of which the 5 new refusal
 red-first on the pre-fix validator), 2 repository honesty pins (17 in
 `SparqlEndpointRepositoryTest`) and 1 REST regression test (25 in
 `QueryCollectionFilterSortIntegrationTest`; REST module 563 in total).
+
+Follow-up after central integration (the residual LOW-5 of the second re-review, fixed):
+
+- **LOW-5 — list-request contract names as path variables (fixed at start-up).** The second
+  re-review verified the four round-2 findings closed but left one residual LOW finding and showed
+  the LOW-2 bullet's `property`/`inverse` justification to be inaccurate for document endpoints.
+  Probe-confirmed mechanism (real `DocumentEndpointHandler` and real `ListQueries`): the validator
+  accepted a document endpoint whose path template names a variable `property` or `inverse`; the
+  handler seeds the path variables into the request's variable map first and overwrites the
+  `property`/`inverse` keys only when the `_property`/`_inverse` request parameter is present and
+  non-empty, so on a bare `_inverse` request the client-controlled path segment survives under the
+  contract name; `ListQueries.queriesFor` then selects the property-list templates (`property`
+  takes precedence) or the inverse-list templates instead of the incoming-predicates overview, and
+  the large-properties/inverse-properties policy checks — which inspect only the request
+  parameters — never see the segment (the probe's segment, declared in neither policy list, was
+  answered 200 instead of the 404 problem). The old justification described neither the
+  template-selection hijack nor the policy-check bypass; its query-collection half was accurate.
+  `ConfigurationValidator.validatePathVariables` now also refuses, on document and collection
+  endpoints, a path variable named `property` or `inverse`, through a separate
+  `LIST_REQUEST_VARIABLES` set deliberately not merged into `RESERVED_VARIABLES`: filter and sort
+  variables named `property`/`inverse` collide with nothing (datatype-prefixed filter keys; a query
+  collection's own query wins over the shipped list templates) and stay valid. Compatibility was
+  re-scanned before choosing the rule: no configuration in this repository uses either name as a
+  path variable (shipped `application.yml`/`application-dev.yml`: `concept`, `id`, `file`, `path`;
+  test configurations: `concept`, `id`, `file`, `path`, `page`, `sort`, `date`, `year` — the last
+  four only in the intentional-violation tests), so the rule refuses no currently valid configuration. Pinned
+  red-first by `ConfigurationValidatorTest.aPathVariableNamedPropertyIsRefused`,
+  `aPathVariableNamedInverseIsRefused`, `aPathVariableNamedPropertyOnACollectionIsRefused`,
+  `aPathVariableNamedInverseOnACollectionIsRefused` and
+  `aCollidingListRequestPathVariableFailsTheBoot` — all five failed on the pre-fix validator (the
+  four refusal tests with an empty violation list, the boot-gate test with no throwable) — and by
+  the compatibility pins
+  `aDocumentEndpointWithPolicyListsAndNonCollidingPathVariablesKeepPassing`,
+  `filterAndSortVariablesNamedPropertyOrInverseKeepPassing` and
+  `aListRequestNameOnAnEndpointThatBindsNoQueryVariablesKeepPassing`, green before and after by
+  design. Verified with `mvn -o -s /tmp/maven-settings-central.xml -Dmaven.legacyLocalRepo=true
+  test` on Java 21 — the full reactor at the follow-up base ec22930 ran 1336 tests, all green,
+  0 failures/errors, 16 skipped; with this fix 1344 tests, all green, 0 failures/errors, 16
+  skipped (`ConfigurationValidatorTest` 104 → 112, bootstrap module 296 → 304; the totals differ
+  from the 1278 of the round-2 note because central integration brought in further work, among it
+  the feature 088 ontop tests). The other deliberate 087 deviations are unchanged.
