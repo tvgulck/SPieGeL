@@ -4,6 +4,7 @@ import be.vlaanderen.omgeving.spiegel.adapter.out.csv.CsvTable;
 import be.vlaanderen.omgeving.spiegel.adapter.out.json.JsonTable;
 import be.vlaanderen.omgeving.spiegel.adapter.out.postgresql.repository.PostgresqlConnections;
 import be.vlaanderen.omgeving.spiegel.adapter.out.trino.repository.TrinoConnections;
+import be.vlaanderen.omgeving.spiegel.adapter.out.xml.XmlTable;
 import be.vlaanderen.omgeving.spiegel.application.port.out.SecretStore;
 import be.vlaanderen.omgeving.spiegel.config.DataSourceProperties;
 import be.vlaanderen.omgeving.spiegel.config.SpiegelProperties;
@@ -28,9 +29,10 @@ import org.springframework.boot.health.contributor.HealthIndicator;
  * file, like the repository does at boot; for kind {@code json} (feature 045, FR-DS-02) it reads
  * the JSON file and resolves its rows pointer the same way; for kind {@code postgresql} (feature
  * 046, FR-DS-02) it opens a JDBC connection and runs {@code SELECT 1}; for kind {@code trino}
- * (feature 049, FR-DS-02) it does the same over the Trino JDBC driver. The overall status is {@code
- * UP} when every source answers and {@code DOWN} otherwise, so the platform's probes see a failing
- * store.
+ * (feature 049, FR-DS-02) it does the same over the Trino JDBC driver; for kind {@code xml}
+ * (feature 057, FR-DS-02) it loads the XML document and resolves its rows XPath the same way. The
+ * overall status is {@code UP} when every source answers and {@code DOWN} otherwise, so the
+ * platform's probes see a failing store.
  */
 public class DataSourceHealthIndicator implements HealthIndicator {
 
@@ -105,6 +107,19 @@ public class DataSourceHealthIndicator implements HealthIndicator {
       if ("trino".equals(dataSource.kind())) {
         try {
           probeTrino(dataSource);
+          details.put(name, "UP");
+        } catch (Exception exception) {
+          up = false;
+          // The store's raw message stays out of the health response (FR-4, AC-4.2).
+          details.put(name, "DOWN");
+        }
+        continue;
+      }
+      if ("xml".equals(dataSource.kind())) {
+        try {
+          String rowsXpath =
+              dataSource.xmlMapping() != null ? dataSource.xmlMapping().rowsXpath() : null;
+          XmlTable.load(dataSource.url(), rowsXpath);
           details.put(name, "UP");
         } catch (Exception exception) {
           up = false;

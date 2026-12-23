@@ -96,13 +96,14 @@ public class ConfigurationValidator {
               && !"csv".equals(dataSource.kind())
               && !"json".equals(dataSource.kind())
               && !"postgresql".equals(dataSource.kind())
-              && !"trino".equals(dataSource.kind())) {
+              && !"trino".equals(dataSource.kind())
+              && !"xml".equals(dataSource.kind())) {
             violations.add(
                 "data source '"
                     + name
                     + "' has unsupported kind '"
                     + dataSource.kind()
-                    + "': only 'sparql', 'csv', 'json', 'postgresql' and 'trino' are supported");
+                    + "': only 'sparql', 'csv', 'json', 'postgresql', 'trino' and 'xml' are supported");
           }
           if ("csv".equals(dataSource.kind())) {
             validateCsvMapping(name, dataSource, violations);
@@ -115,6 +116,9 @@ public class ConfigurationValidator {
           }
           if ("trino".equals(dataSource.kind())) {
             validateTrinoMapping(name, dataSource, violations);
+          }
+          if ("xml".equals(dataSource.kind())) {
+            validateXmlMapping(name, dataSource, violations);
           }
           if (dataSource.levelCredentialKeys() != null) {
             for (String level : dataSource.levelCredentialKeys().keySet()) {
@@ -304,6 +308,45 @@ public class ConfigurationValidator {
                 + "trino column '"
                 + column.column()
                 + "' has both datatype and language (FR-DS-02)");
+      }
+    }
+  }
+
+  /**
+   * Validates the XPath-to-predicate mapping of an {@code xml} data source (feature 057, FR-DS-02,
+   * phase 1): a rows XPath, a subject template and at least one XPath mapping, each with an XPath
+   * and a predicate, and a literal that is either typed or language-tagged, never both.
+   */
+  private static void validateXmlMapping(
+      String name, DataSourceProperties dataSource, List<String> violations) {
+    String prefix = "data source '" + name + "': ";
+    DataSourceProperties.XmlMapping mapping = dataSource.xmlMapping();
+    if (mapping == null) {
+      violations.add(prefix + "kind xml requires an xml-mapping (FR-DS-02)");
+      return;
+    }
+    if (mapping.rowsXpath() == null || mapping.rowsXpath().isBlank()) {
+      violations.add(prefix + "the xml-mapping has no rows-xpath (FR-DS-02)");
+    }
+    if (mapping.subjectTemplate() == null || mapping.subjectTemplate().isBlank()) {
+      violations.add(prefix + "the xml-mapping has no subject-template (FR-DS-02)");
+    }
+    if (mapping.mappings().isEmpty()) {
+      violations.add(prefix + "the xml-mapping has no XPath mappings (FR-DS-02)");
+    }
+    for (DataSourceProperties.XPathMapping xpath : mapping.mappings()) {
+      if (xpath.xpath() == null || xpath.xpath().isBlank()) {
+        violations.add(prefix + "an xml XPath mapping has no xpath (FR-DS-02)");
+      }
+      if (xpath.predicate() == null || xpath.predicate().isBlank()) {
+        violations.add(prefix + "xml XPath '" + xpath.xpath() + "' has no predicate (FR-DS-02)");
+      }
+      if (xpath.datatype() != null
+          && !xpath.datatype().isBlank()
+          && xpath.language() != null
+          && !xpath.language().isBlank()) {
+        violations.add(
+            prefix + "xml XPath '" + xpath.xpath() + "' has both datatype and language (FR-DS-02)");
       }
     }
   }

@@ -21,5 +21,6 @@
     <module>spiegel-adapter-out-json</module>
     <module>spiegel-adapter-out-postgresql</module>
     <module>spiegel-adapter-out-trino</module>
+    <module>spiegel-adapter-out-xml</module>
   </modules>
 </project>

@@ -93,7 +93,7 @@ class ApplicationConfigTrinoTest {
                 new DataSourceProperties.ColumnMapping("name", RDFS_LABEL, null, "nl", false)));
     DataSourceProperties dataSource =
         new DataSourceProperties(
-            "trino", URI.create(URL), null, null, null, null, null, null, null, mapping);
+            "trino", URI.create(URL), null, null, null, null, null, null, null, mapping, null);
     SpiegelProperties properties =
         new SpiegelProperties(
             Map.of("store", dataSource), Map.of("example", tenant()), List.of(), null);

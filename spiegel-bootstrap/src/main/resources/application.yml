@@ -164,6 +164,32 @@ spiegel:
     #       - column: population
     #         predicate: "https://example.org/ns/population"
     #         datatype: "http://www.w3.org/2001/XMLSchema#integer"
+    # XML file as a read-only Linked Data source (feature 057, FR-DS-02, phase 1). Like the CSV
+    # and JSON sources, the file is read into memory at boot; url is a file path or a classpath:
+    # location. The xml-mapping's rows-xpath is an XPath that selects the record elements, the
+    # subject-template renders the subject IRI of every record — {xpath} placeholders hold the
+    # record's value at that XPath, evaluated relative to the record element — and each XPath
+    # mapping turns a present, non-empty value into a literal triple, optionally with a datatype or
+    # a language tag (never both). The file is parsed with the JDK-builtin parser, hardened: DTDs
+    # and external entities are disabled. Point a tenant's default-data-source at this source to
+    # publish it.
+    # xml-store:
+    #   kind: xml
+    #   url: classpath:/data/xml-store.xml
+    #   xml-mapping:
+    #     rows-xpath: /countries/country
+    #     subject-template: "https://example.org/id/{code}"
+    #     mappings:
+    #       - xpath: code
+    #         predicate: "https://example.org/ns/code"
+    #       - xpath: name
+    #         predicate: "http://www.w3.org/2000/01/rdf-schema#label"
+    #         language: en
+    #       - xpath: population
+    #         predicate: "https://example.org/ns/population"
+    #         datatype: "http://www.w3.org/2001/XMLSchema#integer"
+    #       - xpath: capital/name
+    #         predicate: "https://example.org/ns/capital"
   tenants:
     omgeving:
       base: https://data.omgeving.vlaanderen.be

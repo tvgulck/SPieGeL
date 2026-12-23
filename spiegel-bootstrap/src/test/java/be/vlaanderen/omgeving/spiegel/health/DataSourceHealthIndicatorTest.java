@@ -38,7 +38,17 @@ class DataSourceHealthIndicatorTest {
         Map.of(
             "store",
             new DataSourceProperties(
-                "sparql", url, null, Duration.ofSeconds(10), null, null, null, null, null, null)),
+                "sparql",
+                url,
+                null,
+                Duration.ofSeconds(10),
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null)),
         Map.of(),
         java.util.List.of(),
         null);
@@ -81,7 +91,8 @@ class DataSourceHealthIndicatorTest {
     return new SpiegelProperties(
         Map.of(
             "store",
-            new DataSourceProperties("csv", url, null, null, null, null, null, null, null, null)),
+            new DataSourceProperties(
+                "csv", url, null, null, null, null, null, null, null, null, null)),
         Map.of(),
         java.util.List.of(),
         null);
@@ -116,7 +127,7 @@ class DataSourceHealthIndicatorTest {
         Map.of(
             "store",
             new DataSourceProperties(
-                "json", url, null, null, null, null, mapping, null, null, null)),
+                "json", url, null, null, null, null, mapping, null, null, null, null)),
         Map.of(),
         java.util.List.of(),
         null);
@@ -161,7 +172,7 @@ class DataSourceHealthIndicatorTest {
         Map.of(
             "store",
             new DataSourceProperties(
-                "postgresql", url, null, null, null, null, null, null, null, null)),
+                "postgresql", url, null, null, null, null, null, null, null, null, null)),
         Map.of(),
         java.util.List.of(),
         null);
@@ -197,7 +208,8 @@ class DataSourceHealthIndicatorTest {
     return new SpiegelProperties(
         Map.of(
             "store",
-            new DataSourceProperties("trino", url, null, null, null, null, null, null, null, null)),
+            new DataSourceProperties(
+                "trino", url, null, null, null, null, null, null, null, null, null)),
         Map.of(),
         java.util.List.of(),
         null);
@@ -222,6 +234,57 @@ class DataSourceHealthIndicatorTest {
     URI url = URI.create("jdbc:trino://127.0.0.1:1/nope");
 
     Health health = new DataSourceHealthIndicator(trinoProperties(url)).health();
+
+    assertThat(health.getStatus()).isEqualTo(Status.DOWN);
+    assertThat(health.getDetails()).containsEntry("store", "DOWN");
+  }
+
+  private SpiegelProperties xmlProperties(URI url, String rowsXpath) {
+    DataSourceProperties.XmlMapping mapping =
+        new DataSourceProperties.XmlMapping(
+            rowsXpath, "https://example.org/id/{code}", java.util.List.of());
+    return new SpiegelProperties(
+        Map.of(
+            "store",
+            new DataSourceProperties(
+                "xml", url, null, null, null, null, null, null, null, null, mapping)),
+        Map.of(),
+        java.util.List.of(),
+        null);
+  }
+
+  @Test
+  void upWhenTheXmlFileIsReadable(@TempDir java.nio.file.Path dir) throws Exception {
+    java.nio.file.Path xml = dir.resolve("store.xml");
+    java.nio.file.Files.writeString(
+        xml, "<countries><country><code>BE</code></country></countries>");
+
+    Health health =
+        new DataSourceHealthIndicator(xmlProperties(xml.toUri(), "/countries/country")).health();
+
+    assertThat(health.getStatus()).isEqualTo(Status.UP);
+    assertThat(health.getDetails()).containsEntry("store", "UP");
+  }
+
+  @Test
+  void downWhenTheXmlFileIsMissing(@TempDir java.nio.file.Path dir) {
+    URI url = dir.resolve("missing.xml").toUri();
+
+    Health health =
+        new DataSourceHealthIndicator(xmlProperties(url, "/countries/country")).health();
+
+    assertThat(health.getStatus()).isEqualTo(Status.DOWN);
+    assertThat(health.getDetails()).containsEntry("store", "DOWN");
+  }
+
+  @Test
+  void downWhenTheXmlRowsXPathSelectsNothing(@TempDir java.nio.file.Path dir) throws Exception {
+    java.nio.file.Path xml = dir.resolve("store.xml");
+    java.nio.file.Files.writeString(
+        xml, "<countries><country><code>BE</code></country></countries>");
+
+    Health health =
+        new DataSourceHealthIndicator(xmlProperties(xml.toUri(), "/nonexistent")).health();
 
     assertThat(health.getStatus()).isEqualTo(Status.DOWN);
     assertThat(health.getDetails()).containsEntry("store", "DOWN");

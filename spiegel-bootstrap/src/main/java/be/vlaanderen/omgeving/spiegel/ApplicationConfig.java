@@ -20,6 +20,8 @@ import be.vlaanderen.omgeving.spiegel.adapter.out.sparqlendpoint.service.QueryCa
 import be.vlaanderen.omgeving.spiegel.adapter.out.trino.TrinoMapping;
 import be.vlaanderen.omgeving.spiegel.adapter.out.trino.repository.TrinoColumnMapping;
 import be.vlaanderen.omgeving.spiegel.adapter.out.trino.repository.TrinoResourceRepository;
+import be.vlaanderen.omgeving.spiegel.adapter.out.xml.repository.XmlResourceRepository;
+import be.vlaanderen.omgeving.spiegel.adapter.out.xml.repository.XmlXPathMapping;
 import be.vlaanderen.omgeving.spiegel.application.port.in.GetResourceUseCase;
 import be.vlaanderen.omgeving.spiegel.application.port.out.DescriptionCache;
 import be.vlaanderen.omgeving.spiegel.application.port.out.EventPublisher;
@@ -903,6 +905,9 @@ public class ApplicationConfig {
     if ("trino".equals(dataSource.kind())) {
       return trinoRepository(dataSource, secretStore);
     }
+    if ("xml".equals(dataSource.kind())) {
+      return xmlRepository(dataSource);
+    }
     return new SparqlEndpointRepository(
         dataSource.url(),
         null,
@@ -1029,6 +1034,30 @@ public class ApplicationConfig {
         new TrinoMapping(table, subjectTemplate, columns),
         dataSource.credentialKey(),
         secretStore);
+  }
+
+  /**
+   * Maps the YAML mapping of an {@code xml} data source (feature 057, FR-DS-02, phase 1) to the XML
+   * adapter's own configuration type (ADR 0028, decision 4) and builds its repository. The file is
+   * read into memory here, at boot: a missing or unreadable file, an invalid XPath or a rows XPath
+   * that selects no record elements fails the boot. When {@code reload-seconds} is set, the
+   * repository re-reads the file when its modification time changed, like the csv and json sources.
+   */
+  private static XmlResourceRepository xmlRepository(DataSourceProperties dataSource) {
+    DataSourceProperties.XmlMapping mapping = dataSource.xmlMapping();
+    String rowsXpath = mapping != null ? mapping.rowsXpath() : null;
+    String subjectTemplate = mapping != null ? mapping.subjectTemplate() : null;
+    List<XmlXPathMapping> xpaths =
+        mapping == null
+            ? List.of()
+            : mapping.mappings().stream()
+                .map(
+                    xpath ->
+                        new XmlXPathMapping(
+                            xpath.xpath(), xpath.predicate(), xpath.datatype(), xpath.language()))
+                .toList();
+    return new XmlResourceRepository(
+        dataSource.url(), rowsXpath, subjectTemplate, xpaths, dataSource.reloadSeconds());
   }
 
   /**

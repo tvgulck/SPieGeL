@@ -10,11 +10,11 @@ import java.util.Map;
  * tenants.
  *
  * @param kind the kind of store; {@code sparql} (feature 001), {@code csv} (feature 043, FR-DS-02)
- *     {@code json} (feature 045, FR-DS-02), {@code postgresql} (feature 046, FR-DS-02) and {@code
- *     trino} (feature 049, FR-DS-02) are supported
- * @param url the URL of the data source, for example a SPARQL endpoint; for kinds {@code csv} and
- *     {@code json} a file path or a {@code classpath:} location of the file; for kinds {@code
- *     postgresql} and {@code trino} a JDBC URL, e.g. {@code
+ *     {@code json} (feature 045, FR-DS-02), {@code postgresql} (feature 046, FR-DS-02), {@code
+ *     trino} (feature 049, FR-DS-02) and {@code xml} (feature 057, FR-DS-02) are supported
+ * @param url the URL of the data source, for example a SPARQL endpoint; for kinds {@code csv},
+ *     {@code json} and {@code xml} a file path or a {@code classpath:} location of the file; for
+ *     kinds {@code postgresql} and {@code trino} a JDBC URL, e.g. {@code
  *     jdbc:postgresql://db.example.org:5432/mydb} or {@code
  *     jdbc:trino://trino.example.org:8080/mycatalog}
  * @param credentialKey key of the read-only credentials in the platform's secret store (ADR 0028,
@@ -37,15 +37,20 @@ import java.util.Map;
  *     FR-DS-02, phase 1): the table to read, the subject-template and the column-to-predicate
  *     mappings; {@code null} for other kinds. Appended at the END of the record, per the
  *     insertion-position rule
- * @param reloadSeconds the minimum number of seconds between modification checks of a {@code csv}
- *     or {@code json} file (feature 050, FR-DS-02, phase 2): when set, the file is re-read when its
- *     modification time changed, so edits appear without a restart; {@code 0} checks on every
- *     query; {@code null} (the default) keeps the read-once-at-boot behaviour of phase 1 and is
- *     ignored for other kinds. Appended at the END of the record, per the insertion-position rule
+ * @param reloadSeconds the minimum number of seconds between modification checks of a {@code csv},
+ *     {@code json} or {@code xml} file (feature 050, FR-DS-02, phase 2; feature 057 for {@code
+ *     xml}): when set, the file is re-read when its modification time changed, so edits appear
+ *     without a restart; {@code 0} checks on every query; {@code null} (the default) keeps the
+ *     read-once-at-boot behaviour of phase 1 and is ignored for other kinds. Appended at the END of
+ *     the record, per the insertion-position rule
  * @param trinoMapping the table mapping of a {@code trino} data source (feature 049, FR-DS-02,
  *     phase 1): the table to read, the subject-template and the column-to-predicate mappings;
  *     {@code null} for other kinds. Appended at the END of the record, per the insertion-position
  *     rule
+ * @param xmlMapping the XPath-to-predicate mapping of an {@code xml} data source (feature 057,
+ *     FR-DS-02, phase 1): the rows XPath that selects the record elements, the subject-template and
+ *     the XPath-to-predicate mappings; {@code null} for other kinds. Appended at the END of the
+ *     record, per the insertion-position rule
  */
 public record DataSourceProperties(
     String kind,
@@ -57,7 +62,8 @@ public record DataSourceProperties(
     JsonMapping jsonMapping,
     PostgresqlMapping postgresqlMapping,
     Integer reloadSeconds,
-    TrinoMapping trinoMapping) {
+    TrinoMapping trinoMapping,
+    XmlMapping xmlMapping) {
 
   public DataSourceProperties {
     if (timeout == null) {
@@ -188,4 +194,40 @@ public record DataSourceProperties(
    */
   public record PointerMapping(
       String pointer, String predicate, String datatype, String language, boolean iri) {}
+
+  /**
+   * The declarative mapping of an XML file to Linked Data (feature 057, FR-DS-02, phase 1): the
+   * rows XPath selects the elements that hold the records, the subject template renders the subject
+   * IRI of every record, the XPath mappings turn value nodes into triples.
+   *
+   * @param rowsXpath the XPath that selects the record elements, e.g. {@code /countries/country}
+   * @param subjectTemplate the subject IRI template of a record, with {@code {xpath}} placeholders
+   *     replaced by the record's value at that XPath (evaluated relative to the record element),
+   *     e.g. {@code https://example.org/id/{code}}
+   * @param mappings the XPath-to-predicate mappings; at least one
+   */
+  public record XmlMapping(String rowsXpath, String subjectTemplate, List<XPathMapping> mappings) {
+
+    public XmlMapping {
+      if (mappings == null) {
+        mappings = List.of();
+      }
+    }
+  }
+
+  /**
+   * One XPath-to-predicate mapping (feature 057, FR-DS-02, phase 1): a present, non-empty value at
+   * the XPath — evaluated relative to the record element, so a nested path such as {@code
+   * capital/name} or an attribute such as {@code @code} works — becomes a literal triple with the
+   * configured predicate.
+   *
+   * @param xpath the XPath to the value inside a record, e.g. {@code name}, {@code capital/name} or
+   *     {@code @code}
+   * @param predicate the predicate IRI of the triple
+   * @param datatype the optional datatype IRI of the literal; mutually exclusive with {@code
+   *     language}
+   * @param language the optional language tag of the literal; mutually exclusive with {@code
+   *     datatype}
+   */
+  public record XPathMapping(String xpath, String predicate, String datatype, String language) {}
 }

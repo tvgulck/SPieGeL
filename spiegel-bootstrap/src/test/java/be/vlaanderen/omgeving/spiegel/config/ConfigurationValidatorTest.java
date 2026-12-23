@@ -23,6 +23,7 @@ class ConfigurationValidatorTest {
           null,
           null,
           null,
+          null,
           null);
 
   private static EndpointProperties redirect(String path, String location) {
@@ -155,6 +156,7 @@ class ConfigurationValidatorTest {
             null,
             null,
             null,
+            null,
             null);
     SpiegelProperties props =
         new SpiegelProperties(
@@ -175,6 +177,7 @@ class ConfigurationValidatorTest {
             "default-key",
             null,
             Map.of("INTERNAL", "internal-key"),
+            null,
             null,
             null,
             null,
@@ -740,6 +743,7 @@ class ConfigurationValidatorTest {
         null,
         null,
         null,
+        null,
         null);
   }
 
@@ -752,6 +756,7 @@ class ConfigurationValidatorTest {
         null,
         null,
         mapping,
+        null,
         null,
         null,
         null);
@@ -918,6 +923,7 @@ class ConfigurationValidatorTest {
         null,
         mapping,
         null,
+        null,
         null);
   }
 
@@ -1012,7 +1018,8 @@ class ConfigurationValidatorTest {
         null,
         null,
         null,
-        mapping);
+        mapping,
+        null);
   }
 
   private static DataSourceProperties.TrinoMapping trinoMapping() {
@@ -1092,5 +1099,115 @@ class ConfigurationValidatorTest {
                     false)));
     assertThat(ConfigurationValidator.validate(propertiesWithDataSource(trinoStore(mapping))))
         .anyMatch(v -> v.contains("both datatype and language"));
+  }
+
+  private static DataSourceProperties xmlStore(DataSourceProperties.XmlMapping mapping) {
+    return new DataSourceProperties(
+        "xml",
+        URI.create("classpath:/store.xml"),
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        mapping);
+  }
+
+  private static DataSourceProperties.XmlMapping xmlMapping() {
+    return new DataSourceProperties.XmlMapping(
+        "/countries/country",
+        "https://example.org/id/{code}",
+        List.of(
+            new DataSourceProperties.XPathMapping(
+                "code", "https://example.org/ns/code", null, null),
+            new DataSourceProperties.XPathMapping(
+                "name", "http://www.w3.org/2000/01/rdf-schema#label", null, "nl")));
+  }
+
+  @Test
+  void xmlDataSourceWithAValidMappingIsAccepted() {
+    assertThat(ConfigurationValidator.validate(propertiesWithDataSource(xmlStore(xmlMapping()))))
+        .isEmpty();
+  }
+
+  @Test
+  void xmlDataSourceWithoutMappingIsRefused() {
+    assertThat(ConfigurationValidator.validate(propertiesWithDataSource(xmlStore(null))))
+        .anyMatch(v -> v.contains("kind xml requires an xml-mapping"));
+  }
+
+  @Test
+  void xmlMappingWithoutRowsXPathIsRefused() {
+    DataSourceProperties.XmlMapping mapping =
+        new DataSourceProperties.XmlMapping(
+            null, "https://example.org/id/{code}", xmlMapping().mappings());
+    assertThat(ConfigurationValidator.validate(propertiesWithDataSource(xmlStore(mapping))))
+        .anyMatch(v -> v.contains("the xml-mapping has no rows-xpath"));
+  }
+
+  @Test
+  void xmlMappingWithoutSubjectTemplateIsRefused() {
+    DataSourceProperties.XmlMapping mapping =
+        new DataSourceProperties.XmlMapping("/countries/country", null, xmlMapping().mappings());
+    assertThat(ConfigurationValidator.validate(propertiesWithDataSource(xmlStore(mapping))))
+        .anyMatch(v -> v.contains("the xml-mapping has no subject-template"));
+  }
+
+  @Test
+  void xmlMappingWithoutXPathMappingsIsRefused() {
+    DataSourceProperties.XmlMapping mapping =
+        new DataSourceProperties.XmlMapping(
+            "/countries/country", "https://example.org/id/{code}", List.of());
+    assertThat(ConfigurationValidator.validate(propertiesWithDataSource(xmlStore(mapping))))
+        .anyMatch(v -> v.contains("the xml-mapping has no XPath mappings"));
+  }
+
+  @Test
+  void xmlXPathWithoutPredicateIsRefused() {
+    DataSourceProperties.XmlMapping mapping =
+        new DataSourceProperties.XmlMapping(
+            "/countries/country",
+            "https://example.org/id/{code}",
+            List.of(new DataSourceProperties.XPathMapping("code", null, null, null)));
+    assertThat(ConfigurationValidator.validate(propertiesWithDataSource(xmlStore(mapping))))
+        .anyMatch(v -> v.contains("has no predicate"));
+  }
+
+  @Test
+  void xmlXPathWithBothDatatypeAndLanguageIsRefused() {
+    DataSourceProperties.XmlMapping mapping =
+        new DataSourceProperties.XmlMapping(
+            "/countries/country",
+            "https://example.org/id/{code}",
+            List.of(
+                new DataSourceProperties.XPathMapping(
+                    "code",
+                    "https://example.org/ns/code",
+                    "http://www.w3.org/2001/XMLSchema#integer",
+                    "nl")));
+    assertThat(ConfigurationValidator.validate(propertiesWithDataSource(xmlStore(mapping))))
+        .anyMatch(v -> v.contains("both datatype and language"));
+  }
+
+  @Test
+  void anUnsupportedKindNamesXmlAmongTheSupportedKinds() {
+    DataSourceProperties store =
+        new DataSourceProperties(
+            "yaml",
+            URI.create("classpath:/store.yaml"),
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null);
+    assertThat(ConfigurationValidator.validate(propertiesWithDataSource(store)))
+        .anyMatch(v -> v.contains("unsupported kind 'yaml'") && v.contains("'xml'"));
   }
 }

@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<countries>
+  <country>
+    <code>BE</code>
+    <name>Belgie</name>
+    <population>11700000</population>
+    <note></note>
+    <capital>
+      <name>Brussel</name>
+    </capital>
+  </country>
+  <country>
+    <code>NL</code>
+    <name>Nederland</name>
+    <population>18000000</population>
+    <note>Low lands</note>
+    <capital>
+      <name>Amsterdam</name>
+    </capital>
+  </country>
+  <country>
+    <code>FR</code>
+    <name>Frankrijk</name>
+    <population>68000000</population>
+    <capital>
+      <name>Parijs</name>
+    </capital>
+  </country>
+  <country>
+    <code>DE</code>
+    <name>Duitsland</name>
+    <population>84000000</population>
+    <note></note>
+    <capital>
+      <name>Berlijn</name>
+    </capital>
+  </country>
+</countries>
