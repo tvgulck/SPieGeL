@@ -95,10 +95,12 @@ query). What landed, per decision:
   variable names, and refuses a filter variable and a sort variable that share a name (the same
   SPARQL variable, which would let the parameterized substitution re-substitute the introduced
   clause's variable). As defense in depth, `substituteSortVariable` only splices a value matching
-  the exact shape of a configuration-built clause (`?var` or `ASC(?var)`/`DESC(?var)`); any other
-  value is left out of the query text entirely. Both issues were reproduced with focused regression
-  tests before fixing (a raw value spliced into `FILTER(?o = x" . ?s ?p ?o . #)`, and a client
-  literal `"what ?sort is this"` rewritten to `"what DESC(?date) is this"`) and are pinned by them.
+  the clause shape (`?var` or `ASC(?var)`/`DESC(?var)`). Both issues were reproduced with focused
+  regression tests before fixing (a raw value spliced into `FILTER(?o = x" . ?s ?p ?o . #)`, and a
+  client literal `"what ?sort is this"` rewritten to `"what DESC(?date) is this"`) and are pinned by
+  them. The guard's exact reach is documented honestly under LOW-1 below: it is a shape regex, not
+  a comparison against the configured clauses, and a shape-failing value leaves the `?sort`
+  placeholder in the text as an unbound variable rather than removing it.
 - **Canonical query string and cache.** `ListRequest.query(int)` renders `_filter.*` (names sorted,
   values percent-encoded), then `_search`, then `_sort`, then `_page` (omitted on page 1). The
   cache-key profile string is `list:` plus that canonical query string, so every combination gets
@@ -159,11 +161,78 @@ rather than hidden:
   AC-5.2 requires it to name a configured sort. Pinned by
   `ConfigurationValidatorTest.aDefaultSortWithoutSortsIsRefused`.
 
+Second independent review (four LOW findings, all closed before central integration):
+
+- **LOW-2 — path-template variable names (fixed at start-up).** A path-template variable of a
+  document or collection endpoint lands in the request's variable map under its own name, with the
+  client-controlled path segment as its value, and those variables are bound into the endpoint's
+  queries. The review demonstrated two ORDER BY routes: a path variable named `sort` reaches the
+  repository's textual sort-clause substitution (the route this feature introduced; before, the key
+  was bound as an IRI term through the parameterized substitution), and a path variable sharing a
+  sort variable's name lets the parameterized substitution re-substitute the spliced clause's
+  variable with the client-controlled segment. `ConfigurationValidator.validatePathVariables` now
+  refuses, on document and collection endpoints (the only kinds that bind path variables into
+  queries — verified: only their handlers build the `SpResource` whose variables reach the
+  repository), any path-template variable name that reuses a reserved contract name or shares one
+  with the endpoint's own filter/sort variables. Compatibility was checked before choosing the
+  rule: no configuration in this repository — the shipped `application.yml` and
+  `application-dev.yml` and every test configuration, including the feature 088 ontop tests — uses
+  a colliding name (path variables in use: `concept`, `id`, `file`, `path`, `base`, `uri`, `extra`,
+  `x`, `y`, `z`, `a`), so the rule refuses no currently valid configuration;
+  `ConfigurationValidatorTest.nonCollidingPathVariablesKeepPassing` pins that. `property` and
+  `inverse` are deliberately not added to the reserved set: on a query collection they cannot
+  collide (filter keys always carry a datatype prefix and the list queries are not consulted), and
+  on a document endpoint a collision is a pre-existing overwrite of one client-controlled value by
+  another through the parameterized substitution — outside this feature's diff. Both demonstrated
+  routes are pinned red-first by `aPathVariableNamedSortIsRefused`,
+  `aPathVariableWithAReservedContractNameIsRefused`, `aPathVariableSharingASortVariableIsRefused`
+  and `aPathVariableSharingAFilterVariableIsRefused` (all five new refusal tests failed on the
+  pre-fix validator with an empty violation list).
+- **LOW-3 — two filters sharing one variable name (fixed at start-up).** Two filters declaring the
+  same `variable` bind the same SPARQL variable; `QuerySolutionMap.add` replaces, so one value
+  would silently overwrite the other and a client that asked for two filters would get one. The
+  validator now refuses the sharing, mirroring the filter/sort check — pinned red-first by
+  `ConfigurationValidatorTest.twoFiltersSharingAVariableNameAreRefused`.
+- **LOW-1 — clause-shape guard (wording corrected; guard kept as a shape regex).** The guard's
+  javadoc, this ADR and the spec overclaimed in both directions: a variable-shaped raw value
+  (`?x`, `ASC(?x)`, `DESC(?x)`) does match the shape regex and is spliced, and a shape-failing
+  value is not spliced but leaves the `?sort` placeholder in the query text as an unbound variable
+  (the query still parses and runs unsorted) — it is not "left out of the query text entirely".
+  Strengthening the guard to a comparison against the clauses the validated configuration can
+  produce was assessed and declined: the repository sees only the binding value, so the allowed set
+  would have to be threaded through the `SpResource`/port signatures across module boundaries — a
+  scope expansion not justified now that LOW-2 closes every client-controlled route to the `sort`
+  key at start-up validation. The guard stays a shape regex whose job is keeping arbitrary syntax
+  out of the query text, as defense in depth for a configuration mapped without the validator. The
+  actual behaviour is pinned honestly by
+  `SparqlEndpointRepositoryTest.aShapeFailingSortValueLeavesThePlaceholderUnboundAndTheQueryParses`
+  and `aVariableShapedValueInTheSortBindingIsSpliced`.
+- **LOW-4 — documentation accuracy (corrected).** The spec's AC-status paragraph claimed
+  AC-5.1–AC-5.3 "are met" while its own readings section documented the `_search` deviation; it now
+  states AC-5.1 and AC-5.2 met and AC-5.3 met with the two documented deviations, and discloses the
+  `_filter.*`/`_sort` 400 on feature-042 query collections without `filter-sort` (mandated by
+  AC-4.3 — the two criteria conflict under a strict reading) as the behaviour change it is. The
+  red-first claim is corrected to 7 of the 8 new tests of the first review round: the eighth,
+  `aClauseShapedValueInTheSortBindingIsStillSubstituted`, is a feature-preservation test that
+  passes before and after by design. The `_search` pass-through on a query collection without
+  `filter-sort` was already pinned by `theSearchKeywordPassesThroughWheneverPresent` (its
+  PLAIN_PATH half, since the first implementation commit); the misleading "behaves exactly as
+  feature 042 left it" comment on `theQueryCollectionWithoutFilterSortKeepsWorkingUnchanged` is
+  corrected, and `theSearchKeywordGetsItsOwnCacheEntriesOnAnEndpointWithoutFilterSort` newly pins
+  the deviation's cache consequence (keyword variants get their own cache entries).
+
 Verified with `mvn -o -s /tmp/maven-settings-central.xml -Dmaven.legacyLocalRepo=true -pl
 spiegel-bootstrap,spiegel-adapter/spiegel-adapter-in/spiegel-adapter-in-rest,spiegel-adapter/spiegel-adapter-out/spiegel-adapter-out-sparqlendpoint -am test`
-on Java 21 — this `-am` reactor covers every module of the project: REST adapter 562, sparqlendpoint
-adapter 59, bootstrap 272 (1 skipped), Model 3, Application 28, filereader 39, JSON 101, XML 50,
-CSV 46, PostgreSQL 44 (1 skipped), Trino 65 (2 skipped) — 1269 tests in total, all green,
-0 failures/errors. The independent-review fixes added 5 validator tests (98 in
-`ConfigurationValidatorTest`) and 3 repository tests (15 in `SparqlEndpointRepositoryTest`),
-each reproduced as failing on the vulnerable code before the fix.
+on Java 21 — this `-am` reactor covers every module of the project: REST adapter 563, sparqlendpoint
+adapter 61, bootstrap 278 (1 skipped), Model 3, Application 28, filereader 39, JSON 101, XML 50,
+CSV 46, PostgreSQL 44 (1 skipped), Trino 65 (2 skipped) — 1278 tests in total, all green,
+0 failures/errors. The first review round added 5 validator tests (98 in
+`ConfigurationValidatorTest`) and 3 repository tests (15 in `SparqlEndpointRepositoryTest`); **7 of
+those 8 fail on the vulnerable pre-fix code** — the eighth,
+`aClauseShapedValueInTheSortBindingIsStillSubstituted`, is a feature-preservation test that passes
+before and after by design (an earlier wording of this note and of the fix commit claimed all
+reproduction tests failed; corrected here per the second review). The second review round added 6
+validator tests (104 in `ConfigurationValidatorTest`, of which the 5 new refusal tests failed
+red-first on the pre-fix validator), 2 repository honesty pins (17 in
+`SparqlEndpointRepositoryTest`) and 1 REST regression test (25 in
+`QueryCollectionFilterSortIntegrationTest`; REST module 563 in total).
