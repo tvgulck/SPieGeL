@@ -136,6 +136,18 @@ import java.util.List;
  *     mapSettings}</strong> (which feature 032 appended after {@code renderRules}) as ONE component
  *     (the {@link PortalEntries} group record), so every existing positional argument keeps its
  *     meaning.
+ * @param distributions the tenant's distribution rules (FR-HTML-13, feature 036, ADR 0019): links
+ *     to the other distributions of the same thing, e.g. its feature in an OGC API Features
+ *     collection or a map viewer centred on it. Every rule whose {@code type} matches an {@code
+ *     rdf:type} of the described resource or whose {@code pattern} matches the resource URI applies
+ *     — all matching rules are shown, in configuration order, as an 'Also available as' section on
+ *     the HTML document page; a rule with a {@code mediaType} also produces a {@code <link
+ *     rel="alternate">} in the page's head and a {@code Link} header with {@code rel="alternate"}
+ *     on the HTML response; {@link Distributions#EMPTY} when the tenant configures none
+ *     <p>Insertion position (feature 036): {@code distributions} is <strong>appended after {@code
+ *     portalEntries}</strong> (which feature 033 appended after {@code mapSettings}) as ONE
+ *     component (the {@link Distributions} group record), so every existing positional argument
+ *     keeps its meaning.
  */
 public record TenantConfiguration(
     String id,
@@ -165,7 +177,8 @@ public record TenantConfiguration(
     Hierarchy hierarchy,
     RenderRules renderRules,
     MapSettings mapSettings,
-    PortalEntries portalEntries) {
+    PortalEntries portalEntries,
+    Distributions distributions) {
 
   /**
    * The dataset metadata of a tenant: the fixed facts of its dataset description at {@code
@@ -486,6 +499,76 @@ public record TenantConfiguration(
     }
   }
 
+  /**
+   * The distribution rules of a tenant (FR-HTML-13, feature 036, ADR 0019): links to the other
+   * distributions of the same thing — its feature in an OGC API Features collection or WFS layer, a
+   * map viewer centred on it — shown as an 'Also available as' section on the HTML document page.
+   * Every matching rule applies, in configuration order; unlike the layout rules of feature 028,
+   * the first match does not win alone.
+   *
+   * @param rules the configured rules, evaluated in configuration order
+   */
+  public record Distributions(List<DistributionRule> rules) {
+
+    /** No distribution rules configured: pages render exactly as before. */
+    public static final Distributions EMPTY = new Distributions(List.of());
+
+    public Distributions {
+      rules = rules == null ? List.of() : List.copyOf(rules);
+    }
+  }
+
+  /**
+   * One distribution rule (FR-HTML-13, feature 036): a {@code label} for the link, a {@code
+   * urlTemplate} with the {@code {uri}} placeholder replaced by the described resource's URI as-is
+   * (so the template may use it in a path as well as in a query parameter), an optional {@code
+   * mediaType} and exactly one selector — either a {@code type} (a full IRI or a prefixed name
+   * expanded with the tenant's prefix map, matched against the {@code rdf:type}s of the described
+   * resource) or a {@code pattern} (a Java regex that must match the entire resource URI). A rule
+   * with a {@code mediaType} also produces a {@code <link rel="alternate">} in the page's head and
+   * a {@code Link} header with {@code rel="alternate"} on the HTML response, so machines find the
+   * distribution too (ADR 0019). A rule whose type's prefix is not configured matches nothing — a
+   * misconfiguration the page must not fail on, as with the layout rules of FR-HTML-03.
+   *
+   * @param label the human-readable label of the link, e.g. {@code "OGC API Features"}
+   * @param urlTemplate the URL template of the distribution, with the {@code {uri}} placeholder
+   *     replaced by the resource URI
+   * @param mediaType the media type of the distribution, e.g. {@code "application/geo+json"};
+   *     {@code null} when the distribution has none, in which case the rule only shows in the
+   *     page's 'Also available as' section
+   * @param type the selector type: a full IRI or a prefixed name matched against the resource's
+   *     {@code rdf:type}s; {@code null} when the rule selects by {@code pattern}
+   * @param pattern the selector regex, matched against the entire resource URI; {@code null} when
+   *     the rule selects by {@code type}
+   */
+  public record DistributionRule(
+      String label, String urlTemplate, String mediaType, String type, String pattern) {
+
+    public DistributionRule {
+      if (label == null || label.isBlank()) {
+        throw new IllegalArgumentException("A distribution rule needs a label");
+      }
+      if (urlTemplate == null || urlTemplate.isBlank()) {
+        throw new IllegalArgumentException("A distribution rule needs a url-template: " + label);
+      }
+      mediaType = mediaType == null || mediaType.isBlank() ? null : mediaType;
+      type = type == null || type.isBlank() ? null : type;
+      pattern = pattern == null || pattern.isBlank() ? null : pattern;
+      if ((type == null) == (pattern == null)) {
+        throw new IllegalArgumentException(
+            "A distribution rule needs exactly one of type or pattern: " + label);
+      }
+      if (pattern != null) {
+        try {
+          java.util.regex.Pattern.compile(pattern);
+        } catch (java.util.regex.PatternSyntaxException invalid) {
+          throw new IllegalArgumentException(
+              "A distribution rule's pattern is not a valid regex: " + pattern, invalid);
+        }
+      }
+    }
+  }
+
   /** The default front-page blocks (FR-HTML-09): DCAT catalogues, SKOS concept schemes, classes. */
   public static final List<Block> DEFAULT_BLOCKS =
       List.of(
@@ -606,6 +689,7 @@ public record TenantConfiguration(
     renderRules = renderRules == null ? RenderRules.EMPTY : renderRules;
     mapSettings = mapSettings == null ? MapSettings.EMPTY : mapSettings;
     portalEntries = portalEntries == null ? PortalEntries.EMPTY : portalEntries;
+    distributions = distributions == null ? Distributions.EMPTY : distributions;
   }
 
   /** Constructor without a JSON-LD context, large properties or page size. */
@@ -654,6 +738,7 @@ public record TenantConfiguration(
         null,
         null,
         null,
+        null,
         null);
   }
 
@@ -690,6 +775,7 @@ public record TenantConfiguration(
         List.of(),
         null,
         List.of(),
+        null,
         null,
         null,
         null,
@@ -737,6 +823,7 @@ public record TenantConfiguration(
         null,
         null,
         null,
+        null,
         null);
   }
 
@@ -772,6 +859,7 @@ public record TenantConfiguration(
         List.of(),
         null,
         List.of(),
+        null,
         null,
         null,
         null,
@@ -818,6 +906,7 @@ public record TenantConfiguration(
         List.of(),
         null,
         List.of(),
+        null,
         null,
         null,
         null,
@@ -875,6 +964,7 @@ public record TenantConfiguration(
         null,
         null,
         null,
+        null,
         null);
   }
 
@@ -922,6 +1012,7 @@ public record TenantConfiguration(
         null,
         List.of(),
         labelSources,
+        null,
         null,
         null,
         null,

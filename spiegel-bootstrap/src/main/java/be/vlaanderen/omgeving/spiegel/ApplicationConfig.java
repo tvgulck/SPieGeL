@@ -102,7 +102,8 @@ public class ApplicationConfig {
         hierarchyOf(tenant),
         renderRulesOf(tenant),
         mapSettingsOf(tenant),
-        portalEntriesOf(tenant));
+        portalEntriesOf(tenant),
+        distributionsOf(tenant));
   }
 
   /**
@@ -324,6 +325,30 @@ public class ApplicationConfig {
                 entry ->
                     new TenantConfiguration.PortalEntry(
                         entry.name(), entry.description(), entry.url()))
+            .toList());
+  }
+
+  /**
+   * Maps the tenant's distribution rules (FR-HTML-13, feature 036) to the web adapter's type; empty
+   * when the tenant configures none, in which case pages render exactly as before. A rule that is
+   * invalid (no label or url-template, both or neither of type and pattern, an invalid regex) fails
+   * the boot here, at the mapping.
+   */
+  private static TenantConfiguration.Distributions distributionsOf(TenantProperties tenant) {
+    TenantProperties.DistributionsProperties distributions = tenant.distributions();
+    if (distributions == null || distributions.rules() == null) {
+      return TenantConfiguration.Distributions.EMPTY;
+    }
+    return new TenantConfiguration.Distributions(
+        distributions.rules().stream()
+            .map(
+                rule ->
+                    new TenantConfiguration.DistributionRule(
+                        rule.label(),
+                        rule.urlTemplate(),
+                        rule.mediaType(),
+                        rule.type(),
+                        rule.pattern()))
             .toList());
   }
 

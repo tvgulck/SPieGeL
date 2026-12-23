@@ -49,6 +49,10 @@ import org.apache.jena.vocabulary.SKOS;
  * written on the server, so the map shows without JavaScript; without a configured template no link
  * is added and the page renders exactly as before.
  *
+ * <p>Feature 036 (FR-HTML-13): the 'Also available as' section holds the matches of the tenant's
+ * distribution rules ({@link DistributionLinks}); the document handler puts them in the view, this
+ * class only declares the key empty so every template can rely on it.
+ *
  * <p>Feature 037 (FR-RA-05): a value whose predicate is {@code owl:unionOf} or {@code
  * owl:intersectionOf} and whose object is an RDF list of named classes renders as a readable,
  * comma-separated list of member links — each member shown by its label, resolved like any other
@@ -261,6 +265,9 @@ public final class HtmlView {
     // Feature 030 (FR-HTML-05): the thesaurus hierarchy block; the document handler overrides this
     // with the tree of the page when the tenant enables it and the resource is a concept scheme.
     view.put("hierarchy", List.of());
+    // Feature 036 (FR-HTML-13): the distribution links; the document handler overrides this with
+    // the matches of the tenant's distribution rules when the page describes a single resource.
+    view.put("distributions", List.of());
     view.put("isList", HydraListPage.isListPage(model));
     if (HydraListPage.isListPage(model)) {
       view.put("members", memberLabels(model, root, priority, vocabularyLabels, prefixes));

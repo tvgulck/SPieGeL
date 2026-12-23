@@ -71,6 +71,14 @@
         <h2>Hierarchy</h2>
         <ul th:replace="~{hierarchy :: tree(nodes=${hierarchy})}"></ul>
       </section>
+      <nav th:if="${!distributions.isEmpty()}">
+        <h2>Also available as</h2>
+        <ul>
+          <li th:each="distribution : ${distributions}">
+            <a th:href="${distribution.url}" th:text="${distribution.label}">distribution</a>
+          </li>
+        </ul>
+      </nav>
     </main>
     <footer th:if="${licence != null}">
       Licence: <a th:href="${licence}" th:text="${licence}">licence</a>

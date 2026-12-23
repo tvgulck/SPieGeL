@@ -137,6 +137,7 @@ class DataDrivenRenderingIntegrationTest {
                       new TenantConfiguration.RenderRule(
                           "xsd:boolean", null, TenantConfiguration.RenderRule.RENDERER_DEFAULT))),
               null,
+              null,
               null);
       return new WebAdapterConfiguration(List.of(example, plain), List.of());
     }

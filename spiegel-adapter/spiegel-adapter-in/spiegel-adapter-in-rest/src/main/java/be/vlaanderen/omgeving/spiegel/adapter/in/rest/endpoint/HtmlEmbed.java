@@ -52,6 +52,26 @@ public final class HtmlEmbed {
       HttpServletRequest request,
       String subjectUri,
       TenantConfiguration tenant) {
+    enrich(view, model, request, subjectUri, tenant, List.of());
+  }
+
+  /**
+   * Adds {@code subjectUri}, {@code alternates} (one {@code {type, href}} per offered format,
+   * including the HTML page itself, then the {@code extraAlternates}) and {@code jsonld} (the model
+   * serialised as JSON-LD, safe to embed in a script element) to the template view.
+   *
+   * <p>Feature 036 (FR-HTML-13): {@code extraAlternates} carries the tenant's distribution rules
+   * that match the described resource and configure a media type, each as a {@code {type, href}}
+   * pair, so the page's head links to the other distributions of the same thing with {@code <link
+   * rel="alternate">} (ADR 0019).
+   */
+  public static void enrich(
+      Map<String, Object> view,
+      Model model,
+      HttpServletRequest request,
+      String subjectUri,
+      TenantConfiguration tenant,
+      List<Map<String, String>> extraAlternates) {
     view.put("subjectUri", subjectUri);
     // FR-HTML-16: every page names its canonical URL.
     view.put("canonicalUri", tenant.base() + request.getRequestURI());
@@ -67,6 +87,7 @@ public final class HtmlEmbed {
     html.put("type", ContentNegotiator.HTML_MEDIA_TYPE.toString());
     html.put("href", base + "." + ContentNegotiator.HTML_TOKEN);
     alternates.add(html);
+    alternates.addAll(extraAlternates);
     view.put("alternates", alternates);
     ByteArrayOutputStream buffer = new ByteArrayOutputStream();
     RDFDataMgr.write(buffer, model, Lang.JSONLD);

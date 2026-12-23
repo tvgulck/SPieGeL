@@ -102,6 +102,17 @@ import org.thymeleaf.spring6.SpringTemplateEngine;
  * cached per boot per resource ({@link ThesaurusHierarchy}); without a data source, when disabled,
  * or when the query fails, the page is unchanged. RDF answers are not affected.
  *
+ * <p>Feature 036 (FR-HTML-13, ADR 0019) adds the 'Also available as' section to the HTML document
+ * page: the tenant's distribution rules ({@code distributions}) link the described resource to its
+ * other distributions — its feature in an OGC API Features collection or WFS layer, a map viewer
+ * centred on it. Every rule whose {@code type} matches an {@code rdf:type} of the resource or whose
+ * {@code pattern} matches the resource URI applies, in configuration order ({@link
+ * DistributionLinks}); the rule's {@code url-template} is filled with the resource URI at its
+ * {@code {uri}} placeholder. A matching rule with a {@code media-type} also produces a {@code <link
+ * rel="alternate">} in the page's head and a {@code Link} header with {@code rel="alternate"} on
+ * the HTML response, so machines find the distribution too. List pages and RDF answers are not
+ * affected.
+ *
  * <p>A description links to its lists (ADR 0015, decision 5): when it holds values of a large
  * property, the document gets a {@code hydra:view} link to the list URI {@code
  * <doc>?_property=...}. The web adapter cannot expand the tenant's prefixes (they live in the
@@ -736,8 +747,33 @@ public class DocumentEndpointHandler {
     view.put("inverseRelations", inverseRelations);
     // Feature 030 (FR-HTML-05): the thesaurus hierarchy block of a concept scheme page.
     view.put("hierarchy", hierarchyOf(model, rootUri, listQuery));
+    // Feature 036 (FR-HTML-13): the distribution links of a document page — every matching rule
+    // applies, in configuration order; a match with a media type also feeds the head's alternate
+    // links and the Link header, so machines find the other distributions of the same thing too
+    // (ADR 0019). List pages carry no distribution links.
+    List<Map<String, Object>> distributions =
+        listQuery == null
+            ? DistributionLinks.matching(tenant.distributions(), model, rootUri, tenant.prefixes())
+            : List.of();
+    view.put("distributions", distributions);
+    List<Map<String, String>> distributionAlternates = new ArrayList<>();
+    List<String> distributionLinkHeaders = new ArrayList<>();
+    for (Map<String, Object> distribution : distributions) {
+      if (distribution.get("mediaType") != null) {
+        Map<String, String> alternate = new LinkedHashMap<>();
+        alternate.put("type", (String) distribution.get("mediaType"));
+        alternate.put("href", (String) distribution.get("url"));
+        distributionAlternates.add(alternate);
+        distributionLinkHeaders.add(
+            "<"
+                + distribution.get("url")
+                + ">; rel=\"alternate\"; type=\""
+                + distribution.get("mediaType")
+                + "\"");
+      }
+    }
     // FR-HTML-04 (feature 017): the page carries its data — subject IRI, alternate links, JSON-LD.
-    HtmlEmbed.enrich(view, model, request, rootUri, tenant);
+    HtmlEmbed.enrich(view, model, request, rootUri, tenant, distributionAlternates);
     // FR-HTML-17 (feature 021): Open Graph tags and a separate schema.org block; a page about one
     // resource is an article, a list page a website.
     HtmlEmbed.enrichFindability(
@@ -750,6 +786,11 @@ public class DocumentEndpointHandler {
             ? PageLayouts.DEFAULT_TEMPLATE
             : PageLayouts.selectTemplate(tenant.layouts(), model, rootUri, tenant.prefixes());
     String html = templateEngine.process(template, new Context(Locale.ENGLISH, view));
+    // Feature 036 (FR-HTML-13): the Link header of the HTML response also carries an alternate
+    // per matching distribution rule with a media type.
+    List<String> htmlLinkHeaders =
+        new ArrayList<>(linkHeaders(request, null, contextUri(), listQuery));
+    htmlLinkHeaders.addAll(distributionLinkHeaders);
     ResponseEntity.BodyBuilder response =
         ResponseEntity.ok()
             .contentType(ContentNegotiator.HTML_MEDIA_TYPE)
@@ -757,9 +798,7 @@ public class DocumentEndpointHandler {
                 HttpHeaders.ETAG, entityTags.weakTag(cacheKey, ContentNegotiator.HTML_MEDIA_TYPE))
             .header(HttpHeaders.CACHE_CONTROL, cacheControlOf(accessLevel))
             .header(ProfileNegotiator.CONTENT_PROFILE_HEADER, profileSelection.profile())
-            .header(
-                HttpHeaders.LINK,
-                linkHeaders(request, null, contextUri(), listQuery).toArray(new String[0]))
+            .header(HttpHeaders.LINK, htmlLinkHeaders.toArray(new String[0]))
             .header(HttpHeaders.ACCESS_CONTROL_ALLOW_ORIGIN, "*")
             .header(HttpHeaders.ACCESS_CONTROL_EXPOSE_HEADERS, "Link, Location, Content-Location")
             // script-src 'unsafe-inline' allows the embedded JSON-LD block (FR-HTML-04);

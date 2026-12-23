@@ -148,6 +148,18 @@ import java.util.Map;
  *     mapSettings}</strong> (which feature 032 appended after {@code renderRules}) as ONE component
  *     (the {@link PortalEntriesProperties} group record), so every existing positional argument
  *     keeps its meaning.
+ * @param distributions the tenant's distribution rules (FR-HTML-13, feature 036, ADR 0019): links
+ *     to the other distributions of the same thing, e.g. its feature in an OGC API Features
+ *     collection or a map viewer centred on it. Every rule whose {@code type} matches an {@code
+ *     rdf:type} of the described resource or whose {@code pattern} matches the resource URI applies
+ *     — all matching rules are shown, in configuration order, as an 'Also available as' section on
+ *     the HTML document page; a rule with a {@code mediaType} also produces a {@code <link
+ *     rel="alternate">} in the page's head and a {@code Link} header with {@code rel="alternate"}
+ *     on the HTML response; empty when the tenant configures none
+ *     <p>Insertion position (feature 036): {@code distributions} is <strong>appended after {@code
+ *     portalEntries}</strong> (which feature 033 appended after {@code mapSettings}) as ONE
+ *     component (the {@link DistributionsProperties} group record), so every existing positional
+ *     argument keeps its meaning.
  */
 public record TenantProperties(
     URI base,
@@ -182,7 +194,8 @@ public record TenantProperties(
     HierarchyProperties hierarchy,
     RenderRulesProperties renderRules,
     MapSettingsProperties mapSettings,
-    PortalEntriesProperties portalEntries) {
+    PortalEntriesProperties portalEntries,
+    DistributionsProperties distributions) {
 
   /**
    * The page size of a large property's list when the tenant configures none (ADR 0015, decision
@@ -235,6 +248,9 @@ public record TenantProperties(
     }
     if (portalEntries == null) {
       portalEntries = new PortalEntriesProperties(List.of());
+    }
+    if (distributions == null) {
+      distributions = new DistributionsProperties(List.of());
     }
   }
 
@@ -367,4 +383,29 @@ public record TenantProperties(
    * page. Validated when the bootstrap maps the properties to the web adapter's configuration.
    */
   public record PortalEntryProperties(String name, String description, URI url) {}
+
+  /**
+   * The distribution rules of a tenant (FR-HTML-13, feature 036, ADR 0019): links to the other
+   * distributions of the same thing, shown as an 'Also available as' section on the HTML document
+   * page; a rule with a {@code mediaType} also feeds the page's {@code <link rel="alternate">} and
+   * the {@code Link} header of the HTML response.
+   *
+   * @param rules the configured rules, evaluated in configuration order
+   */
+  public record DistributionsProperties(List<DistributionRuleProperties> rules) {
+    public DistributionsProperties {
+      rules = rules == null ? List.of() : List.copyOf(rules);
+    }
+  }
+
+  /**
+   * One distribution rule (FR-HTML-13, feature 036): a {@code label}, a {@code urlTemplate} with
+   * the {@code {uri}} placeholder replaced by the resource URI, an optional {@code mediaType} and
+   * exactly one selector — either a {@code type} (a full IRI or a prefixed name, matched against
+   * the {@code rdf:type}s of the described resource) or a {@code pattern} (a Java regex matched
+   * against the entire resource URI). Validated when the bootstrap maps the properties to the web
+   * adapter's configuration.
+   */
+  public record DistributionRuleProperties(
+      String label, String urlTemplate, String mediaType, String type, String pattern) {}
 }

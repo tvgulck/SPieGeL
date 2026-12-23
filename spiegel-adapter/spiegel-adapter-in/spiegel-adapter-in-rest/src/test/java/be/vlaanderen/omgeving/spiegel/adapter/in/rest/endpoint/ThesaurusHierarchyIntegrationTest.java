@@ -156,6 +156,7 @@ class ThesaurusHierarchyIntegrationTest {
           hierarchyEnabled ? new TenantConfiguration.Hierarchy(true, 3, 100) : null,
           null,
           null,
+          null,
           null);
     }
 
