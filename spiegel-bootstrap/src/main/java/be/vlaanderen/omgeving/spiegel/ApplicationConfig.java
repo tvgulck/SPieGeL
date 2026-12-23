@@ -22,6 +22,7 @@ import be.vlaanderen.omgeving.spiegel.application.port.out.ResourceRepository;
 import be.vlaanderen.omgeving.spiegel.application.port.out.SearchPort;
 import be.vlaanderen.omgeving.spiegel.application.service.DescriptionCeiling;
 import be.vlaanderen.omgeving.spiegel.application.service.GetResourceService;
+import be.vlaanderen.omgeving.spiegel.cache.CacheRefresher;
 import be.vlaanderen.omgeving.spiegel.cache.InMemoryDescriptionCache;
 import be.vlaanderen.omgeving.spiegel.config.ConfigurationValidator;
 import be.vlaanderen.omgeving.spiegel.config.DataSourceProperties;
@@ -31,11 +32,14 @@ import be.vlaanderen.omgeving.spiegel.config.SpiegelProperties;
 import be.vlaanderen.omgeving.spiegel.config.TenantProperties;
 import be.vlaanderen.omgeving.spiegel.events.HttpEventPublisher;
 import be.vlaanderen.omgeving.spiegel.health.DataSourceHealthIndicator;
+import io.micrometer.core.instrument.MeterRegistry;
 import java.net.URI;
+import java.time.Clock;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.ComponentScan;
 import org.springframework.context.annotation.Configuration;
@@ -116,7 +120,8 @@ public class ApplicationConfig {
         distributionsOf(tenant),
         eventStreamOf(tenant),
         searchSettingsOf(tenant),
-        eventPublishingOf(tenant));
+        eventPublishingOf(tenant),
+        cacheRefreshOf(tenant));
   }
 
   /**
@@ -414,6 +419,50 @@ public class ApplicationConfig {
         Boolean.TRUE.equals(eventPublishing.enabled()), eventPublishing.inboxUrl());
   }
 
+  /**
+   * Maps the tenant's background cache-refresh settings (NFR-PERF-02, feature 048, phase 1, ADR
+   * 0075) to the web adapter's type; disabled when the tenant configures none, with the shared
+   * defaults for the settings it omits. An invalid setting (a non-positive time-to-live, a
+   * refresh-ahead that is not smaller than the time-to-live, a negative stale bound) fails the boot
+   * here, at the mapping, like an invalid layout rule.
+   */
+  private static TenantConfiguration.CacheRefresh cacheRefreshOf(TenantProperties tenant) {
+    TenantProperties.CacheRefreshProperties cacheRefresh = tenant.cacheRefresh();
+    if (cacheRefresh == null) {
+      return TenantConfiguration.CacheRefresh.DEFAULT;
+    }
+    return new TenantConfiguration.CacheRefresh(
+        Boolean.TRUE.equals(cacheRefresh.enabled()),
+        cacheRefresh.ttlSeconds() != null
+            ? cacheRefresh.ttlSeconds()
+            : TenantConfiguration.CacheRefresh.DEFAULT_TTL_SECONDS,
+        cacheRefresh.refreshAheadSeconds() != null
+            ? cacheRefresh.refreshAheadSeconds()
+            : TenantConfiguration.CacheRefresh.DEFAULT_REFRESH_AHEAD_SECONDS,
+        cacheRefresh.maxStaleSeconds() != null
+            ? cacheRefresh.maxStaleSeconds()
+            : TenantConfiguration.CacheRefresh.DEFAULT_MAX_STALE_SECONDS);
+  }
+
+  /**
+   * The refresh settings of the tenants that enable {@code cache-refresh}, by tenant id (feature
+   * 048, ADR 0075); empty when no tenant enables it, in which case the background refresher is
+   * inert.
+   */
+  private Map<String, TenantConfiguration.CacheRefresh> enabledCacheRefreshSettings() {
+    Map<String, TenantConfiguration.CacheRefresh> settings = new HashMap<>();
+    properties
+        .tenants()
+        .forEach(
+            (tenantName, tenant) -> {
+              TenantConfiguration.CacheRefresh cacheRefresh = cacheRefreshOf(tenant);
+              if (cacheRefresh.enabled()) {
+                settings.put(tenantName, cacheRefresh);
+              }
+            });
+    return settings;
+  }
+
   private static Map<String, EndpointProperties> endpointsOf(TenantProperties tenant) {
     return tenant.endpoints() == null || tenant.endpoints().isEmpty()
         ? Map.of(
@@ -503,6 +552,27 @@ public class ApplicationConfig {
   @Bean
   DescriptionCache descriptionCache(DeploymentInfo deploymentInfo) {
     return new InMemoryDescriptionCache(deploymentInfo.bootId());
+  }
+
+  /**
+   * The background refresher of the description cache (NFR-PERF-02, feature 048, phase 1, ADR
+   * 0075), wired next to the cache bean. It reloads the cached descriptions of every tenant that
+   * enables {@code cache-refresh} before their time-to-live ends, so a request never waits for the
+   * store, and serves a stale entry for at most {@code max-stale-seconds} after a failed reload.
+   * The bean is always present so the context stays uniform, but it starts its scheduler only when
+   * at least one tenant enables {@code cache-refresh}; without one it is inert and nothing changes.
+   */
+  @Bean
+  CacheRefresher cacheRefresher(
+      DescriptionCache descriptionCache, ObjectProvider<MeterRegistry> meterRegistry) {
+    CacheRefresher refresher =
+        new CacheRefresher(
+            descriptionCache,
+            enabledCacheRefreshSettings(),
+            Clock.systemUTC(),
+            meterRegistry.getIfAvailable());
+    refresher.start();
+    return refresher;
   }
 
   /**

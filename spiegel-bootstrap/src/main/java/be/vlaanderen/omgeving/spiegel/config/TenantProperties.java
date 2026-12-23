@@ -186,6 +186,17 @@ import java.util.Map;
  *     searchSettings}</strong> (which feature 035 appended after {@code eventStream}) as ONE
  *     component (the {@link EventPublishingProperties} group record), so every existing positional
  *     argument keeps its meaning.
+ * @param cacheRefresh the tenant's background cache-refresh settings (NFR-PERF-02, feature 048,
+ *     phase 1, ADR 0075): when {@code enabled}, cached descriptions expire {@code ttlSeconds} after
+ *     they were stored and a background refresher reloads them {@code refreshAheadSeconds} before
+ *     that expiry, so a request never waits for the store; when a reload fails, the stale entry may
+ *     be served up to {@code maxStaleSeconds} (stale-if-error) and is dropped after; may be
+ *     omitted, in which case the refresh is disabled and the cache behaves exactly as before
+ *     feature 048
+ *     <p>Insertion position (feature 048): {@code cacheRefresh} is <strong>appended after {@code
+ *     eventPublishing}</strong> (which feature 044 appended after {@code searchSettings}) as ONE
+ *     component (the {@link CacheRefreshProperties} group record), so every existing positional
+ *     argument keeps its meaning.
  */
 public record TenantProperties(
     URI base,
@@ -224,7 +235,8 @@ public record TenantProperties(
     DistributionsProperties distributions,
     EventStreamProperties eventStream,
     SearchSettingsProperties searchSettings,
-    EventPublishingProperties eventPublishing) {
+    EventPublishingProperties eventPublishing,
+    CacheRefreshProperties cacheRefresh) {
 
   /**
    * The page size of a large property's list when the tenant configures none (ADR 0015, decision
@@ -478,4 +490,25 @@ public record TenantProperties(
    *     {@code enabled}
    */
   public record EventPublishingProperties(Boolean enabled, URI inboxUrl) {}
+
+  /**
+   * The background cache-refresh settings of a tenant (NFR-PERF-02, feature 048, phase 1, ADR
+   * 0075): when {@code enabled}, a cached description stays fresh for {@code ttlSeconds} after it
+   * was stored and the background refresher reloads it {@code refreshAheadSeconds} before that
+   * expiry, so a request hits a fresh cache entry and never waits for the store. When a reload
+   * fails, the stale entry may be served for up to {@code maxStaleSeconds} after the failure
+   * (stale-if-error) and is dropped after; the failure is logged and metered. All four settings may
+   * be omitted; the bootstrap applies the defaults (disabled, 300 s time-to-live, 30 s
+   * refresh-ahead, 60 s stale-if-error). Validated when the bootstrap maps the properties to the
+   * web adapter's configuration.
+   *
+   * @param enabled whether the background refresh runs for this tenant; {@code false} when omitted
+   * @param ttlSeconds how long a cached description stays fresh, in seconds; 300 when omitted
+   * @param refreshAheadSeconds how long before the expiry the refresher reloads the entry, in
+   *     seconds; 30 when omitted
+   * @param maxStaleSeconds how long a stale entry may be served after a failed reload, in seconds;
+   *     60 when omitted
+   */
+  public record CacheRefreshProperties(
+      Boolean enabled, Long ttlSeconds, Long refreshAheadSeconds, Long maxStaleSeconds) {}
 }

@@ -1,6 +1,7 @@
 package be.vlaanderen.omgeving.spiegel.application.port.out;
 
 import java.util.Optional;
+import java.util.function.Supplier;
 import org.apache.commons.rdf.api.Graph;
 
 /**
@@ -46,4 +47,21 @@ public interface DescriptionCache {
    * @param description the description; must not be modified afterwards
    */
   void put(CacheKey key, Graph description);
+
+  /**
+   * Stores a description as an immutable graph and registers the {@code reloader} that fetches it
+   * again (NFR-PERF-02, feature 048, ADR 0075). A cache with background refresh uses the reloader
+   * to reload the entry before it expires, so a request hits a fresh entry and never waits for the
+   * store; a cache without background refresh ignores the reloader and behaves exactly as with
+   * {@link #put(CacheKey, Graph)} — this default method is that no-op, so existing implementations
+   * keep working unchanged.
+   *
+   * @param key the cache key
+   * @param description the description; must not be modified afterwards
+   * @param reloader fetches the description again with the same resource, profile and user context
+   *     as the request that filled the entry; may throw the use case's exceptions
+   */
+  default void put(CacheKey key, Graph description, Supplier<Graph> reloader) {
+    put(key, description);
+  }
 }

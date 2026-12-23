@@ -253,6 +253,18 @@ spiegel:
       # event-publishing:
       #   enabled: true
       #   inbox-url: "https://events.example.org/inbox"
+      # Background cache refresh (feature 048, NFR-PERF-02 phase 1, ADR 0075): when enabled, a
+      # cached description stays fresh for ttl-seconds (default 300) and a background refresher
+      # reloads it refresh-ahead-seconds before that expiry (default 30), so a request hits a
+      # fresh cache entry and never waits for the store. When a reload fails, the stale entry may
+      # be served for up to max-stale-seconds after the failure (default 60, stale-if-error) and
+      # is dropped after; the failure is logged and metered. All settings may be omitted, in which
+      # case the refresh is disabled and the cache behaves exactly as before.
+      # cache-refresh:
+      #   enabled: true
+      #   ttl-seconds: 300
+      #   refresh-ahead-seconds: 30
+      #   max-stale-seconds: 60
       endpoints:
         # The default redirect /id/{concept}/{id} -> /doc/{concept}/{id} (ADR 0031, decision 13),
         # spelled out so the static endpoint below can be added next to it.

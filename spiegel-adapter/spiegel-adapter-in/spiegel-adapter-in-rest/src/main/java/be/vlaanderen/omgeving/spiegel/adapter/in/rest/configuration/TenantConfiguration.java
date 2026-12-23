@@ -173,6 +173,17 @@ import java.util.List;
  *     searchSettings}</strong> (which feature 035 appended after {@code eventStream}) as ONE
  *     component (the {@link EventPublishing} group record), so every existing positional argument
  *     keeps its meaning.
+ * @param cacheRefresh the tenant's background cache-refresh settings (NFR-PERF-02, feature 048,
+ *     phase 1, ADR 0075): when enabled, cached descriptions expire {@code ttlSeconds} after they
+ *     were stored and a background refresher reloads them {@code refreshAheadSeconds} before that
+ *     expiry, so a request never waits for the store; when a reload fails, the stale entry may be
+ *     served up to {@code maxStaleSeconds} (stale-if-error) and is dropped after; {@link
+ *     CacheRefresh#DEFAULT} (disabled) when the tenant configures none, in which case the cache
+ *     behaves exactly as before feature 048
+ *     <p>Insertion position (feature 048): {@code cacheRefresh} is <strong>appended after {@code
+ *     eventPublishing}</strong> (which feature 044 appended after {@code searchSettings}) as ONE
+ *     component (the {@link CacheRefresh} group record), so every existing positional argument
+ *     keeps its meaning.
  */
 public record TenantConfiguration(
     String id,
@@ -206,7 +217,8 @@ public record TenantConfiguration(
     Distributions distributions,
     EventStream eventStream,
     SearchSettings searchSettings,
-    EventPublishing eventPublishing) {
+    EventPublishing eventPublishing,
+    CacheRefresh cacheRefresh) {
 
   /**
    * The dataset metadata of a tenant: the fixed facts of its dataset description at {@code
@@ -719,6 +731,60 @@ public record TenantConfiguration(
     }
   }
 
+  /**
+   * The background cache-refresh settings of a tenant (NFR-PERF-02, feature 048, phase 1, ADR
+   * 0075). When {@code enabled}, a cached description stays fresh for {@code ttlSeconds} after it
+   * was stored, and the background refresher reloads it {@code refreshAheadSeconds} before that
+   * expiry, so a request hits a fresh cache entry and never waits for the store. When a reload
+   * fails, the stale entry may still be served for up to {@code maxStaleSeconds} after the failure
+   * (stale-if-error, RFC 5861) and is dropped after; the failure is logged and metered. When
+   * disabled — the default — nothing changes: entries live until the end of the boot, exactly as
+   * before feature 048.
+   *
+   * @param enabled whether the background refresh runs for this tenant's cache entries
+   * @param ttlSeconds how long a cached description stays fresh, in seconds; {@link
+   *     #DEFAULT_TTL_SECONDS} when the tenant configures none
+   * @param refreshAheadSeconds how long before the expiry the refresher reloads the entry, in
+   *     seconds; must be at least 1 and smaller than {@code ttlSeconds}; {@link
+   *     #DEFAULT_REFRESH_AHEAD_SECONDS} when the tenant configures none
+   * @param maxStaleSeconds how long a stale entry may be served after a failed reload
+   *     (stale-if-error), in seconds; {@link #DEFAULT_MAX_STALE_SECONDS} when the tenant configures
+   *     none
+   */
+  public record CacheRefresh(
+      boolean enabled, long ttlSeconds, long refreshAheadSeconds, long maxStaleSeconds) {
+
+    /** The default time-to-live of a cached description (feature 048): five minutes. */
+    public static final long DEFAULT_TTL_SECONDS = 300;
+
+    /** The default refresh-ahead window (feature 048): half a minute before the expiry. */
+    public static final long DEFAULT_REFRESH_AHEAD_SECONDS = 30;
+
+    /** The default stale-if-error bound (feature 048): one minute after a failed reload. */
+    public static final long DEFAULT_MAX_STALE_SECONDS = 60;
+
+    /** The cache-refresh settings of a tenant that configures none: the refresh is disabled. */
+    public static final CacheRefresh DEFAULT =
+        new CacheRefresh(
+            false, DEFAULT_TTL_SECONDS, DEFAULT_REFRESH_AHEAD_SECONDS, DEFAULT_MAX_STALE_SECONDS);
+
+    public CacheRefresh {
+      if (ttlSeconds < 1) {
+        throw new IllegalArgumentException(
+            "cacheRefresh ttlSeconds must be positive: " + ttlSeconds);
+      }
+      if (refreshAheadSeconds < 1 || refreshAheadSeconds >= ttlSeconds) {
+        throw new IllegalArgumentException(
+            "cacheRefresh refreshAheadSeconds must be at least 1 and smaller than ttlSeconds: "
+                + refreshAheadSeconds);
+      }
+      if (maxStaleSeconds < 0) {
+        throw new IllegalArgumentException(
+            "cacheRefresh maxStaleSeconds must not be negative: " + maxStaleSeconds);
+      }
+    }
+  }
+
   /** The default front-page blocks (FR-HTML-09): DCAT catalogues, SKOS concept schemes, classes. */
   public static final List<Block> DEFAULT_BLOCKS =
       List.of(
@@ -843,6 +909,7 @@ public record TenantConfiguration(
     eventStream = eventStream == null ? EventStream.DEFAULT : eventStream;
     searchSettings = searchSettings == null ? SearchSettings.DEFAULT : searchSettings;
     eventPublishing = eventPublishing == null ? EventPublishing.DEFAULT : eventPublishing;
+    cacheRefresh = cacheRefresh == null ? CacheRefresh.DEFAULT : cacheRefresh;
   }
 
   /** Constructor without a JSON-LD context, large properties or page size. */
@@ -895,6 +962,7 @@ public record TenantConfiguration(
         null,
         null,
         null,
+        null,
         null);
   }
 
@@ -931,6 +999,7 @@ public record TenantConfiguration(
         List.of(),
         null,
         List.of(),
+        null,
         null,
         null,
         null,
@@ -986,6 +1055,7 @@ public record TenantConfiguration(
         null,
         null,
         null,
+        null,
         null);
   }
 
@@ -1021,6 +1091,7 @@ public record TenantConfiguration(
         List.of(),
         null,
         List.of(),
+        null,
         null,
         null,
         null,
@@ -1071,6 +1142,7 @@ public record TenantConfiguration(
         List.of(),
         null,
         List.of(),
+        null,
         null,
         null,
         null,
@@ -1136,6 +1208,7 @@ public record TenantConfiguration(
         null,
         null,
         null,
+        null,
         null);
   }
 
@@ -1183,6 +1256,7 @@ public record TenantConfiguration(
         null,
         List.of(),
         labelSources,
+        null,
         null,
         null,
         null,

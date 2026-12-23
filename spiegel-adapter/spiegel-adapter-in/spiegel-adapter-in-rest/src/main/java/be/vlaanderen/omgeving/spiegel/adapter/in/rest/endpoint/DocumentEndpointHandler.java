@@ -517,7 +517,10 @@ public class DocumentEndpointHandler {
   /**
    * Returns the cached graph, querying the use case only on a miss and storing its result in the
    * cache (ADR 0020, decision 1). The media type is not part of the key, so the first format asked
-   * for fills the entry for every format of the profile.
+   * for fills the entry for every format of the profile. The put also registers the reloader that
+   * fetches this description again (NFR-PERF-02, feature 048, ADR 0075): a cache with background
+   * refresh reloads the entry before it expires, so a request never waits for the store; a cache
+   * without one ignores the reloader (the port's default put).
    */
   private Graph cachedGraph(
       DescriptionCache.CacheKey cacheKey,
@@ -529,7 +532,10 @@ public class DocumentEndpointHandler {
         .orElseGet(
             () -> {
               Graph graph = useCase.getResourceDescription(userContext, spResource, profile);
-              descriptionCache.put(cacheKey, graph);
+              descriptionCache.put(
+                  cacheKey,
+                  graph,
+                  () -> useCase.getResourceDescription(userContext, spResource, profile));
               return graph;
             });
   }
