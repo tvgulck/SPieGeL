@@ -752,7 +752,8 @@ public class ApplicationConfig {
   /**
    * Maps the YAML mapping of a {@code csv} data source (feature 043, FR-DS-02) to the CSV adapter's
    * own configuration type (ADR 0028, decision 4) and builds its repository. The file is read into
-   * memory here, at boot: a missing or unreadable file fails the boot.
+   * memory here, at boot: a missing or unreadable file fails the boot. When {@code reload-seconds}
+   * is set (feature 050), the repository re-reads the file when its modification time changed.
    */
   private static CsvResourceRepository csvRepository(DataSourceProperties dataSource) {
     DataSourceProperties.CsvMapping mapping = dataSource.mapping();
@@ -767,16 +768,19 @@ public class ApplicationConfig {
                             column.column(),
                             column.predicate(),
                             column.datatype(),
-                            column.language()))
+                            column.language(),
+                            column.iri()))
                 .toList();
-    return new CsvResourceRepository(dataSource.url(), subjectTemplate, columns);
+    return new CsvResourceRepository(
+        dataSource.url(), subjectTemplate, columns, dataSource.reloadSeconds());
   }
 
   /**
    * Maps the YAML mapping of a {@code json} data source (feature 045, FR-DS-02) to the JSON
    * adapter's own configuration type (ADR 0028, decision 4) and builds its repository. The file is
    * read into memory here, at boot: a missing or unreadable file, or a rows pointer that does not
-   * point to an array, fails the boot.
+   * point to an array, fails the boot. When {@code reload-seconds} is set (feature 050), the
+   * repository re-reads the file when its modification time changed.
    */
   private static JsonResourceRepository jsonRepository(DataSourceProperties dataSource) {
     DataSourceProperties.JsonMapping mapping = dataSource.jsonMapping();
@@ -792,9 +796,11 @@ public class ApplicationConfig {
                             pointer.pointer(),
                             pointer.predicate(),
                             pointer.datatype(),
-                            pointer.language()))
+                            pointer.language(),
+                            pointer.iri()))
                 .toList();
-    return new JsonResourceRepository(dataSource.url(), rowsPointer, subjectTemplate, pointers);
+    return new JsonResourceRepository(
+        dataSource.url(), rowsPointer, subjectTemplate, pointers, dataSource.reloadSeconds());
   }
 
   /**
@@ -819,7 +825,8 @@ public class ApplicationConfig {
                             column.column(),
                             column.predicate(),
                             column.datatype(),
-                            column.language()))
+                            column.language(),
+                            column.iri()))
                 .toList();
     return new PostgresqlResourceRepository(
         dataSource.url() != null ? dataSource.url().toString() : null,

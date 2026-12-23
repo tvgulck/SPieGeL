@@ -66,10 +66,11 @@ class PostgresqlContainerTest {
             "countries",
             TEMPLATE,
             List.of(
-                new PostgresqlColumnMapping("code", NS + "code", null, null),
-                new PostgresqlColumnMapping("name", RDFS_LABEL, null, "nl"),
-                new PostgresqlColumnMapping("population", NS + "population", XSD_INTEGER, null),
-                new PostgresqlColumnMapping("note", NS + "note", null, null)));
+                new PostgresqlColumnMapping("code", NS + "code", null, null, false),
+                new PostgresqlColumnMapping("name", RDFS_LABEL, null, "nl", false),
+                new PostgresqlColumnMapping(
+                    "population", NS + "population", XSD_INTEGER, null, false),
+                new PostgresqlColumnMapping("note", NS + "note", null, null, false)));
     // The credential-key mechanism supplies the JDBC user and password, like the bootstrap wires
     // it: the secret store resolves the key to a username:password secret.
     PostgresqlResourceRepository repository =

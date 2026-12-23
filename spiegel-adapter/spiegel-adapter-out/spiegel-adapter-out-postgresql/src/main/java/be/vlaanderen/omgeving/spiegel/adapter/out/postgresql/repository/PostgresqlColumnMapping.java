@@ -10,7 +10,9 @@ package be.vlaanderen.omgeving.spiegel.adapter.out.postgresql.repository;
  * @param datatype the optional datatype IRI of the literal; mutually exclusive with {@code
  *     language}
  * @param language the optional language tag of the literal; mutually exclusive with {@code
- *     datatype}
+ *     datatype}; ignored when {@code iri} is {@code true}
+ * @param iri when {@code true}, a non-blank column value becomes the IRI resource of the triple's
+ *     object instead of a literal (feature 050, FR-DS-02, phase 2); {@code false} by default
  */
 public record PostgresqlColumnMapping(
-    String column, String predicate, String datatype, String language) {}
+    String column, String predicate, String datatype, String language, boolean iri) {}

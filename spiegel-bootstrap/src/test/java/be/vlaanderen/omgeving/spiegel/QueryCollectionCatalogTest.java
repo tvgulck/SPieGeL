@@ -29,7 +29,15 @@ class QueryCollectionCatalogTest {
 
   private static final DataSourceProperties SPARQL_STORE =
       new DataSourceProperties(
-          "sparql", URI.create("https://example.org/sparql"), null, null, null, null, null, null);
+          "sparql",
+          URI.create("https://example.org/sparql"),
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null);
 
   @Test
   void theConfiguredQueryIsServedAsTheListProfileOfTheEndpoint() {

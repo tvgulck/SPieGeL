@@ -34,6 +34,11 @@ import java.util.Map;
  *     FR-DS-02, phase 1): the table to read, the subject-template and the column-to-predicate
  *     mappings; {@code null} for other kinds. Appended at the END of the record, per the
  *     insertion-position rule
+ * @param reloadSeconds the minimum number of seconds between modification checks of a {@code csv}
+ *     or {@code json} file (feature 050, FR-DS-02, phase 2): when set, the file is re-read when its
+ *     modification time changed, so edits appear without a restart; {@code 0} checks on every
+ *     query; {@code null} (the default) keeps the read-once-at-boot behaviour of phase 1 and is
+ *     ignored for other kinds. Appended at the END of the record, per the insertion-position rule
  */
 public record DataSourceProperties(
     String kind,
@@ -43,7 +48,8 @@ public record DataSourceProperties(
     Map<String, String> levelCredentialKeys,
     CsvMapping mapping,
     JsonMapping jsonMapping,
-    PostgresqlMapping postgresqlMapping) {
+    PostgresqlMapping postgresqlMapping,
+    Integer reloadSeconds) {
 
   public DataSourceProperties {
     if (timeout == null) {
@@ -95,17 +101,22 @@ public record DataSourceProperties(
 
   /**
    * One column-to-predicate mapping (features 043 and 046, FR-DS-02): a non-empty value of the
-   * column becomes a literal triple with the configured predicate. Shared by the {@code csv} and
-   * {@code postgresql} mappings. a literal triple with the configured predicate.
+   * column becomes a literal triple with the configured predicate, or — when {@code iri} is {@code
+   * true} (feature 050, FR-DS-02, phase 2) — a triple whose object is the IRI resource the value
+   * names. Shared by the {@code csv} and {@code postgresql} mappings.
    *
    * @param column the name of the CSV column (the header record) or the PostgreSQL column
    * @param predicate the predicate IRI of the triple
    * @param datatype the optional datatype IRI of the literal; mutually exclusive with {@code
-   *     language}
+   *     language}; ignored when {@code iri} is {@code true}
    * @param language the optional language tag of the literal; mutually exclusive with {@code
-   *     datatype}
+   *     datatype}; ignored when {@code iri} is {@code true}
+   * @param iri when {@code true}, a non-blank value becomes the IRI resource of the triple's object
+   *     instead of a literal (feature 050); {@code false} by default. Appended at the END of the
+   *     record, per the insertion-position rule
    */
-  public record ColumnMapping(String column, String predicate, String datatype, String language) {}
+  public record ColumnMapping(
+      String column, String predicate, String datatype, String language, boolean iri) {}
 
   /**
    * The declarative mapping of a JSON file to Linked Data (feature 045, FR-DS-02): the rows pointer
@@ -130,16 +141,21 @@ public record DataSourceProperties(
 
   /**
    * One pointer-to-predicate mapping (feature 045, FR-DS-02): a present, non-empty value node at
-   * the pointer becomes a literal triple with the configured predicate.
+   * the pointer becomes a literal triple with the configured predicate, or — when {@code iri} is
+   * {@code true} (feature 050, FR-DS-02, phase 2) — a triple whose object is the IRI resource the
+   * value names.
    *
    * @param pointer the JSONPointer to the value inside a record, e.g. {@code /name} or {@code
    *     /address/city}
    * @param predicate the predicate IRI of the triple
    * @param datatype the optional datatype IRI of the literal; mutually exclusive with {@code
-   *     language}
+   *     language}; ignored when {@code iri} is {@code true}
    * @param language the optional language tag of the literal; mutually exclusive with {@code
-   *     datatype}
+   *     datatype}; ignored when {@code iri} is {@code true}
+   * @param iri when {@code true}, a non-blank value becomes the IRI resource of the triple's object
+   *     instead of a literal (feature 050); {@code false} by default. Appended at the END of the
+   *     record, per the insertion-position rule
    */
   public record PointerMapping(
-      String pointer, String predicate, String datatype, String language) {}
+      String pointer, String predicate, String datatype, String language, boolean iri) {}
 }

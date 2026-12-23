@@ -7,6 +7,8 @@ import be.vlaanderen.omgeving.spiegel.model.Profile;
 import be.vlaanderen.omgeving.spiegel.model.SpResource;
 import be.vlaanderen.omgeving.spiegel.model.UserContext;
 import be.vlaanderen.omgeving.spiegel.model.exception.SourceException;
+import java.net.URI;
+import java.net.URISyntaxException;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
@@ -37,11 +39,12 @@ import org.apache.commons.rdf.simple.SimpleRDF;
  * does not match the template, or a query without rows, answers {@link Optional#empty()}, which the
  * web layer turns into the usual 404.
  *
- * <p>Every non-null, non-empty value of a mapped column becomes a literal triple with the
- * configured predicate, optionally typed with a datatype or tagged with a language. Several rows
- * that match the same id merge their triples into one description. Values are read as strings
- * ({@link ResultSet#getString(int)}); a typed literal therefore relies on the database's textual
- * representation of the column.
+ * <p>Every non-null, non-empty value of a mapped column becomes a triple with the configured
+ * predicate: a literal, optionally typed with a datatype or tagged with a language, or — when the
+ * mapping's {@code iri} flag is set (feature 050, FR-DS-02, phase 2) — an IRI resource whose IRI is
+ * the column value as-is. Several rows that match the same id merge their triples into one
+ * description. Values are read as strings ({@link ResultSet#getString(int)}); a typed literal
+ * therefore relies on the database's textual representation of the column.
  *
  * <p>Phase 1 is single-table and read-only, with no connection pooling beyond the {@code
  * DriverManager} default: every query opens and closes its own connection. The mapping is validated
@@ -91,6 +94,7 @@ public class PostgresqlResourceRepository implements ResourceRepository {
       throw new SourceException("The postgresql data source has no mapping.", null);
     }
     this.columns = List.copyOf(mapping.columns());
+    checkMappingIris(this.columns);
 
     String table = mapping.table();
     if (table == null || table.isBlank()) {
@@ -249,10 +253,19 @@ public class PostgresqlResourceRepository implements ResourceRepository {
               continue;
             }
             String value = result.getString(valueIndexes.get(i));
-            if (value == null || value.isEmpty()) {
-              continue;
+            if (mapping.iri()) {
+              // Feature 050: the column value is an absolute IRI as-is; a blank value yields no
+              // triple.
+              if (value == null || value.isBlank()) {
+                continue;
+              }
+              graph.add(subject, rdf.createIRI(mapping.predicate()), rdf.createIRI(value));
+            } else {
+              if (value == null || value.isEmpty()) {
+                continue;
+              }
+              graph.add(subject, rdf.createIRI(mapping.predicate()), literal(value, mapping));
             }
-            graph.add(subject, rdf.createIRI(mapping.predicate()), literal(value, mapping));
           }
         }
         return graph.size() > 0 ? Optional.of(graph) : Optional.empty();
@@ -272,5 +285,31 @@ public class PostgresqlResourceRepository implements ResourceRepository {
       return rdf.createLiteral(value, rdf.createIRI(mapping.datatype()));
     }
     return rdf.createLiteral(value);
+  }
+
+  /**
+   * Fails fast on a predicate or datatype IRI in the mapping configuration that is not a valid
+   * absolute IRI (feature 050): a typo stops the boot instead of failing every request later.
+   */
+  private static void checkMappingIris(List<PostgresqlColumnMapping> columns) {
+    for (PostgresqlColumnMapping mapping : columns) {
+      checkIri(mapping.predicate(), "A postgresql column mapping predicate");
+      checkIri(mapping.datatype(), "A postgresql column mapping datatype");
+    }
+  }
+
+  private static void checkIri(String value, String what) {
+    if (value == null || value.isBlank()) {
+      return;
+    }
+    URI uri;
+    try {
+      uri = new URI(value);
+    } catch (URISyntaxException e) {
+      throw new SourceException(what + " '" + value + "' is not a valid IRI.", e);
+    }
+    if (!uri.isAbsolute()) {
+      throw new SourceException(what + " '" + value + "' is not an absolute IRI.", null);
+    }
   }
 }

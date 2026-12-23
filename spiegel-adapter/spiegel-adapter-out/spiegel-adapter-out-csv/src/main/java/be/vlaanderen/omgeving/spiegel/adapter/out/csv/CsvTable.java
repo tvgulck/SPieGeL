@@ -24,8 +24,9 @@ import org.apache.commons.csv.CSVRecord;
  * <p>Phase 1 deliberately reads the whole file into memory once, at construction time: the files
  * behind a declarative mapping are small, read-only extracts, and an in-memory table keeps the
  * repository simple and fast. A missing or unreadable file fails fast as a {@link SourceException}
- * instead of failing every request later. A later phase can swap this for a streaming or indexed
- * reader without changing the port.
+ * instead of failing every request later. Feature 050 (phase 2) adds an opt-in reload: the
+ * repository re-reads the file through this class when its modification time changed. A later phase
+ * can swap this for a streaming or indexed reader without changing the port.
  */
 public final class CsvTable {
 
@@ -69,20 +70,40 @@ public final class CsvTable {
     }
   }
 
-  /** Opens the CSV file behind the location; see {@link #load(URI)} for the supported schemes. */
+  /**
+   * Opens the CSV file behind the location; see {@link #load(URI)} for the supported schemes.
+   *
+   * <p>Delegates the file-based schemes to {@link #filePath(URI)} so the reload check of feature
+   * 050 stats exactly the file this method reads.
+   */
   static InputStream open(URI url) throws IOException {
-    if ("classpath".equals(url.getScheme())) {
-      String part = url.getSchemeSpecificPart();
-      String resource = part.startsWith("/") ? part.substring(1) : part;
-      InputStream in = CsvTable.class.getClassLoader().getResourceAsStream(resource);
-      if (in == null) {
-        throw new IOException("classpath resource not found: " + resource);
-      }
-      return in;
-    }
-    if (url.getScheme() == null || "file".equals(url.getScheme())) {
-      Path path = url.getScheme() == null ? Paths.get(url.getPath()) : Paths.get(url);
+    Path path = filePath(url);
+    if (path != null) {
       return Files.newInputStream(path);
+    }
+    String part = url.getSchemeSpecificPart();
+    String resource = part.startsWith("/") ? part.substring(1) : part;
+    InputStream in = CsvTable.class.getClassLoader().getResourceAsStream(resource);
+    if (in == null) {
+      throw new IOException("classpath resource not found: " + resource);
+    }
+    return in;
+  }
+
+  /**
+   * The file system path of a file-based location — a plain path or a {@code file:} URL — or {@code
+   * null} for a {@code classpath:} location, which has no file to stat (feature 050). Any other
+   * scheme is refused.
+   */
+  public static Path filePath(URI url) throws IOException {
+    if (url.getScheme() == null) {
+      return Paths.get(url.getPath());
+    }
+    if ("file".equals(url.getScheme())) {
+      return Paths.get(url);
+    }
+    if ("classpath".equals(url.getScheme())) {
+      return null;
     }
     throw new IOException("unsupported scheme for a CSV data source: " + url.getScheme());
   }

@@ -11,7 +11,9 @@ package be.vlaanderen.omgeving.spiegel.adapter.out.json.repository;
  * @param datatype the optional datatype IRI of the literal; mutually exclusive with {@code
  *     language}
  * @param language the optional language tag of the literal; mutually exclusive with {@code
- *     datatype}
+ *     datatype}; ignored when {@code iri} is {@code true}
+ * @param iri when {@code true}, a non-blank value node becomes the IRI resource of the triple's
+ *     object instead of a literal (feature 050, FR-DS-02, phase 2); {@code false} by default
  */
 public record JsonPointerMapping(
-    String pointer, String predicate, String datatype, String language) {}
+    String pointer, String predicate, String datatype, String language, boolean iri) {}

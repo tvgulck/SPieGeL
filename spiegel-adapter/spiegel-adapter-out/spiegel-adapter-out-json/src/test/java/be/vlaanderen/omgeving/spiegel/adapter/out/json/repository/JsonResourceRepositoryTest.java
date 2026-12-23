@@ -10,6 +10,7 @@ import be.vlaanderen.omgeving.spiegel.model.exception.SourceException;
 import java.net.URI;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.FileTime;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -35,11 +36,11 @@ class JsonResourceRepositoryTest {
 
   private static final List<JsonPointerMapping> MAPPINGS =
       List.of(
-          new JsonPointerMapping("/code", NS + "code", null, null),
-          new JsonPointerMapping("/name", RDFS_LABEL, null, "nl"),
-          new JsonPointerMapping("/population", NS + "population", XSD_INTEGER, null),
-          new JsonPointerMapping("/note", NS + "note", null, null),
-          new JsonPointerMapping("/capital/name", NS + "capital", null, null));
+          new JsonPointerMapping("/code", NS + "code", null, null, false),
+          new JsonPointerMapping("/name", RDFS_LABEL, null, "nl", false),
+          new JsonPointerMapping("/population", NS + "population", XSD_INTEGER, null, false),
+          new JsonPointerMapping("/note", NS + "note", null, null, false),
+          new JsonPointerMapping("/capital/name", NS + "capital", null, null, false));
 
   private final RDF rdf = new SimpleRDF();
   private final UserContext user = UserContext.of("test", Set.of());
@@ -118,7 +119,7 @@ class JsonResourceRepositoryTest {
             json.toUri(),
             ROWS,
             TEMPLATE,
-            List.of(new JsonPointerMapping("/name", RDFS_LABEL, null, null)));
+            List.of(new JsonPointerMapping("/name", RDFS_LABEL, null, null, false)));
 
     Optional<Graph> description = fileRepository.findByResource(user, resource("BE"), profile);
 
@@ -167,7 +168,7 @@ class JsonResourceRepositoryTest {
                     URI.create("classpath:/countries.json"),
                     ROWS,
                     TEMPLATE,
-                    List.of(new JsonPointerMapping("name", RDFS_LABEL, null, null))))
+                    List.of(new JsonPointerMapping("name", RDFS_LABEL, null, null, false))))
         .isInstanceOf(SourceException.class);
   }
 
@@ -177,6 +178,116 @@ class JsonResourceRepositoryTest {
             () ->
                 new JsonResourceRepository(
                     URI.create("classpath:/does-not-exist.json"), ROWS, TEMPLATE, MAPPINGS))
+        .isInstanceOf(SourceException.class);
+  }
+
+  @Test
+  void anIriPointerYieldsAResourceTriple(@TempDir Path dir) throws Exception {
+    Path json = dir.resolve("iri.json");
+    Files.writeString(
+        json,
+        "{\"items\":[{\"code\":\"BE\",\"seeAlso\":\"https://example.org/countries/BE\","
+            + "\"blank\":\"\"}]}");
+    JsonResourceRepository iriRepository =
+        new JsonResourceRepository(
+            json.toUri(),
+            ROWS,
+            TEMPLATE,
+            List.of(
+                new JsonPointerMapping("/seeAlso", NS + "seeAlso", null, null, true),
+                new JsonPointerMapping("/blank", NS + "blank", null, null, true),
+                new JsonPointerMapping("/code", NS + "code", null, null, false)));
+
+    Optional<Graph> description = iriRepository.findByResource(user, resource("BE"), profile);
+
+    assertThat(description).isPresent();
+    Graph graph = description.get();
+    IRI subject = rdf.createIRI("https://example.org/id/BE");
+    IRI seeAlso = rdf.createIRI(NS + "seeAlso");
+    // The object is an IRI resource with the exact value, not a literal (feature 050).
+    assertThat(graph.contains(subject, seeAlso, rdf.createIRI("https://example.org/countries/BE")))
+        .isTrue();
+    assertThat(
+            graph.contains(subject, seeAlso, rdf.createLiteral("https://example.org/countries/BE")))
+        .isFalse();
+    // A literal pointer still yields a literal.
+    assertThat(graph.contains(subject, rdf.createIRI(NS + "code"), rdf.createLiteral("BE")))
+        .isTrue();
+    // The empty value of the iri pointer yields no triple.
+    assertThat(graph.size()).isEqualTo(2);
+  }
+
+  @Test
+  void anInvalidPredicateIriInTheMappingFailsFast() {
+    assertThatThrownBy(
+            () ->
+                new JsonResourceRepository(
+                    URI.create("classpath:/countries.json"),
+                    ROWS,
+                    TEMPLATE,
+                    List.of(new JsonPointerMapping("/code", "not a valid IRI", null, null, true))))
+        .isInstanceOf(SourceException.class);
+  }
+
+  @Test
+  void reloadPicksUpAModifiedFileOnTheNextQuery(@TempDir Path dir) throws Exception {
+    Path json = dir.resolve("reload.json");
+    Files.writeString(json, "{\"items\":[{\"code\":\"BE\",\"name\":\"Belgie\"}]}");
+    FileTime original = Files.getLastModifiedTime(json);
+    JsonResourceRepository reloading =
+        new JsonResourceRepository(
+            json.toUri(),
+            ROWS,
+            TEMPLATE,
+            List.of(new JsonPointerMapping("/name", RDFS_LABEL, null, null, false)),
+            0);
+    IRI subject = rdf.createIRI("https://example.org/id/BE");
+    IRI label = rdf.createIRI(RDFS_LABEL);
+    assertThat(
+            reloading
+                .findByResource(user, resource("BE"), profile)
+                .get()
+                .contains(subject, label, rdf.createLiteral("Belgie")))
+        .isTrue();
+
+    Files.writeString(json, "{\"items\":[{\"code\":\"BE\",\"name\":\"Belgium\"}]}");
+    Files.setLastModifiedTime(json, FileTime.fromMillis(original.toMillis() + 10_000));
+
+    Optional<Graph> after = reloading.findByResource(user, resource("BE"), profile);
+    assertThat(after).isPresent();
+    assertThat(after.get().contains(subject, label, rdf.createLiteral("Belgium"))).isTrue();
+    assertThat(after.get().contains(subject, label, rdf.createLiteral("Belgie"))).isFalse();
+  }
+
+  @Test
+  void disabledReloadKeepsServingTheOriginalContent(@TempDir Path dir) throws Exception {
+    Path json = dir.resolve("static.json");
+    Files.writeString(json, "{\"items\":[{\"code\":\"BE\",\"name\":\"Belgie\"}]}");
+    FileTime original = Files.getLastModifiedTime(json);
+    JsonResourceRepository noReload =
+        new JsonResourceRepository(
+            json.toUri(),
+            ROWS,
+            TEMPLATE,
+            List.of(new JsonPointerMapping("/name", RDFS_LABEL, null, null, false)));
+
+    Files.writeString(json, "{\"items\":[{\"code\":\"BE\",\"name\":\"Belgium\"}]}");
+    Files.setLastModifiedTime(json, FileTime.fromMillis(original.toMillis() + 10_000));
+
+    Optional<Graph> description = noReload.findByResource(user, resource("BE"), profile);
+    assertThat(description).isPresent();
+    IRI subject = rdf.createIRI("https://example.org/id/BE");
+    IRI label = rdf.createIRI(RDFS_LABEL);
+    assertThat(description.get().contains(subject, label, rdf.createLiteral("Belgie"))).isTrue();
+    assertThat(description.get().contains(subject, label, rdf.createLiteral("Belgium"))).isFalse();
+  }
+
+  @Test
+  void reloadOnAClasspathLocationFailsFast() {
+    assertThatThrownBy(
+            () ->
+                new JsonResourceRepository(
+                    URI.create("classpath:/countries.json"), ROWS, TEMPLATE, MAPPINGS, 1))
         .isInstanceOf(SourceException.class);
   }
 }

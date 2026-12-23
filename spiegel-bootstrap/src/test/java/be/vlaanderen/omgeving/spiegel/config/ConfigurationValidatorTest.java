@@ -14,7 +14,15 @@ class ConfigurationValidatorTest {
 
   private static final DataSourceProperties SPARQL_STORE =
       new DataSourceProperties(
-          "sparql", URI.create("https://example.org/sparql"), null, null, null, null, null, null);
+          "sparql",
+          URI.create("https://example.org/sparql"),
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null);
 
   private static EndpointProperties redirect(String path, String location) {
     return new EndpointProperties(
@@ -144,6 +152,7 @@ class ConfigurationValidatorTest {
             Map.of("NOT_A_LEVEL", "some-key"),
             null,
             null,
+            null,
             null);
     SpiegelProperties props =
         new SpiegelProperties(
@@ -164,6 +173,7 @@ class ConfigurationValidatorTest {
             "default-key",
             null,
             Map.of("INTERNAL", "internal-key"),
+            null,
             null,
             null,
             null);
@@ -718,12 +728,12 @@ class ConfigurationValidatorTest {
 
   private static DataSourceProperties csvStore(DataSourceProperties.CsvMapping mapping) {
     return new DataSourceProperties(
-        "csv", URI.create("classpath:/store.csv"), null, null, null, mapping, null, null);
+        "csv", URI.create("classpath:/store.csv"), null, null, null, mapping, null, null, null);
   }
 
   private static DataSourceProperties jsonStore(DataSourceProperties.JsonMapping mapping) {
     return new DataSourceProperties(
-        "json", URI.create("classpath:/store.json"), null, null, null, null, mapping, null);
+        "json", URI.create("classpath:/store.json"), null, null, null, null, mapping, null, null);
   }
 
   @Test
@@ -733,14 +743,15 @@ class ConfigurationValidatorTest {
             "https://example.org/id/{code}",
             List.of(
                 new DataSourceProperties.ColumnMapping(
-                    "code", "https://example.org/ns/code", null, null),
+                    "code", "https://example.org/ns/code", null, null, false),
                 new DataSourceProperties.ColumnMapping(
-                    "name", "http://www.w3.org/2000/01/rdf-schema#label", null, "nl"),
+                    "name", "http://www.w3.org/2000/01/rdf-schema#label", null, "nl", false),
                 new DataSourceProperties.ColumnMapping(
                     "population",
                     "https://example.org/ns/population",
                     "http://www.w3.org/2001/XMLSchema#integer",
-                    null)));
+                    null,
+                    false)));
     assertThat(ConfigurationValidator.validate(propertiesWithDataSource(csvStore(mapping))))
         .isEmpty();
   }
@@ -764,7 +775,7 @@ class ConfigurationValidatorTest {
     DataSourceProperties.CsvMapping mapping =
         new DataSourceProperties.CsvMapping(
             "https://example.org/id/{code}",
-            List.of(new DataSourceProperties.ColumnMapping("code", null, null, null)));
+            List.of(new DataSourceProperties.ColumnMapping("code", null, null, null, false)));
     assertThat(ConfigurationValidator.validate(propertiesWithDataSource(csvStore(mapping))))
         .anyMatch(v -> v.contains("has no predicate"));
   }
@@ -779,7 +790,8 @@ class ConfigurationValidatorTest {
                     "code",
                     "https://example.org/ns/code",
                     "http://www.w3.org/2001/XMLSchema#integer",
-                    "nl")));
+                    "nl",
+                    false)));
     assertThat(ConfigurationValidator.validate(propertiesWithDataSource(csvStore(mapping))))
         .anyMatch(v -> v.contains("both datatype and language"));
   }
@@ -792,14 +804,15 @@ class ConfigurationValidatorTest {
             "https://example.org/id/{/code}",
             List.of(
                 new DataSourceProperties.PointerMapping(
-                    "/code", "https://example.org/ns/code", null, null),
+                    "/code", "https://example.org/ns/code", null, null, false),
                 new DataSourceProperties.PointerMapping(
-                    "/name", "http://www.w3.org/2000/01/rdf-schema#label", null, "nl"),
+                    "/name", "http://www.w3.org/2000/01/rdf-schema#label", null, "nl", false),
                 new DataSourceProperties.PointerMapping(
                     "/population",
                     "https://example.org/ns/population",
                     "http://www.w3.org/2001/XMLSchema#integer",
-                    null)));
+                    null,
+                    false)));
     assertThat(ConfigurationValidator.validate(propertiesWithDataSource(jsonStore(mapping))))
         .isEmpty();
   }
@@ -818,7 +831,7 @@ class ConfigurationValidatorTest {
             "https://example.org/id/{/code}",
             List.of(
                 new DataSourceProperties.PointerMapping(
-                    "/code", "https://example.org/ns/code", null, null)));
+                    "/code", "https://example.org/ns/code", null, null, false)));
     assertThat(ConfigurationValidator.validate(propertiesWithDataSource(jsonStore(mapping))))
         .anyMatch(v -> v.contains("no rows-pointer"));
   }
@@ -831,7 +844,7 @@ class ConfigurationValidatorTest {
             null,
             List.of(
                 new DataSourceProperties.PointerMapping(
-                    "/code", "https://example.org/ns/code", null, null)));
+                    "/code", "https://example.org/ns/code", null, null, false)));
     assertThat(ConfigurationValidator.validate(propertiesWithDataSource(jsonStore(mapping))))
         .anyMatch(v -> v.contains("no subject-template"));
   }
@@ -850,7 +863,7 @@ class ConfigurationValidatorTest {
         new DataSourceProperties.JsonMapping(
             "/items",
             "https://example.org/id/{/code}",
-            List.of(new DataSourceProperties.PointerMapping("/code", null, null, null)));
+            List.of(new DataSourceProperties.PointerMapping("/code", null, null, null, false)));
     assertThat(ConfigurationValidator.validate(propertiesWithDataSource(jsonStore(mapping))))
         .anyMatch(v -> v.contains("has no predicate"));
   }
@@ -866,7 +879,8 @@ class ConfigurationValidatorTest {
                     "/code",
                     "https://example.org/ns/code",
                     "http://www.w3.org/2001/XMLSchema#integer",
-                    "nl")));
+                    "nl",
+                    false)));
     assertThat(ConfigurationValidator.validate(propertiesWithDataSource(jsonStore(mapping))))
         .anyMatch(v -> v.contains("both datatype and language"));
   }
@@ -881,7 +895,8 @@ class ConfigurationValidatorTest {
         null,
         null,
         null,
-        mapping);
+        mapping,
+        null);
   }
 
   private static DataSourceProperties.PostgresqlMapping postgresqlMapping() {
@@ -890,9 +905,9 @@ class ConfigurationValidatorTest {
         "https://example.org/id/{code}",
         List.of(
             new DataSourceProperties.ColumnMapping(
-                "code", "https://example.org/ns/code", null, null),
+                "code", "https://example.org/ns/code", null, null, false),
             new DataSourceProperties.ColumnMapping(
-                "name", "http://www.w3.org/2000/01/rdf-schema#label", null, "nl")));
+                "name", "http://www.w3.org/2000/01/rdf-schema#label", null, "nl", false)));
   }
 
   @Test
@@ -942,7 +957,7 @@ class ConfigurationValidatorTest {
         new DataSourceProperties.PostgresqlMapping(
             "countries",
             "https://example.org/id/{code}",
-            List.of(new DataSourceProperties.ColumnMapping("code", null, null, null)));
+            List.of(new DataSourceProperties.ColumnMapping("code", null, null, null, false)));
     assertThat(ConfigurationValidator.validate(propertiesWithDataSource(postgresqlStore(mapping))))
         .anyMatch(v -> v.contains("has no predicate"));
   }
@@ -958,7 +973,8 @@ class ConfigurationValidatorTest {
                     "code",
                     "https://example.org/ns/code",
                     "http://www.w3.org/2001/XMLSchema#integer",
-                    "nl")));
+                    "nl",
+                    false)));
     assertThat(ConfigurationValidator.validate(propertiesWithDataSource(postgresqlStore(mapping))))
         .anyMatch(v -> v.contains("both datatype and language"));
   }

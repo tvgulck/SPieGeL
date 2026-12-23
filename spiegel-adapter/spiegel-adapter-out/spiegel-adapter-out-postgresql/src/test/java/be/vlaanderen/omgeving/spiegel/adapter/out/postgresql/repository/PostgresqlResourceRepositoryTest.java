@@ -39,10 +39,10 @@ class PostgresqlResourceRepositoryTest {
 
   private static final List<PostgresqlColumnMapping> COLUMNS =
       List.of(
-          new PostgresqlColumnMapping("code", NS + "code", null, null),
-          new PostgresqlColumnMapping("name", RDFS_LABEL, null, "nl"),
-          new PostgresqlColumnMapping("population", NS + "population", XSD_INTEGER, null),
-          new PostgresqlColumnMapping("note", NS + "note", null, null));
+          new PostgresqlColumnMapping("code", NS + "code", null, null, false),
+          new PostgresqlColumnMapping("name", RDFS_LABEL, null, "nl", false),
+          new PostgresqlColumnMapping("population", NS + "population", XSD_INTEGER, null, false),
+          new PostgresqlColumnMapping("note", NS + "note", null, null, false));
 
   private final RDF rdf = new SimpleRDF();
   private final UserContext user = UserContext.of("test", Set.of());
@@ -145,7 +145,7 @@ class PostgresqlResourceRepositoryTest {
             new PostgresqlMapping(
                 "dup",
                 TEMPLATE,
-                List.of(new PostgresqlColumnMapping("name", RDFS_LABEL, null, null))));
+                List.of(new PostgresqlColumnMapping("name", RDFS_LABEL, null, null, false))));
 
     Optional<Graph> description = repository.findByResource(user, resource("BE"), profile);
 
@@ -199,7 +199,8 @@ class PostgresqlResourceRepositoryTest {
                         "countries",
                         TEMPLATE,
                         List.of(
-                            new PostgresqlColumnMapping("unknown_column", NS + "x", null, null)))))
+                            new PostgresqlColumnMapping(
+                                "unknown_column", NS + "x", null, null, false)))))
         .isInstanceOf(SourceException.class);
   }
 
@@ -256,7 +257,7 @@ class PostgresqlResourceRepositoryTest {
         new PostgresqlMapping(
             "countries",
             TEMPLATE,
-            List.of(new PostgresqlColumnMapping("code", NS + "code", null, null)));
+            List.of(new PostgresqlColumnMapping("code", NS + "code", null, null, false)));
 
     PostgresqlResourceRepository repository =
         new PostgresqlResourceRepository(url, mapping, "key", key -> Optional.of("sa:secret"));

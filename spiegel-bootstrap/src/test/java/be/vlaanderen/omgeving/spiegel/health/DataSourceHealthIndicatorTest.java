@@ -38,7 +38,7 @@ class DataSourceHealthIndicatorTest {
         Map.of(
             "store",
             new DataSourceProperties(
-                "sparql", url, null, Duration.ofSeconds(10), null, null, null, null)),
+                "sparql", url, null, Duration.ofSeconds(10), null, null, null, null, null)),
         Map.of(),
         java.util.List.of(),
         null);
@@ -79,7 +79,9 @@ class DataSourceHealthIndicatorTest {
 
   private SpiegelProperties csvProperties(URI url) {
     return new SpiegelProperties(
-        Map.of("store", new DataSourceProperties("csv", url, null, null, null, null, null, null)),
+        Map.of(
+            "store",
+            new DataSourceProperties("csv", url, null, null, null, null, null, null, null)),
         Map.of(),
         java.util.List.of(),
         null);
@@ -112,7 +114,8 @@ class DataSourceHealthIndicatorTest {
             rowsPointer, "https://example.org/id/{/code}", java.util.List.of());
     return new SpiegelProperties(
         Map.of(
-            "store", new DataSourceProperties("json", url, null, null, null, null, mapping, null)),
+            "store",
+            new DataSourceProperties("json", url, null, null, null, null, mapping, null, null)),
         Map.of(),
         java.util.List.of(),
         null);
@@ -156,7 +159,7 @@ class DataSourceHealthIndicatorTest {
     return new SpiegelProperties(
         Map.of(
             "store",
-            new DataSourceProperties("postgresql", url, null, null, null, null, null, null)),
+            new DataSourceProperties("postgresql", url, null, null, null, null, null, null, null)),
         Map.of(),
         java.util.List.of(),
         null);

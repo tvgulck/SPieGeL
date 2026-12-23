@@ -10,6 +10,7 @@ import be.vlaanderen.omgeving.spiegel.model.exception.SourceException;
 import java.net.URI;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.FileTime;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -34,10 +35,10 @@ class CsvResourceRepositoryTest {
 
   private static final List<CsvColumnMapping> COLUMNS =
       List.of(
-          new CsvColumnMapping("code", NS + "code", null, null),
-          new CsvColumnMapping("name", RDFS_LABEL, null, "nl"),
-          new CsvColumnMapping("population", NS + "population", XSD_INTEGER, null),
-          new CsvColumnMapping("note", NS + "note", null, null));
+          new CsvColumnMapping("code", NS + "code", null, null, false),
+          new CsvColumnMapping("name", RDFS_LABEL, null, "nl", false),
+          new CsvColumnMapping("population", NS + "population", XSD_INTEGER, null, false),
+          new CsvColumnMapping("note", NS + "note", null, null, false));
 
   private final RDF rdf = new SimpleRDF();
   private final UserContext user = UserContext.of("test", Set.of());
@@ -95,7 +96,9 @@ class CsvResourceRepositoryTest {
     Files.writeString(csv, "code,name\nBE,Belgie\nBE,Belgium\n");
     CsvResourceRepository fileRepository =
         new CsvResourceRepository(
-            csv.toUri(), TEMPLATE, List.of(new CsvColumnMapping("name", RDFS_LABEL, null, null)));
+            csv.toUri(),
+            TEMPLATE,
+            List.of(new CsvColumnMapping("name", RDFS_LABEL, null, null, false)));
 
     Optional<Graph> description = fileRepository.findByResource(user, resource("BE"), profile);
 
@@ -126,6 +129,144 @@ class CsvResourceRepositoryTest {
             () ->
                 new CsvResourceRepository(
                     URI.create("classpath:/does-not-exist.csv"), TEMPLATE, COLUMNS))
+        .isInstanceOf(SourceException.class);
+  }
+
+  @Test
+  void anIriColumnYieldsAResourceTriple(@TempDir Path dir) throws Exception {
+    Path csv = dir.resolve("iri.csv");
+    Files.writeString(csv, "code,seeAlso,blank\nBE,https://example.org/countries/BE,\n");
+    CsvResourceRepository iriRepository =
+        new CsvResourceRepository(
+            csv.toUri(),
+            TEMPLATE,
+            List.of(
+                new CsvColumnMapping("seeAlso", NS + "seeAlso", null, null, true),
+                new CsvColumnMapping("blank", NS + "blank", null, null, true),
+                new CsvColumnMapping("code", NS + "code", null, null, false)));
+
+    Optional<Graph> description = iriRepository.findByResource(user, resource("BE"), profile);
+
+    assertThat(description).isPresent();
+    Graph graph = description.get();
+    IRI subject = rdf.createIRI("https://example.org/id/BE");
+    IRI seeAlso = rdf.createIRI(NS + "seeAlso");
+    // The object is an IRI resource with the exact cell value, not a literal (feature 050).
+    assertThat(graph.contains(subject, seeAlso, rdf.createIRI("https://example.org/countries/BE")))
+        .isTrue();
+    assertThat(
+            graph.contains(subject, seeAlso, rdf.createLiteral("https://example.org/countries/BE")))
+        .isFalse();
+    // A literal column still yields a literal.
+    assertThat(graph.contains(subject, rdf.createIRI(NS + "code"), rdf.createLiteral("BE")))
+        .isTrue();
+    // The blank cell of the iri column yields no triple.
+    assertThat(graph.size()).isEqualTo(2);
+  }
+
+  @Test
+  void anInvalidPredicateIriInTheMappingFailsFast() {
+    assertThatThrownBy(
+            () ->
+                new CsvResourceRepository(
+                    URI.create("classpath:/countries.csv"),
+                    TEMPLATE,
+                    List.of(new CsvColumnMapping("code", "not a valid IRI", null, null, true))))
+        .isInstanceOf(SourceException.class);
+  }
+
+  @Test
+  void aRelativePredicateIriInTheMappingFailsFast() {
+    assertThatThrownBy(
+            () ->
+                new CsvResourceRepository(
+                    URI.create("classpath:/countries.csv"),
+                    TEMPLATE,
+                    List.of(new CsvColumnMapping("code", "example.org/ns/code", null, null, true))))
+        .isInstanceOf(SourceException.class);
+  }
+
+  @Test
+  void reloadPicksUpAModifiedFileOnTheNextQuery(@TempDir Path dir) throws Exception {
+    Path csv = dir.resolve("reload.csv");
+    Files.writeString(csv, "code,name\nBE,Belgie\n");
+    FileTime original = Files.getLastModifiedTime(csv);
+    CsvResourceRepository reloading =
+        new CsvResourceRepository(
+            csv.toUri(),
+            TEMPLATE,
+            List.of(new CsvColumnMapping("name", RDFS_LABEL, null, null, false)),
+            0);
+    IRI subject = rdf.createIRI("https://example.org/id/BE");
+    IRI label = rdf.createIRI(RDFS_LABEL);
+    assertThat(
+            reloading
+                .findByResource(user, resource("BE"), profile)
+                .get()
+                .contains(subject, label, rdf.createLiteral("Belgie")))
+        .isTrue();
+
+    Files.writeString(csv, "code,name\nBE,Belgium\n");
+    Files.setLastModifiedTime(csv, FileTime.fromMillis(original.toMillis() + 10_000));
+
+    Optional<Graph> after = reloading.findByResource(user, resource("BE"), profile);
+    assertThat(after).isPresent();
+    assertThat(after.get().contains(subject, label, rdf.createLiteral("Belgium"))).isTrue();
+    assertThat(after.get().contains(subject, label, rdf.createLiteral("Belgie"))).isFalse();
+  }
+
+  @Test
+  void disabledReloadKeepsServingTheOriginalContent(@TempDir Path dir) throws Exception {
+    Path csv = dir.resolve("static.csv");
+    Files.writeString(csv, "code,name\nBE,Belgie\n");
+    FileTime original = Files.getLastModifiedTime(csv);
+    CsvResourceRepository noReload =
+        new CsvResourceRepository(
+            csv.toUri(),
+            TEMPLATE,
+            List.of(new CsvColumnMapping("name", RDFS_LABEL, null, null, false)));
+
+    Files.writeString(csv, "code,name\nBE,Belgium\n");
+    Files.setLastModifiedTime(csv, FileTime.fromMillis(original.toMillis() + 10_000));
+
+    Optional<Graph> description = noReload.findByResource(user, resource("BE"), profile);
+    assertThat(description).isPresent();
+    IRI subject = rdf.createIRI("https://example.org/id/BE");
+    IRI label = rdf.createIRI(RDFS_LABEL);
+    assertThat(description.get().contains(subject, label, rdf.createLiteral("Belgie"))).isTrue();
+    assertThat(description.get().contains(subject, label, rdf.createLiteral("Belgium"))).isFalse();
+  }
+
+  @Test
+  void reloadWithinTheCheckIntervalKeepsServingTheBootContent(@TempDir Path dir) throws Exception {
+    Path csv = dir.resolve("throttle.csv");
+    Files.writeString(csv, "code,name\nBE,Belgie\n");
+    FileTime original = Files.getLastModifiedTime(csv);
+    CsvResourceRepository reloading =
+        new CsvResourceRepository(
+            csv.toUri(),
+            TEMPLATE,
+            List.of(new CsvColumnMapping("name", RDFS_LABEL, null, null, false)),
+            3600);
+
+    Files.writeString(csv, "code,name\nBE,Belgium\n");
+    Files.setLastModifiedTime(csv, FileTime.fromMillis(original.toMillis() + 10_000));
+
+    // The first modification check is only due an hour after boot: the boot content is served.
+    Optional<Graph> description = reloading.findByResource(user, resource("BE"), profile);
+    assertThat(description).isPresent();
+    IRI subject = rdf.createIRI("https://example.org/id/BE");
+    IRI label = rdf.createIRI(RDFS_LABEL);
+    assertThat(description.get().contains(subject, label, rdf.createLiteral("Belgie"))).isTrue();
+    assertThat(description.get().contains(subject, label, rdf.createLiteral("Belgium"))).isFalse();
+  }
+
+  @Test
+  void reloadOnAClasspathLocationFailsFast() {
+    assertThatThrownBy(
+            () ->
+                new CsvResourceRepository(
+                    URI.create("classpath:/countries.csv"), TEMPLATE, COLUMNS, 1))
         .isInstanceOf(SourceException.class);
   }
 }
