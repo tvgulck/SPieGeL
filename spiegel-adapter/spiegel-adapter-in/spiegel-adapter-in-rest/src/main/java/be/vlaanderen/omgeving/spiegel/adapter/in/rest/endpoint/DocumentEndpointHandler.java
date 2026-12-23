@@ -158,6 +158,16 @@ import org.thymeleaf.spring6.SpringTemplateEngine;
  * <p>The description or list itself is served from the {@link DescriptionCache} (ADR 0020, decision
  * 1): the media type is not part of the cache key, so one cached graph serves every format of the
  * profile. The use case runs only on a cache miss.
+ *
+ * <p>Feature 085 (FR-URI-09, ADR 0113) refines the successor link of the status banner of feature
+ * 068 (ADR 0096): where phase 3 mapped the successor URI with the serving endpoint's templates
+ * only, the link now maps through the serving endpoint first and then through every other endpoint
+ * of the tenant that carries a resource URI template, in configuration order ({@link
+ * SuccessorDocumentUrlMapper}) — so a successor that lives under another endpoint's pattern or on
+ * another host leads to that endpoint's document URL instead of keeping its raw URI. A successor
+ * that no endpoint matches keeps its raw URI, the RDF answers and the ordinary property rows are
+ * untouched, and a move's {@code 301} {@code Location} keeps the serving-endpoint-only mapping of
+ * ADR 0038.
  */
 public class DocumentEndpointHandler {
 
@@ -199,6 +209,7 @@ public class DocumentEndpointHandler {
   private final MetricsRecorder metrics;
   private final VocabularyLabels vocabularyLabels;
   private final ThesaurusHierarchy thesaurusHierarchy;
+  private final SuccessorDocumentUrlMapper successorUrls;
 
   public DocumentEndpointHandler(
       TenantConfiguration tenant,
@@ -224,6 +235,11 @@ public class DocumentEndpointHandler {
     // Feature 030 (FR-HTML-05): the thesaurus hierarchy of concept scheme pages, on the tenant's
     // default data source; without a binding the section is never shown.
     this.thesaurusHierarchy = new ThesaurusHierarchy(tenant, binding, vocabularyLabels);
+    // FR-URI-09 (feature 085, ADR 0113): the successor link of the status banner is mapped to the
+    // successor's document URL by this endpoint first and then by every other endpoint of the
+    // tenant that can map it, in configuration order (the cross-endpoint refinement ADR 0096
+    // named); the candidate list is fixed per boot.
+    this.successorUrls = SuccessorDocumentUrlMapper.of(tenant, endpoint);
   }
 
   /**
@@ -777,9 +793,10 @@ public class DocumentEndpointHandler {
             // FR-URI-09 (feature 060, phase 2): the tenant's status predicates and successor
             // predicate feed the status banner of a withdrawn or ended resource.
             tenant.withdrawnStatus(),
-            // FR-URI-09 (feature 068, phase 3): the successor link points at the successor's
-            // document URL, mapped with this endpoint's URI and path templates like a move's
-            // Location (FR-URI-08, ADR 0038).
+            // FR-URI-09 (feature 068, phase 3; cross-endpoint since feature 085, ADR 0113): the
+            // successor link points at the successor's document URL, mapped with this endpoint's
+            // URI and path templates like a move's Location (FR-URI-08, ADR 0038), then with the
+            // other endpoints of the tenant in configuration order.
             this::successorDocumentUrl);
     // Feature 023 (FR-HTML-05): the inverse-relations block of a document page.
     view.put("inverseRelations", inverseRelations);
@@ -886,13 +903,15 @@ public class DocumentEndpointHandler {
   }
 
   /**
-   * The document URL of a successor (FR-URI-09, feature 068, phase 3, ADR 0096): the successor URI
-   * mapped with this endpoint's resource and path templates — the same mapping a move's {@code
-   * Location} uses (FR-URI-08, ADR 0038). A successor that matches no template keeps its own URI,
-   * exactly like a move's new URI does.
+   * The document URL of a successor (FR-URI-09, feature 068, phase 3, ADR 0096; cross-endpoint
+   * since feature 085, ADR 0113): the successor URI mapped with this endpoint's resource and path
+   * templates first — the same mapping a move's {@code Location} uses (FR-URI-08, ADR 0038) — and,
+   * when it matches none, with every other endpoint of the tenant that carries a resource template,
+   * in configuration order. A successor that no endpoint matches keeps its own URI, exactly like a
+   * move's new URI does.
    */
   private String successorDocumentUrl(String successorUri) {
-    return ResourceUriTemplates.documentUrlOf(tenant, endpoint, successorUri);
+    return successorUrls.documentUrlOf(successorUri);
   }
 
   /**

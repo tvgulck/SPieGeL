@@ -37,10 +37,23 @@ final class ResourceUriTemplates {
    */
   static String documentUrlOf(
       TenantConfiguration tenant, EndpointConfiguration endpoint, String newUri) {
+    String documentUrl = documentUrlIfMatches(tenant, endpoint, newUri);
+    return documentUrl != null ? documentUrl : newUri;
+  }
+
+  /**
+   * The document URL of a resource URI on one endpoint, or {@code null} when the URI does not match
+   * the endpoint's resource template (or the endpoint configures none): the variant of {@link
+   * #documentUrlOf} that reports the non-match instead of returning the URI itself, so a caller can
+   * try the next endpoint (feature 085, ADR 0113). The mapping itself is identical to {@link
+   * #documentUrlOf} — the same arithmetic a move's {@code Location} uses (FR-URI-08, ADR 0038).
+   */
+  static String documentUrlIfMatches(
+      TenantConfiguration tenant, EndpointConfiguration endpoint, String uri) {
     String base = tenant.base().toString();
     String template = endpoint.resource();
     if (template == null) {
-      return newUri;
+      return null;
     }
     StringBuilder regex = new StringBuilder();
     Map<String, String> vars = new LinkedHashMap<>();
@@ -60,10 +73,9 @@ final class ResourceUriTemplates {
       last = matcher.end();
     }
     regex.append(java.util.regex.Matcher.quoteReplacement(template.substring(last)));
-    java.util.regex.Matcher match =
-        java.util.regex.Pattern.compile(regex.toString()).matcher(newUri);
+    java.util.regex.Matcher match = java.util.regex.Pattern.compile(regex.toString()).matcher(uri);
     if (!match.matches()) {
-      return newUri;
+      return null;
     }
     String path = endpoint.path();
     for (String var : variableNames(template)) {
