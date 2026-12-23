@@ -168,6 +168,7 @@ nav:
       - 0073 A PostgreSQL table is published as Linked Data through a declarative column-to-predicate mapping: adr/0073-postgres-source.md
       - 0074 HEAD on the remaining endpoints carries the exact Content-Length of the GET: adr/0074-head-rest-endpoints.md
       - 0075 Background cache refresh ahead of expiry, with stale-if-error: adr/0075-cache-refresh.md
+      - 0076 A Trino table is published as Linked Data through a declarative column-to-predicate mapping: adr/0076-trino-source.md
       - 0077 IRI-valued columns and reload without restart for the file sources: adr/0077-file-iri-reload.md
       - 0078 The events stream is exposed as a Linked Data Event Stream with TREE hypermedia controls, additively: adr/0078-ldes-tree-events.md
       - 0079 A per-tenant Comunica federated query editor, loaded from a pinned CDN URL: adr/0079-comunica-editor.md
@@ -269,6 +270,8 @@ nav:
           - Specification: specs/047-head-rest-endpoints/spec.md
       - 048 Background cache refresh ahead of expiry (NFR-PERF-02, phase 1):
           - Specification: specs/048-cache-refresh/spec.md
+      - 049 A Trino table as a Linked Data source (FR-DS-02, phase 1):
+          - Specification: specs/049-trino-source/spec.md
       - 050 IRI-valued columns and reload without restart for the file sources (FR-DS-02, phase 2):
           - Specification: specs/050-file-iri-reload/spec.md
       - 051 An LDES/TREE profile for the events stream (FR-ES-01 further):
