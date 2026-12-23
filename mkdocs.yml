@@ -78,6 +78,7 @@ nav:
           - Traceability: analysis/03-requirements/traceability.md
           - Test traceability note: analysis/03-requirements/test-traceability-note.md
           - Performance and availability: analysis/03-requirements/performance.md
+          - Performance evidence note: analysis/03-requirements/performance-evidence-note.md
           - Design system (Flux): analysis/03-requirements/design-system.md
       - Landscape:
           - Comparison: analysis/04-landscape/comparison.md
@@ -92,6 +93,8 @@ nav:
           - Module structure: analysis/05-architecture/module-structure.md
           - Selecting the outbound adapter: analysis/05-architecture/data-source-selection.md
       - Open questions: analysis/06-open-questions.md
+  - Operator guides:
+      - Ontop source: how-to/ontop-source.md
   - Decisions:
       - adr/README.md
       - 0001 Record architecture decisions: adr/0001-record-architecture-decisions.md
@@ -396,7 +399,7 @@ nav:
           - Specification: specs/086-shared-file-reader/spec.md
       - 087 Collection filter and sort design (FR-EP-06, proposed):
           - Specification: specs/087-collection-filter-sort/spec.md
-      - 088 Ontop/R2RML per request (FR-DS-02, proposed):
+      - 088 Ontop/R2RML per request (FR-DS-02):
           - Specification: specs/088-ontop-r2rml-per-request/spec.md
       - 089 Accessibility checks and language fixes (NFR-UI-02):
           - Specification: specs/089-accessibility-checks-language-fixes/spec.md

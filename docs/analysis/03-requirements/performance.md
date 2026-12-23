@@ -85,10 +85,12 @@ The targets are measured **on the server**, from SPieGeL's own metrics (NFR-OPS-
 | Front page and portal | p95 ≤ 100 ms, always from the cache | NFR-PERF-02 |
 | `/sparql`: bounded lookup on one resource | p95 ≤ 300 ms | NFR-PERF-03 |
 | `/sparql`: any query | stopped at the configured timeout | NFR-PERF-03 |
-| Throughput | the targets above hold at twice the measured peak load; the 48-minute sample above gives at least 8 `/doc` requests per second over all domains, including the predecessor's internal requests; external traffic on the umbrella domain is far lower | NFR-PERF-04 |
+| Throughput | the targets above hold at twice the measured peak load; the peak load itself remains unmeasured and the short samples do not substantiate a numeric requests/second floor (see the [evidence note](performance-evidence-note.md#untraceable-derivation-flagged)) | NFR-PERF-04 |
 | Availability | 99.5 % per month for public requests | NFR-PERF-05 |
 
 The throughput target needs the predecessor's actual load and response times as a baseline ([open question 36](../06-open-questions.md#architecture-and-operations)).
+
+**Evidence caveat (2026-12-23):** the earlier statement that the 48-minute sample gave “at least 8 `/doc` requests per second” could not be derived from the documented counts or peaks. That unsupported numeric floor is therefore not used as a target; the relative requirement of twice the measured peak is unchanged. See the [performance evidence note](performance-evidence-note.md#untraceable-derivation-flagged).
 
 ## Measurement script
 
