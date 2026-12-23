@@ -182,9 +182,11 @@ import java.util.Map;
  *     maxMergedResults} after {@code maxResults}, so every existing positional argument of the
  *     group keeps its meaning too.
  * @param eventPublishing the tenant's event publishing settings (FR-ES-01, feature 044, phase 1
- *     write side): whether the moves and removals that SPieGeL detects in the data are published to
- *     the domain's event stream, each POSTed as a small JSON document to the {@code inbox-url}; may
- *     be omitted, in which case nothing is published
+ *     write side; phase 2, feature 062, ADR 0090): whether the moves and removals that SPieGeL
+ *     detects in the data are published to the domain's event stream, each POSTed as a small JSON
+ *     document to the {@code inbox-url}, and — since phase 2 — whether the delivery is asynchronous
+ *     on a background executor with bounded retry; may be omitted, in which case nothing is
+ *     published
  *     <p>Insertion position (feature 044): {@code eventPublishing} is <strong>appended after {@code
  *     searchSettings}</strong> (which feature 035 appended after {@code eventStream}) as ONE
  *     component (the {@link EventPublishingProperties} group record), so every existing positional
@@ -525,18 +527,37 @@ public record TenantProperties(
       String queryTemplate, Integer maxResults, List<String> sources, Integer maxMergedResults) {}
 
   /**
-   * The event publishing settings of a tenant (FR-ES-01, feature 044, phase 1 write side): when
-   * {@code enabled}, the moves and removals that SPieGeL detects in the data (FR-URI-08/10, feature
-   * 011) are published to the domain's event stream — each event POSTed as a small JSON document to
-   * the {@code inboxUrl}, using only the JDK's HTTP client. Both may be omitted, in which case
-   * nothing is published. An {@code enabled} publishing without an {@code inboxUrl} fails the boot
-   * when the bootstrap maps the properties to the web adapter's configuration.
+   * The event publishing settings of a tenant (FR-ES-01, feature 044, phase 1 write side; phase 2,
+   * feature 062, ADR 0090): when {@code enabled}, the moves and removals that SPieGeL detects in
+   * the data (FR-URI-08/10, feature 011) are published to the domain's event stream — each event
+   * POSTed as a small JSON document to the {@code inboxUrl}, using only the JDK's HTTP client. All
+   * may be omitted, in which case nothing is published. An {@code enabled} publishing without an
+   * {@code inboxUrl} fails the boot when the bootstrap maps the properties to the web adapter's
+   * configuration.
+   *
+   * <p>Since phase 2 (feature 062) the delivery may be {@code async}: the event is then queued and
+   * delivered on a background executor, so the request thread never waits for the inbox, and a
+   * failed delivery is retried up to {@code maxAttempts} times with {@code backoffSeconds} between
+   * attempts, after which the event is dropped, logged and metered. With {@code async} omitted (or
+   * false) the delivery is synchronous with a single best-effort attempt, exactly as feature 044
+   * shipped it; {@code maxAttempts} and {@code backoffSeconds} only apply to the asynchronous
+   * delivery.
    *
    * @param enabled whether detected moves and removals are published; {@code false} when omitted
    * @param inboxUrl the URL of the inbox that receives the events as JSON POSTs; required when
    *     {@code enabled}
+   * @param async whether the events are queued and delivered on a background executor (feature
+   *     062), so the request thread never waits for the inbox; {@code false} when omitted, which
+   *     keeps feature 044's synchronous delivery
+   * @param maxAttempts the maximum number of delivery attempts of one event in the asynchronous
+   *     mode (feature 062), counting the first try; 3 when omitted; ignored when {@code async} is
+   *     false
+   * @param backoffSeconds the delay between two delivery attempts of a failed event in the
+   *     asynchronous mode (feature 062), in seconds; 1 when omitted; ignored when {@code async} is
+   *     false
    */
-  public record EventPublishingProperties(Boolean enabled, URI inboxUrl) {}
+  public record EventPublishingProperties(
+      Boolean enabled, URI inboxUrl, Boolean async, Integer maxAttempts, Long backoffSeconds) {}
 
   /**
    * The background cache-refresh settings of a tenant (NFR-PERF-02, feature 048, phase 1, ADR

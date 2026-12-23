@@ -304,16 +304,27 @@ spiegel:
       #   max-results: 50
       #   sources: ["catalogue", "thesaurus"]
       #   max-merged-results: 50
-      # Event publishing settings (feature 044, FR-ES-01 phase 1 write side): when enabled, the
-      # moves and removals that SPieGeL detects in the data (a dct:isReplacedBy or owl:sameAs
-      # triple, a spiegel:removed tombstone) are published to this domain's event stream — each
-      # event POSTed as a small JSON document to the inbox-url, using only the JDK's HTTP client.
-      # The event types ("move", "removal") match the ?type literals of the event-stream query.
-      # Publishing is best-effort and never breaks the 301/410 answer that detected the event.
-      # Both settings may be omitted, in which case nothing is published.
+      # Event publishing settings (feature 044, FR-ES-01 phase 1 write side; phase 2, feature 062,
+      # ADR 0090): when enabled, the moves and removals that SPieGeL detects in the data (a
+      # dct:isReplacedBy or owl:sameAs triple, a spiegel:removed tombstone) are published to this
+      # domain's event stream — each event POSTed as a small JSON document to the inbox-url, using
+      # only the JDK's HTTP client. The event types ("move", "removal") match the ?type literals of
+      # the event-stream query. Publishing is best-effort and never breaks the 301/410 answer that
+      # detected the event. All settings may be omitted, in which case nothing is published.
+      # With async: true (phase 2) the events are queued and delivered on a single-threaded
+      # background executor, so the request thread never waits for the inbox and one tenant's
+      # events are delivered in order; a failed delivery (an unreachable inbox, a non-2xx answer)
+      # is retried up to max-attempts times with backoff-seconds between attempts, after which the
+      # event is dropped, logged and metered on spiegel.events.publish.failures. With async omitted
+      # (or false) the delivery is synchronous with a single best-effort attempt, exactly as
+      # feature 044 shipped it; max-attempts and backoff-seconds then do not apply. On shutdown,
+      # events still queued may be lost.
       # event-publishing:
       #   enabled: true
       #   inbox-url: "https://events.example.org/inbox"
+      #   async: true
+      #   max-attempts: 3
+      #   backoff-seconds: 1
       # Background cache refresh (feature 048, NFR-PERF-02 phase 1, ADR 0075): when enabled, a
       # cached description stays fresh for ttl-seconds (default 300) and a background refresher
       # reloads it refresh-ahead-seconds before that expiry (default 30), so a request hits a

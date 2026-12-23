@@ -37,7 +37,9 @@ import be.vlaanderen.omgeving.spiegel.config.EndpointProperties;
 import be.vlaanderen.omgeving.spiegel.config.ExampleQueries;
 import be.vlaanderen.omgeving.spiegel.config.SpiegelProperties;
 import be.vlaanderen.omgeving.spiegel.config.TenantProperties;
+import be.vlaanderen.omgeving.spiegel.events.AsyncEventPublisher;
 import be.vlaanderen.omgeving.spiegel.events.HttpEventPublisher;
+import be.vlaanderen.omgeving.spiegel.events.RoutingEventPublisher;
 import be.vlaanderen.omgeving.spiegel.health.DataSourceHealthIndicator;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.net.URI;
@@ -47,6 +49,8 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.ComponentScan;
@@ -434,9 +438,11 @@ public class ApplicationConfig {
   }
 
   /**
-   * Maps the tenant's event publishing settings (FR-ES-01, feature 044, phase 1 write side) to the
-   * web adapter's type; disabled when the tenant configures none. An enabled publishing without an
-   * inbox URL fails the boot here, at the mapping, like an invalid layout rule.
+   * Maps the tenant's event publishing settings (FR-ES-01, feature 044, phase 1 write side; phase
+   * 2, feature 062, ADR 0090) to the web adapter's type; disabled when the tenant configures none,
+   * with the shared defaults for the settings it omits. An enabled publishing without an inbox URL
+   * fails the boot here, at the mapping, like an invalid layout rule, and so do an invalid maximum
+   * number of attempts or a negative backoff.
    */
   private static TenantConfiguration.EventPublishing eventPublishingOf(TenantProperties tenant) {
     TenantProperties.EventPublishingProperties eventPublishing = tenant.eventPublishing();
@@ -444,7 +450,15 @@ public class ApplicationConfig {
       return TenantConfiguration.EventPublishing.DEFAULT;
     }
     return new TenantConfiguration.EventPublishing(
-        Boolean.TRUE.equals(eventPublishing.enabled()), eventPublishing.inboxUrl());
+        Boolean.TRUE.equals(eventPublishing.enabled()),
+        eventPublishing.inboxUrl(),
+        Boolean.TRUE.equals(eventPublishing.async()),
+        eventPublishing.maxAttempts() != null
+            ? eventPublishing.maxAttempts()
+            : TenantConfiguration.EventPublishing.DEFAULT_MAX_ATTEMPTS,
+        eventPublishing.backoffSeconds() != null
+            ? eventPublishing.backoffSeconds()
+            : TenantConfiguration.EventPublishing.DEFAULT_BACKOFF_SECONDS);
   }
 
   /**
@@ -561,28 +575,57 @@ public class ApplicationConfig {
   }
 
   /**
-   * The event publisher of this deployment (FR-ES-01, feature 044, phase 1 write side): every
-   * tenant whose {@code event-publishing} is enabled with an {@code inbox-url} gets an {@link
-   * HttpEventPublisher} that POSTs the detected moves and removals to that inbox; every other
-   * tenant publishes nothing. The tenant id of the event selects the publisher, so one tenant's
-   * inbox never receives another tenant's events.
+   * The event publisher of this deployment (FR-ES-01, feature 044, phase 1 write side; phase 2,
+   * feature 062, ADR 0090): every tenant whose {@code event-publishing} is enabled with an {@code
+   * inbox-url} gets an {@link HttpEventPublisher} that POSTs the detected moves and removals to
+   * that inbox — wrapped in an {@link AsyncEventPublisher} when the tenant enables {@code async},
+   * which queues the events on a single-threaded background executor (so the request thread never
+   * waits for the inbox and one tenant's events are delivered in order) and retries a failed
+   * delivery up to {@code max-attempts} times with {@code backoff-seconds} between attempts,
+   * dropping and metering the event after the last attempt. Every other tenant publishes nothing.
+   * The tenant id of the event selects the publisher, so one tenant's inbox never receives another
+   * tenant's events. The router closes the asynchronous publishers when the deployment stops;
+   * events still queued then may be lost.
    */
   @Bean
-  EventPublisher eventPublisher() {
+  EventPublisher eventPublisher(ObjectProvider<MeterRegistry> meterRegistry) {
+    MeterRegistry registry = meterRegistry.getIfAvailable();
     Map<String, EventPublisher> publishers = new HashMap<>();
     properties
         .tenants()
         .forEach(
             (tenantName, tenant) -> {
-              TenantProperties.EventPublishingProperties eventPublishing = tenant.eventPublishing();
-              if (eventPublishing != null
-                  && Boolean.TRUE.equals(eventPublishing.enabled())
-                  && eventPublishing.inboxUrl() != null) {
-                publishers.put(tenantName, new HttpEventPublisher(eventPublishing.inboxUrl()));
+              TenantConfiguration.EventPublishing eventPublishing = eventPublishingOf(tenant);
+              if (eventPublishing.enabled() && eventPublishing.inboxUrl() != null) {
+                HttpEventPublisher http = new HttpEventPublisher(eventPublishing.inboxUrl());
+                if (eventPublishing.async()) {
+                  publishers.put(
+                      tenantName,
+                      new AsyncEventPublisher(
+                          http,
+                          newEventExecutor(tenantName),
+                          eventPublishing.maxAttempts(),
+                          eventPublishing.backoffSeconds(),
+                          registry));
+                } else {
+                  publishers.put(tenantName, http);
+                }
               }
             });
-    NoOpEventPublisher noOp = new NoOpEventPublisher();
-    return event -> publishers.getOrDefault(event.tenantId(), noOp).publish(event);
+    return new RoutingEventPublisher(publishers, new NoOpEventPublisher());
+  }
+
+  /**
+   * The single-threaded daemon executor that delivers one asynchronous tenant's events in the order
+   * they were detected (feature 062); daemon, so it never keeps the JVM alive.
+   */
+  private static ExecutorService newEventExecutor(String tenantName) {
+    return Executors.newSingleThreadExecutor(
+        runnable -> {
+          Thread thread = new Thread(runnable, "spiegel-event-publisher-" + tenantName);
+          thread.setDaemon(true);
+          return thread;
+        });
   }
 
   /**

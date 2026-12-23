@@ -169,8 +169,9 @@ import java.util.List;
  *     maxMergedResults} after {@code maxResults}, so every existing positional argument of the
  *     group keeps its meaning too.
  * @param eventPublishing the tenant's event publishing settings (FR-ES-01, feature 044, phase 1
- *     write side): whether the moves and removals that SPieGeL detects in the data are published to
- *     the domain's event stream, and the inbox URL that receives them; {@link
+ *     write side; phase 2, feature 062, ADR 0090): whether the moves and removals that SPieGeL
+ *     detects in the data are published to the domain's event stream, the inbox URL that receives
+ *     them, and — since phase 2 — whether the delivery is asynchronous with bounded retry; {@link
  *     EventPublishing#DEFAULT} (disabled) when the tenant configures none
  *     <p>Insertion position (feature 044): {@code eventPublishing} is <strong>appended after {@code
  *     searchSettings}</strong> (which feature 035 appended after {@code eventStream}) as ONE
@@ -812,26 +813,63 @@ public record TenantConfiguration(
   }
 
   /**
-   * The event publishing settings of a tenant (FR-ES-01, feature 044, phase 1 write side): when
-   * {@code enabled}, the moves and removals that SPieGeL detects in the data (FR-URI-08/10, feature
-   * 011) are published to the domain's event stream — each event POSTed as a small JSON document to
-   * the {@code inboxUrl}. Publishing is best-effort and never breaks the {@code 301}/{@code 410}
-   * answer that detected the event. The event types ({@code "move"}, {@code "removal"}) match the
-   * {@code ?type} literals of the event stream query of feature 038, so the write side and the read
-   * side of FR-ES-01 speak the same vocabulary.
+   * The event publishing settings of a tenant (FR-ES-01, feature 044, phase 1 write side; phase 2,
+   * feature 062, ADR 0090): when {@code enabled}, the moves and removals that SPieGeL detects in
+   * the data (FR-URI-08/10, feature 011) are published to the domain's event stream — each event
+   * POSTed as a small JSON document to the {@code inboxUrl}. Publishing is best-effort and never
+   * breaks the {@code 301}/{@code 410} answer that detected the event. The event types ({@code
+   * "move"}, {@code "removal"}) match the {@code ?type} literals of the event stream query of
+   * feature 038, so the write side and the read side of FR-ES-01 speak the same vocabulary.
+   *
+   * <p>Since phase 2 (feature 062) the delivery may be {@code async}: the event is then queued and
+   * delivered on a background executor, so the request thread never waits for the inbox, and a
+   * failed delivery (an unreachable inbox, a non-2xx answer) is retried up to {@code maxAttempts}
+   * times with {@code backoffSeconds} between attempts; after the last attempt the event is
+   * dropped, logged and metered. When {@code async} is false — the default — the delivery is
+   * synchronous with a single best-effort attempt, exactly as feature 044 shipped it; {@code
+   * maxAttempts} and {@code backoffSeconds} only apply to the asynchronous delivery.
    *
    * @param enabled whether detected moves and removals are published to the domain's event stream
    * @param inboxUrl the URL of the inbox that receives the events as JSON POSTs; required when
    *     {@code enabled}, {@code null} when publishing is disabled
+   * @param async whether the events are queued and delivered on a background executor (feature 062,
+   *     phase 2), so the request thread never waits for the inbox; {@code false} when the tenant
+   *     configures none, which keeps feature 044's synchronous delivery
+   * @param maxAttempts the maximum number of delivery attempts of one event in the asynchronous
+   *     mode (feature 062), counting the first try; must be at least 1; {@link
+   *     #DEFAULT_MAX_ATTEMPTS} when the tenant configures none; ignored when {@code async} is false
+   * @param backoffSeconds the delay between two delivery attempts of a failed event in the
+   *     asynchronous mode (feature 062), in seconds; must not be negative; {@link
+   *     #DEFAULT_BACKOFF_SECONDS} when the tenant configures none; ignored when {@code async} is
+   *     false
+   *     <p>Insertion position (feature 062): {@code async}, {@code maxAttempts} and {@code
+   *     backoffSeconds} are <strong>appended after {@code inboxUrl}</strong> within the group
+   *     record, so every existing positional argument of the group keeps its meaning.
    */
-  public record EventPublishing(boolean enabled, URI inboxUrl) {
+  public record EventPublishing(
+      boolean enabled, URI inboxUrl, boolean async, int maxAttempts, long backoffSeconds) {
+
+    /** The default maximum number of delivery attempts (feature 062): three tries. */
+    public static final int DEFAULT_MAX_ATTEMPTS = 3;
+
+    /** The default delay between two delivery attempts (feature 062): one second. */
+    public static final long DEFAULT_BACKOFF_SECONDS = 1;
 
     /** The event publishing settings of a tenant that configures none: nothing is published. */
-    public static final EventPublishing DEFAULT = new EventPublishing(false, null);
+    public static final EventPublishing DEFAULT =
+        new EventPublishing(false, null, false, DEFAULT_MAX_ATTEMPTS, DEFAULT_BACKOFF_SECONDS);
 
     public EventPublishing {
       if (enabled && inboxUrl == null) {
         throw new IllegalArgumentException("eventPublishing enabled needs an inboxUrl");
+      }
+      if (maxAttempts < 1) {
+        throw new IllegalArgumentException(
+            "eventPublishing maxAttempts must be at least 1: " + maxAttempts);
+      }
+      if (backoffSeconds < 0) {
+        throw new IllegalArgumentException(
+            "eventPublishing backoffSeconds must not be negative: " + backoffSeconds);
       }
     }
   }

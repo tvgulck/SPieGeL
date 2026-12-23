@@ -23,9 +23,12 @@ import java.time.Duration;
  * }</pre>
  *
  * <p>Publishing is best-effort and never throws: a failing or slow inbox never breaks the {@code
- * 301}/{@code 410} answer that detected the event. The inbox's response is ignored; the request is
- * bounded by a connect and a request time-out so a hung inbox only delays the answer briefly. A
- * later phase may queue or batch the posts; phase 1 keeps the publisher synchronous and simple.
+ * 301}/{@code 410} answer that detected the event. The request is bounded by a connect and a
+ * request time-out so a hung inbox only delays the answer briefly. Since phase 2 (feature 062, ADR
+ * 0090) one delivery attempt reports its outcome through {@link #tryPublish(Event)} — a 2xx answer
+ * counts as accepted, anything else as failed — so an asynchronous publisher can retry a failed
+ * delivery; the synchronous {@link #publish(Event)} of phase 1 still ignores the outcome and makes
+ * a single best-effort attempt on the calling thread.
  */
 public class HttpEventPublisher implements EventPublisher {
 
@@ -48,6 +51,20 @@ public class HttpEventPublisher implements EventPublisher {
 
   @Override
   public void publish(Event event) {
+    // Best-effort and synchronous (feature 044, phase 1): one attempt on the calling thread, the
+    // inbox's answer ignored; a failing inbox never breaks the answer that detected the event.
+    tryPublish(event);
+  }
+
+  /**
+   * One delivery attempt of {@code event} to the inbox (feature 062, phase 2): POSTs the event as a
+   * small JSON document and reports whether the inbox accepted it. Returns {@code true} on a 2xx
+   * answer and {@code false} on any other answer, on an unreachable inbox or when the attempt was
+   * interrupted; never throws, so a failing inbox can never break the answer that detected the
+   * event. The synchronous {@link #publish(Event)} ignores the outcome; the asynchronous publisher
+   * of feature 062 retries on {@code false}.
+   */
+  boolean tryPublish(Event event) {
     try {
       HttpRequest request =
           HttpRequest.newBuilder(inboxUrl)
@@ -55,11 +72,14 @@ public class HttpEventPublisher implements EventPublisher {
               .header("Content-Type", "application/json")
               .POST(HttpRequest.BodyPublishers.ofString(toJson(event)))
               .build();
-      client.send(request, HttpResponse.BodyHandlers.discarding());
+      HttpResponse<Void> response = client.send(request, HttpResponse.BodyHandlers.discarding());
+      return response.statusCode() / 100 == 2;
     } catch (InterruptedException interrupted) {
       Thread.currentThread().interrupt();
+      return false;
     } catch (RuntimeException | java.io.IOException failed) {
       // Best-effort: a failing inbox never breaks the answer that detected the event.
+      return false;
     }
   }
 

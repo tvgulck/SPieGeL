@@ -17,10 +17,12 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
 /**
- * Tests for {@link HttpEventPublisher} (FR-ES-01, feature 044, phase 1 write side): every detected
- * move or removal is POSTed to the configured inbox URL as a small JSON document with the event
- * type, the resource URI, the tenant id and the type's own field; a failing inbox never throws, so
- * the answer that detected the event is never broken.
+ * Tests for {@link HttpEventPublisher} (FR-ES-01, feature 044, phase 1 write side; phase 2, feature
+ * 062, ADR 0090): every detected move or removal is POSTed to the configured inbox URL as a small
+ * JSON document with the event type, the resource URI, the tenant id and the type's own field; a
+ * failing inbox never throws, so the answer that detected the event is never broken; since phase 2
+ * one delivery attempt reports whether the inbox accepted the event, so the asynchronous publisher
+ * can retry a failed delivery.
  */
 class HttpEventPublisherTest {
 
@@ -149,5 +151,50 @@ class HttpEventPublisherTest {
                             "https://data.example.org/id/organisatie/42",
                             "https://data.example.org/id/organisatie/43")))
         .doesNotThrowAnyException();
+  }
+
+  @Test
+  void oneAttemptReportsThatTheInboxAcceptedTheEvent() throws Exception {
+    CapturedRequest captured = startInbox(204);
+
+    boolean accepted =
+        new HttpEventPublisher(inboxUrl())
+            .tryPublish(
+                Event.moved(
+                    "example",
+                    "https://data.example.org/id/organisatie/42",
+                    "https://data.example.org/id/organisatie/43"));
+
+    assertThat(accepted).isTrue();
+    assertThat(captured.received.await(5, TimeUnit.SECONDS)).isTrue();
+  }
+
+  @Test
+  void oneAttemptReportsAFailureOnAnErrorAnswer() throws Exception {
+    startInbox(500);
+
+    assertThat(
+            new HttpEventPublisher(inboxUrl())
+                .tryPublish(
+                    Event.removed("example", "https://data.example.org/id/organisatie/42", null)))
+        .isFalse();
+  }
+
+  @Test
+  void oneAttemptReportsAFailureOnAnUnreachableInbox() throws Exception {
+    int freePort;
+    try (ServerSocket socket = new ServerSocket(0)) {
+      freePort = socket.getLocalPort();
+    }
+    URI unreachable = URI.create("http://127.0.0.1:" + freePort + "/inbox");
+
+    assertThat(
+            new HttpEventPublisher(unreachable)
+                .tryPublish(
+                    Event.moved(
+                        "example",
+                        "https://data.example.org/id/organisatie/42",
+                        "https://data.example.org/id/organisatie/43")))
+        .isFalse();
   }
 }
