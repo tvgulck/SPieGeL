@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+
+    <parent>
+        <groupId>be.vlaanderen.omgeving.spiegel</groupId>
+        <artifactId>spiegel-adapter-out</artifactId>
+        <version>0.1.1-SNAPSHOT</version>
+    </parent>
+
+    <artifactId>spiegel-adapter-out-postgresql</artifactId>
+    <name>SPieGeL :: PostgreSQL adapter</name>
+    <description>ResourceRepository over a read-only PostgreSQL table with a declarative column-to-predicate mapping (FR-DS-02, phase 1).</description>
+
+    <dependencies>
+        <dependency>
+            <groupId>be.vlaanderen.omgeving.spiegel</groupId>
+            <artifactId>spiegel-application</artifactId>
+            <version>${project.version}</version>
+        </dependency>
+
+        <!-- External: the PostgreSQL JDBC driver, pinned explicitly (no BOM relies on it here).
+             checker-qual is excluded: it carries annotations only and is never read at runtime,
+             and excluding it keeps the enforcer's dependency-convergence rule safe against any
+             other checker-qual version in the tree (the same pattern feature 043 used for
+             commons-io). The driver's waffle-jna dependency is optional and never pulled in. -->
+        <dependency>
+            <groupId>org.postgresql</groupId>
+            <artifactId>postgresql</artifactId>
+            <version>42.7.15</version>
+            <exclusions>
+                <exclusion>
+                    <groupId>org.checkerframework</groupId>
+                    <artifactId>checker-qual</artifactId>
+                </exclusion>
+            </exclusions>
+        </dependency>
+
+        <!-- Test scope: H2 in-memory in PostgreSQL compatibility mode stands in for a real
+             PostgreSQL in the mapping/SQL unit tests. No transitive dependencies, so the
+             enforcer's dependency-convergence rule holds. -->
+        <dependency>
+            <groupId>com.h2database</groupId>
+            <artifactId>h2</artifactId>
+            <version>2.3.232</version>
+            <scope>test</scope>
+        </dependency>
+    </dependencies>
+
+</project>

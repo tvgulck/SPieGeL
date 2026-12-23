@@ -38,7 +38,7 @@ class DataSourceHealthIndicatorTest {
         Map.of(
             "store",
             new DataSourceProperties(
-                "sparql", url, null, Duration.ofSeconds(10), null, null, null)),
+                "sparql", url, null, Duration.ofSeconds(10), null, null, null, null)),
         Map.of(),
         java.util.List.of(),
         null);
@@ -79,7 +79,7 @@ class DataSourceHealthIndicatorTest {
 
   private SpiegelProperties csvProperties(URI url) {
     return new SpiegelProperties(
-        Map.of("store", new DataSourceProperties("csv", url, null, null, null, null, null)),
+        Map.of("store", new DataSourceProperties("csv", url, null, null, null, null, null, null)),
         Map.of(),
         java.util.List.of(),
         null);
@@ -111,7 +111,8 @@ class DataSourceHealthIndicatorTest {
         new DataSourceProperties.JsonMapping(
             rowsPointer, "https://example.org/id/{/code}", java.util.List.of());
     return new SpiegelProperties(
-        Map.of("store", new DataSourceProperties("json", url, null, null, null, null, mapping)),
+        Map.of(
+            "store", new DataSourceProperties("json", url, null, null, null, null, mapping, null)),
         Map.of(),
         java.util.List.of(),
         null);
@@ -146,6 +147,42 @@ class DataSourceHealthIndicatorTest {
 
     Health health =
         new DataSourceHealthIndicator(jsonProperties(json.toUri(), "/nonexistent")).health();
+
+    assertThat(health.getStatus()).isEqualTo(Status.DOWN);
+    assertThat(health.getDetails()).containsEntry("store", "DOWN");
+  }
+
+  private SpiegelProperties postgresqlProperties(URI url) {
+    return new SpiegelProperties(
+        Map.of(
+            "store",
+            new DataSourceProperties("postgresql", url, null, null, null, null, null, null)),
+        Map.of(),
+        java.util.List.of(),
+        null);
+  }
+
+  @Test
+  void upWhenThePostgresqlDatabaseAnswers() throws Exception {
+    // H2 in-memory in PostgreSQL compatibility mode stands in for a real PostgreSQL.
+    String url = "jdbc:h2:mem:health;MODE=PostgreSQL;DB_CLOSE_DELAY=-1";
+    try (java.sql.Connection connection = java.sql.DriverManager.getConnection(url);
+        java.sql.Statement statement = connection.createStatement()) {
+      statement.execute("CREATE TABLE countries (code VARCHAR(10))");
+    }
+
+    Health health = new DataSourceHealthIndicator(postgresqlProperties(URI.create(url))).health();
+
+    assertThat(health.getStatus()).isEqualTo(Status.UP);
+    assertThat(health.getDetails()).containsEntry("store", "UP");
+  }
+
+  @Test
+  void downWhenThePostgresqlDatabaseDoesNotAnswer() {
+    // Nothing listens on this port.
+    URI url = URI.create("jdbc:postgresql://127.0.0.1:1/nope");
+
+    Health health = new DataSourceHealthIndicator(postgresqlProperties(url)).health();
 
     assertThat(health.getStatus()).isEqualTo(Status.DOWN);
     assertThat(health.getDetails()).containsEntry("store", "DOWN");

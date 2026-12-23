@@ -14,7 +14,7 @@ class ConfigurationValidatorTest {
 
   private static final DataSourceProperties SPARQL_STORE =
       new DataSourceProperties(
-          "sparql", URI.create("https://example.org/sparql"), null, null, null, null, null);
+          "sparql", URI.create("https://example.org/sparql"), null, null, null, null, null, null);
 
   private static EndpointProperties redirect(String path, String location) {
     return new EndpointProperties(
@@ -142,6 +142,7 @@ class ConfigurationValidatorTest {
             null,
             Map.of("NOT_A_LEVEL", "some-key"),
             null,
+            null,
             null);
     SpiegelProperties props =
         new SpiegelProperties(
@@ -162,6 +163,7 @@ class ConfigurationValidatorTest {
             "default-key",
             null,
             Map.of("INTERNAL", "internal-key"),
+            null,
             null,
             null);
     SpiegelProperties props =
@@ -712,12 +714,12 @@ class ConfigurationValidatorTest {
 
   private static DataSourceProperties csvStore(DataSourceProperties.CsvMapping mapping) {
     return new DataSourceProperties(
-        "csv", URI.create("classpath:/store.csv"), null, null, null, mapping, null);
+        "csv", URI.create("classpath:/store.csv"), null, null, null, mapping, null, null);
   }
 
   private static DataSourceProperties jsonStore(DataSourceProperties.JsonMapping mapping) {
     return new DataSourceProperties(
-        "json", URI.create("classpath:/store.json"), null, null, null, null, mapping);
+        "json", URI.create("classpath:/store.json"), null, null, null, null, mapping, null);
   }
 
   @Test
@@ -862,6 +864,98 @@ class ConfigurationValidatorTest {
                     "http://www.w3.org/2001/XMLSchema#integer",
                     "nl")));
     assertThat(ConfigurationValidator.validate(propertiesWithDataSource(jsonStore(mapping))))
+        .anyMatch(v -> v.contains("both datatype and language"));
+  }
+
+  private static DataSourceProperties postgresqlStore(
+      DataSourceProperties.PostgresqlMapping mapping) {
+    return new DataSourceProperties(
+        "postgresql",
+        URI.create("jdbc:postgresql://db.example.org:5432/mydb"),
+        null,
+        null,
+        null,
+        null,
+        null,
+        mapping);
+  }
+
+  private static DataSourceProperties.PostgresqlMapping postgresqlMapping() {
+    return new DataSourceProperties.PostgresqlMapping(
+        "countries",
+        "https://example.org/id/{code}",
+        List.of(
+            new DataSourceProperties.ColumnMapping(
+                "code", "https://example.org/ns/code", null, null),
+            new DataSourceProperties.ColumnMapping(
+                "name", "http://www.w3.org/2000/01/rdf-schema#label", null, "nl")));
+  }
+
+  @Test
+  void postgresqlDataSourceWithAValidMappingIsAccepted() {
+    assertThat(
+            ConfigurationValidator.validate(
+                propertiesWithDataSource(postgresqlStore(postgresqlMapping()))))
+        .isEmpty();
+  }
+
+  @Test
+  void postgresqlDataSourceWithoutMappingIsRefused() {
+    assertThat(ConfigurationValidator.validate(propertiesWithDataSource(postgresqlStore(null))))
+        .anyMatch(v -> v.contains("kind postgresql requires a postgresql-mapping"));
+  }
+
+  @Test
+  void postgresqlMappingWithoutTableIsRefused() {
+    DataSourceProperties.PostgresqlMapping mapping =
+        new DataSourceProperties.PostgresqlMapping(
+            null, "https://example.org/id/{code}", postgresqlMapping().columns());
+    assertThat(ConfigurationValidator.validate(propertiesWithDataSource(postgresqlStore(mapping))))
+        .anyMatch(v -> v.contains("the postgresql mapping has no table"));
+  }
+
+  @Test
+  void postgresqlMappingWithoutSubjectTemplateIsRefused() {
+    DataSourceProperties.PostgresqlMapping mapping =
+        new DataSourceProperties.PostgresqlMapping(
+            "countries", null, postgresqlMapping().columns());
+    assertThat(ConfigurationValidator.validate(propertiesWithDataSource(postgresqlStore(mapping))))
+        .anyMatch(v -> v.contains("the postgresql mapping has no subject-template"));
+  }
+
+  @Test
+  void postgresqlMappingWithoutColumnsIsRefused() {
+    DataSourceProperties.PostgresqlMapping mapping =
+        new DataSourceProperties.PostgresqlMapping(
+            "countries", "https://example.org/id/{code}", List.of());
+    assertThat(ConfigurationValidator.validate(propertiesWithDataSource(postgresqlStore(mapping))))
+        .anyMatch(v -> v.contains("the postgresql mapping has no column mappings"));
+  }
+
+  @Test
+  void postgresqlColumnWithoutPredicateIsRefused() {
+    DataSourceProperties.PostgresqlMapping mapping =
+        new DataSourceProperties.PostgresqlMapping(
+            "countries",
+            "https://example.org/id/{code}",
+            List.of(new DataSourceProperties.ColumnMapping("code", null, null, null)));
+    assertThat(ConfigurationValidator.validate(propertiesWithDataSource(postgresqlStore(mapping))))
+        .anyMatch(v -> v.contains("has no predicate"));
+  }
+
+  @Test
+  void postgresqlColumnWithBothDatatypeAndLanguageIsRefused() {
+    DataSourceProperties.PostgresqlMapping mapping =
+        new DataSourceProperties.PostgresqlMapping(
+            "countries",
+            "https://example.org/id/{code}",
+            List.of(
+                new DataSourceProperties.ColumnMapping(
+                    "code",
+                    "https://example.org/ns/code",
+                    "http://www.w3.org/2001/XMLSchema#integer",
+                    "nl")));
+    assertThat(ConfigurationValidator.validate(propertiesWithDataSource(postgresqlStore(mapping))))
         .anyMatch(v -> v.contains("both datatype and language"));
   }
 }

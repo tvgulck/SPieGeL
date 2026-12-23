@@ -94,19 +94,23 @@ public class ConfigurationValidator {
         (name, dataSource) -> {
           if (!"sparql".equals(dataSource.kind())
               && !"csv".equals(dataSource.kind())
-              && !"json".equals(dataSource.kind())) {
+              && !"json".equals(dataSource.kind())
+              && !"postgresql".equals(dataSource.kind())) {
             violations.add(
                 "data source '"
                     + name
                     + "' has unsupported kind '"
                     + dataSource.kind()
-                    + "': only 'sparql', 'csv' and 'json' are supported");
+                    + "': only 'sparql', 'csv', 'json' and 'postgresql' are supported");
           }
           if ("csv".equals(dataSource.kind())) {
             validateCsvMapping(name, dataSource, violations);
           }
           if ("json".equals(dataSource.kind())) {
             validateJsonMapping(name, dataSource, violations);
+          }
+          if ("postgresql".equals(dataSource.kind())) {
+            validatePostgresqlMapping(name, dataSource, violations);
           }
           if (dataSource.levelCredentialKeys() != null) {
             for (String level : dataSource.levelCredentialKeys().keySet()) {
@@ -209,6 +213,49 @@ public class ConfigurationValidator {
             prefix
                 + "json pointer '"
                 + pointer.pointer()
+                + "' has both datatype and language (FR-DS-02)");
+      }
+    }
+  }
+
+  /**
+   * Validates the table mapping of a {@code postgresql} data source (feature 046, FR-DS-02, phase
+   * 1): a table, a subject template and at least one column mapping, each with a column and a
+   * predicate, and a literal that is either typed or language-tagged, never both.
+   */
+  private static void validatePostgresqlMapping(
+      String name, DataSourceProperties dataSource, List<String> violations) {
+    String prefix = "data source '" + name + "': ";
+    DataSourceProperties.PostgresqlMapping mapping = dataSource.postgresqlMapping();
+    if (mapping == null) {
+      violations.add(prefix + "kind postgresql requires a postgresql-mapping (FR-DS-02)");
+      return;
+    }
+    if (mapping.table() == null || mapping.table().isBlank()) {
+      violations.add(prefix + "the postgresql mapping has no table (FR-DS-02)");
+    }
+    if (mapping.subjectTemplate() == null || mapping.subjectTemplate().isBlank()) {
+      violations.add(prefix + "the postgresql mapping has no subject-template (FR-DS-02)");
+    }
+    if (mapping.columns().isEmpty()) {
+      violations.add(prefix + "the postgresql mapping has no column mappings (FR-DS-02)");
+    }
+    for (DataSourceProperties.ColumnMapping column : mapping.columns()) {
+      if (column.column() == null || column.column().isBlank()) {
+        violations.add(prefix + "a postgresql column mapping has no column (FR-DS-02)");
+      }
+      if (column.predicate() == null || column.predicate().isBlank()) {
+        violations.add(
+            prefix + "postgresql column '" + column.column() + "' has no predicate (FR-DS-02)");
+      }
+      if (column.datatype() != null
+          && !column.datatype().isBlank()
+          && column.language() != null
+          && !column.language().isBlank()) {
+        violations.add(
+            prefix
+                + "postgresql column '"
+                + column.column()
                 + "' has both datatype and language (FR-DS-02)");
       }
     }

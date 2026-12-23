@@ -19,5 +19,6 @@
     <module>spiegel-adapter-out-elastic</module>
     <module>spiegel-adapter-out-csv</module>
     <module>spiegel-adapter-out-json</module>
+    <module>spiegel-adapter-out-postgresql</module>
   </modules>
 </project>

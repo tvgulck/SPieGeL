@@ -8,6 +8,9 @@ import be.vlaanderen.omgeving.spiegel.adapter.out.csv.repository.CsvColumnMappin
 import be.vlaanderen.omgeving.spiegel.adapter.out.csv.repository.CsvResourceRepository;
 import be.vlaanderen.omgeving.spiegel.adapter.out.json.repository.JsonPointerMapping;
 import be.vlaanderen.omgeving.spiegel.adapter.out.json.repository.JsonResourceRepository;
+import be.vlaanderen.omgeving.spiegel.adapter.out.postgresql.PostgresqlMapping;
+import be.vlaanderen.omgeving.spiegel.adapter.out.postgresql.repository.PostgresqlColumnMapping;
+import be.vlaanderen.omgeving.spiegel.adapter.out.postgresql.repository.PostgresqlResourceRepository;
 import be.vlaanderen.omgeving.spiegel.adapter.out.sparqlendpoint.repository.SparqlEndpointRepository;
 import be.vlaanderen.omgeving.spiegel.adapter.out.sparqlendpoint.repository.SparqlQueryPort;
 import be.vlaanderen.omgeving.spiegel.adapter.out.sparqlendpoint.repository.SparqlSearchPort;
@@ -717,6 +720,9 @@ public class ApplicationConfig {
     if ("json".equals(dataSource.kind())) {
       return jsonRepository(dataSource);
     }
+    if ("postgresql".equals(dataSource.kind())) {
+      return postgresqlRepository(dataSource, secretStore);
+    }
     return new SparqlEndpointRepository(
         dataSource.url(),
         null,
@@ -776,11 +782,43 @@ public class ApplicationConfig {
   }
 
   /**
+   * Maps the YAML mapping of a {@code postgresql} data source (feature 046, FR-DS-02, phase 1) to
+   * the PostgreSQL adapter's own configuration types (ADR 0028, decision 4) and builds its
+   * repository. The mapping is validated against the database here, at boot: an unreachable
+   * database or an unknown table or column fails the boot.
+   */
+  private static PostgresqlResourceRepository postgresqlRepository(
+      DataSourceProperties dataSource,
+      be.vlaanderen.omgeving.spiegel.application.port.out.SecretStore secretStore) {
+    DataSourceProperties.PostgresqlMapping mapping = dataSource.postgresqlMapping();
+    String table = mapping != null ? mapping.table() : null;
+    String subjectTemplate = mapping != null ? mapping.subjectTemplate() : null;
+    List<PostgresqlColumnMapping> columns =
+        mapping == null
+            ? List.of()
+            : mapping.columns().stream()
+                .map(
+                    column ->
+                        new PostgresqlColumnMapping(
+                            column.column(),
+                            column.predicate(),
+                            column.datatype(),
+                            column.language()))
+                .toList();
+    return new PostgresqlResourceRepository(
+        dataSource.url() != null ? dataSource.url().toString() : null,
+        new PostgresqlMapping(table, subjectTemplate, columns),
+        dataSource.credentialKey(),
+        secretStore);
+  }
+
+  /**
    * The health indicator that checks every configured data source (NFR-OPS-04), exposed by the
    * actuator at {@code /admin/health} together with the liveness and readiness probes.
    */
   @Bean
-  DataSourceHealthIndicator dataSourceHealthIndicator() {
-    return new DataSourceHealthIndicator(properties);
+  DataSourceHealthIndicator dataSourceHealthIndicator(
+      be.vlaanderen.omgeving.spiegel.application.port.out.SecretStore secretStore) {
+    return new DataSourceHealthIndicator(properties, secretStore);
   }
 }

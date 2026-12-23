@@ -112,6 +112,31 @@ spiegel:
     #         datatype: "http://www.w3.org/2001/XMLSchema#integer"
     #       - pointer: /capital/name
     #         predicate: "https://example.org/ns/capital"
+    # PostgreSQL table as a read-only Linked Data source (feature 046, FR-DS-02, phase 1).
+    # Single-table, read-only, plain JDBC (no ORM, no connection pooling beyond the DriverManager
+    # default). url is a JDBC URL; credential-key resolves to a username:password secret in the
+    # platform's secret store (SPIEGEL_SECRET_<KEY>) that supplies the JDBC user and password. The
+    # subject-template renders the subject IRI of every row — {column} placeholders hold the column
+    # values and double as the id columns of the lookup (WHERE <column> = ?) — and each column
+    # mapping turns a non-null, non-empty value into a literal triple, optionally with a datatype or
+    # a language tag (never both). An unknown table or column fails the boot. Point a tenant's
+    # default-data-source at this source to publish it.
+    # postgres-store:
+    #   kind: postgresql
+    #   url: jdbc:postgresql://db.example.org:5432/mydb
+    #   credential-key: postgres-store
+    #   postgresql-mapping:
+    #     table: countries
+    #     subject-template: "https://example.org/id/{code}"
+    #     columns:
+    #       - column: code
+    #         predicate: "https://example.org/ns/code"
+    #       - column: name
+    #         predicate: "http://www.w3.org/2000/01/rdf-schema#label"
+    #         language: en
+    #       - column: population
+    #         predicate: "https://example.org/ns/population"
+    #         datatype: "http://www.w3.org/2001/XMLSchema#integer"
   tenants:
     omgeving:
       base: https://data.omgeving.vlaanderen.be

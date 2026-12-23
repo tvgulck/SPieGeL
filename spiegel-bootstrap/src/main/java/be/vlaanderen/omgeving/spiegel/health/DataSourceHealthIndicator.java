@@ -2,9 +2,14 @@ package be.vlaanderen.omgeving.spiegel.health;
 
 import be.vlaanderen.omgeving.spiegel.adapter.out.csv.CsvTable;
 import be.vlaanderen.omgeving.spiegel.adapter.out.json.JsonTable;
+import be.vlaanderen.omgeving.spiegel.adapter.out.postgresql.repository.PostgresqlConnections;
+import be.vlaanderen.omgeving.spiegel.application.port.out.SecretStore;
 import be.vlaanderen.omgeving.spiegel.config.DataSourceProperties;
 import be.vlaanderen.omgeving.spiegel.config.SpiegelProperties;
 import java.net.http.HttpClient;
+import java.sql.Connection;
+import java.sql.ResultSet;
+import java.sql.Statement;
 import java.time.Duration;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -20,8 +25,10 @@ import org.springframework.boot.health.contributor.HealthIndicator;
  * source of kind {@code sparql} it sends an {@code ASK} query with a short time-out and reports the
  * source by name in the details; for kind {@code csv} (feature 043, FR-DS-02) it reads the CSV
  * file, like the repository does at boot; for kind {@code json} (feature 045, FR-DS-02) it reads
- * the JSON file and resolves its rows pointer the same way. The overall status is {@code UP} when
- * every source answers and {@code DOWN} otherwise, so the platform's probes see a failing store.
+ * the JSON file and resolves its rows pointer the same way; for kind {@code postgresql} (feature
+ * 046, FR-DS-02) it opens a JDBC connection and runs {@code SELECT 1}. The overall status is {@code
+ * UP} when every source answers and {@code DOWN} otherwise, so the platform's probes see a failing
+ * store.
  */
 public class DataSourceHealthIndicator implements HealthIndicator {
 
@@ -30,13 +37,24 @@ public class DataSourceHealthIndicator implements HealthIndicator {
 
   private final Map<String, DataSourceProperties> dataSources;
   private final HttpClient httpClient;
+  private final SecretStore secretStore;
 
   public DataSourceHealthIndicator(SpiegelProperties properties) {
-    this(properties, HttpClient.newBuilder().connectTimeout(HEALTH_TIMEOUT).build());
+    this(properties, key -> java.util.Optional.empty());
+  }
+
+  public DataSourceHealthIndicator(SpiegelProperties properties, SecretStore secretStore) {
+    this(properties, secretStore, HttpClient.newBuilder().connectTimeout(HEALTH_TIMEOUT).build());
   }
 
   DataSourceHealthIndicator(SpiegelProperties properties, HttpClient httpClient) {
+    this(properties, key -> java.util.Optional.empty(), httpClient);
+  }
+
+  DataSourceHealthIndicator(
+      SpiegelProperties properties, SecretStore secretStore, HttpClient httpClient) {
     this.dataSources = properties.dataSources();
+    this.secretStore = secretStore;
     this.httpClient = httpClient;
   }
 
@@ -71,6 +89,17 @@ public class DataSourceHealthIndicator implements HealthIndicator {
         }
         continue;
       }
+      if ("postgresql".equals(dataSource.kind())) {
+        try {
+          probe(dataSource);
+          details.put(name, "UP");
+        } catch (Exception exception) {
+          up = false;
+          // The store's raw message stays out of the health response (FR-4, AC-4.2).
+          details.put(name, "DOWN");
+        }
+        continue;
+      }
       if (!"sparql".equals(dataSource.kind())) {
         details.put(name, "unsupported kind: " + dataSource.kind());
         up = false;
@@ -86,6 +115,19 @@ public class DataSourceHealthIndicator implements HealthIndicator {
       }
     }
     return (up ? Health.up() : Health.down()).withDetails(details).build();
+  }
+
+  /** Opens a JDBC connection to a {@code postgresql} source and runs a trivial {@code SELECT 1}. */
+  private void probe(DataSourceProperties dataSource) throws Exception {
+    try (Connection connection =
+            PostgresqlConnections.connect(
+                dataSource.url() != null ? dataSource.url().toString() : null,
+                dataSource.credentialKey(),
+                secretStore);
+        Statement statement = connection.createStatement();
+        ResultSet result = statement.executeQuery("SELECT 1")) {
+      result.next();
+    }
   }
 
   /** Sends a trivial {@code ASK} query to the endpoint with the health time-out. */

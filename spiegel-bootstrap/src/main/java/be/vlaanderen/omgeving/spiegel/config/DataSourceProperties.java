@@ -10,12 +10,15 @@ import java.util.Map;
  * tenants.
  *
  * @param kind the kind of store; {@code sparql} (feature 001), {@code csv} (feature 043, FR-DS-02)
- *     and {@code json} (feature 045, FR-DS-02) are supported
+ *     {@code json} (feature 045, FR-DS-02) and {@code postgresql} (feature 046, FR-DS-02) are
+ *     supported
  * @param url the URL of the data source, for example a SPARQL endpoint; for kinds {@code csv} and
- *     {@code json} a file path or a {@code classpath:} location of the file
+ *     {@code json} a file path or a {@code classpath:} location of the file; for kind {@code
+ *     postgresql} a JDBC URL, e.g. {@code jdbc:postgresql://db.example.org:5432/mydb}
  * @param credentialKey key of the read-only credentials in the platform's secret store (ADR 0028,
  *     decision 6); never the secret itself. Used for callers at the {@code public} level, and as
- *     the fallback for levels without their own key
+ *     the fallback for levels without their own key. For kind {@code postgresql} (feature 046) the
+ *     resolved {@code username:password} secret supplies the JDBC user and password
  * @param timeout time-out per query; defaults to 10 seconds (spec 001, AC-5.5)
  * @param levelCredentialKeys per-access-level credential keys (FR-AC-03): access level name (e.g.
  *     {@code INTERNAL}) to a key in the secret store; a caller at a level uses that level's
@@ -27,6 +30,10 @@ import java.util.Map;
  *     FR-DS-02); {@code null} for other kinds. Appended at the END of the record, per the
  *     insertion-position rule; a separate component next to {@code mapping}, so the csv mapping
  *     keeps working unchanged (ADR 0072)
+ * @param postgresqlMapping the table mapping of a {@code postgresql} data source (feature 046,
+ *     FR-DS-02, phase 1): the table to read, the subject-template and the column-to-predicate
+ *     mappings; {@code null} for other kinds. Appended at the END of the record, per the
+ *     insertion-position rule
  */
 public record DataSourceProperties(
     String kind,
@@ -35,7 +42,8 @@ public record DataSourceProperties(
     Duration timeout,
     Map<String, String> levelCredentialKeys,
     CsvMapping mapping,
-    JsonMapping jsonMapping) {
+    JsonMapping jsonMapping,
+    PostgresqlMapping postgresqlMapping) {
 
   public DataSourceProperties {
     if (timeout == null) {
@@ -65,10 +73,32 @@ public record DataSourceProperties(
   }
 
   /**
-   * One column-to-predicate mapping (feature 043, FR-DS-02): a non-empty cell of the column becomes
-   * a literal triple with the configured predicate.
+   * The declarative mapping of a PostgreSQL table to Linked Data (feature 046, FR-DS-02, phase 1):
+   * the subject template renders the subject IRI of every row, the column mappings turn column
+   * values into triples. Phase 1 is single-table and read-only.
    *
-   * @param column the name of the CSV column (the header record)
+   * @param table the name of the table to read, optionally schema-qualified ({@code schema.table})
+   * @param subjectTemplate the subject IRI template of a row, with {@code {column}} placeholders
+   *     replaced by the row's column values, e.g. {@code https://example.org/id/{code}}; the
+   *     placeholders double as the id columns of the lookup ({@code WHERE <column> = ?})
+   * @param columns the column-to-predicate mappings; at least one
+   */
+  public record PostgresqlMapping(
+      String table, String subjectTemplate, List<ColumnMapping> columns) {
+
+    public PostgresqlMapping {
+      if (columns == null) {
+        columns = List.of();
+      }
+    }
+  }
+
+  /**
+   * One column-to-predicate mapping (features 043 and 046, FR-DS-02): a non-empty value of the
+   * column becomes a literal triple with the configured predicate. Shared by the {@code csv} and
+   * {@code postgresql} mappings. a literal triple with the configured predicate.
+   *
+   * @param column the name of the CSV column (the header record) or the PostgreSQL column
    * @param predicate the predicate IRI of the triple
    * @param datatype the optional datatype IRI of the literal; mutually exclusive with {@code
    *     language}
