@@ -54,6 +54,11 @@ class GetResourceServiceEventPublishingTest {
     }
   }
 
+  /**
+   * FR-URI-11's event clause and FR-ES-01 (feature 044, phase 1 write side): a detected move is
+   * also published as an event — with the resource's URI, its tenant and the target URI — before
+   * the move is answered, so the domain's event stream can announce what the data already records.
+   */
   @Test
   void aDetectedMovePublishesAMoveEventBeforeTheMoveIsAnswered() {
     Graph graph = rdf.createGraph();
@@ -79,6 +84,11 @@ class GetResourceServiceEventPublishingTest {
     assertThat(event.removedAt()).isNull();
   }
 
+  /**
+   * FR-URI-11's event clause and FR-ES-01 (feature 044, phase 1 write side): a detected removal is
+   * also published as an event — with the resource's URI, its tenant and the removal timestamp —
+   * before the removal is answered.
+   */
   @Test
   void aDetectedRemovalPublishesARemovalEventBeforeTheRemovalIsAnswered() {
     Graph graph = rdf.createGraph();

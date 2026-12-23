@@ -41,6 +41,12 @@ class GetResourceServiceTest {
 
   private final SimpleRDF rdf = new SimpleRDF();
 
+  /**
+   * FR-URI-08 and FR-URI-11 (feature 011, ADR 0038): a move is data in the store — a {@code
+   * dct:isReplacedBy} triple on the old URI — and a description that holds only that marker answers
+   * with {@link MovedException}, which the web adapter turns into {@code 301 Moved Permanently} to
+   * the new URI.
+   */
   @Test
   void aRecordedMoveThrowsMovedException() {
     Graph graph = rdf.createGraph();
@@ -57,6 +63,12 @@ class GetResourceServiceTest {
         .hasMessageContaining("https://data.example.org/id/organisatie/43");
   }
 
+  /**
+   * FR-URI-10 and FR-URI-11 (feature 011, ADR 0038): a deliberate removal is data in the store — a
+   * {@code spiegel:removed} tombstone triple — and a description that holds only that marker
+   * answers with {@link RemovedException}, which the web adapter turns into {@code 410 Gone} with a
+   * short tombstone.
+   */
   @Test
   void aRecordedRemovalThrowsRemovedException() {
     Graph graph = rdf.createGraph();
@@ -72,6 +84,11 @@ class GetResourceServiceTest {
         .isInstanceOf(RemovedException.class);
   }
 
+  /**
+   * FR-URI-06 and FR-URI-11 (feature 011, ADR 0038): an unknown resource answers {@code 404}; the
+   * scan looks for a move or a tombstone only when a description comes back empty, so an empty
+   * description without a marker is not found ({@link ResourceNotFoundException}).
+   */
   @Test
   void anEmptyDescriptionWithoutLifecycleIsNotFound() {
     ResourceRepository repository = (userContext, resource, profile) -> Optional.empty();
@@ -236,6 +253,10 @@ class GetResourceServiceTest {
     assertThat(description.contains(incompleteMark())).isFalse();
   }
 
+  /**
+   * NFR-OPS-09 (ADR 0032 decision 2): the ceiling on a description is configurable per tenant — a
+   * tenant's own maximum wins over the shared default.
+   */
   @Test
   void perTenantCeilingWinsOverTheSharedDefault() {
     Graph description = graphOf(10);
@@ -248,6 +269,10 @@ class GetResourceServiceTest {
     assertThat(result.contains(incompleteMark())).isTrue();
   }
 
+  /**
+   * NFR-OPS-09 (ADR 0032 decision 2): a tenant without its own ceiling falls back to the shared
+   * default.
+   */
   @Test
   void tenantWithoutAnOverrideUsesTheSharedDefault() {
     Graph description = graphOf(10);
@@ -270,6 +295,10 @@ class GetResourceServiceTest {
     assertThat(DescriptionCeiling.DEFAULT_MAX_TRIPLES).isEqualTo(10_000);
   }
 
+  /**
+   * FR-URI-06: an unknown resource answers {@code 404} ({@link ResourceNotFoundException}), also
+   * when a ceiling is configured.
+   */
   @Test
   void unknownResourceStillGivesNotFound() {
     ResourceRepository empty = (userContext, resource, profile) -> Optional.empty();
