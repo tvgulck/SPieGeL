@@ -57,10 +57,11 @@ import org.apache.jena.vocabulary.SKOS;
  * the map viewer link of feature 032. The island's geometry is embedded in the page as GeoJSON
  * derived from the WKT literal ({@link WktGeoJson}: {@code POINT}, {@code LINESTRING}, {@code
  * POLYGON} and the {@code MULTI*} forms since phase 2 (feature 058), with the CRS interpreted —
- * WGS84 passes through, Belgian Lambert 1972 is converted, any other CRS or unsupported form
- * degrades to the link only), and the map renders with a browser library loaded from the tenant's
- * pinned, configurable URL. The page stays fully readable without JavaScript (NFR-UI-04): the
- * geometry text and the link remain — the island is an addition, not a replacement.
+ * WGS84 passes finite coordinates through (a number that overflows to a non-finite double
+ * degrades), Belgian Lambert 1972 is converted, any other CRS or unsupported form degrades to the
+ * link only), and the map renders with a browser library loaded from the tenant's pinned,
+ * configurable URL. The page stays fully readable without JavaScript (NFR-UI-04): the geometry text
+ * and the link remain — the island is an addition, not a replacement.
  *
  * <p>Feature 091 (FR-HTML-07, second half, ADR 0119): the island pre-pass also recognises the
  * CRS-tagged coordinate-pair form of {@link CoordinatePairGeoJson} — a mandatory GeoSPARQL-style

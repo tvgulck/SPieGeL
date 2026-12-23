@@ -97,6 +97,8 @@ class InteractiveMapsIntegrationTest {
   private static final String NON_GEOMETRY_PAIR_DOCUMENT = "/doc/organisatie/54";
   private static final String MIXED_BARE_PAIR_AND_WKT_DOCUMENT = "/doc/organisatie/55";
   private static final String MIXED_MALFORMED_WKT_AND_PAIR_DOCUMENT = "/doc/organisatie/56";
+  private static final String NON_FINITE_WKT_DOCUMENT = "/doc/organisatie/57";
+  private static final String MIXED_NON_FINITE_WKT_AND_WKT_DOCUMENT = "/doc/organisatie/58";
   private static final String POINT = "POINT(1 2)";
   private static final String POLYGON = "POLYGON((1 2, 3 4, 5 6, 1 2))";
   private static final String LINESTRING = "LINESTRING(1 2, 3 4)";
@@ -113,6 +115,13 @@ class InteractiveMapsIntegrationTest {
 
   private static final String MALFORMED = "POINT(1 2";
   private static final String UNSUPPORTED_FORM = "GEOMETRYCOLLECTION(POINT(1 2))";
+
+  /**
+   * A WGS84 WKT position whose number overflows to a non-finite double (ADR 0119 follow-up): a
+   * valid JSON number that would reach the GeoJSON and Leaflet as Infinity — a silent wrong map.
+   */
+  private static final String NON_FINITE_WKT =
+      "<http://www.opengis.net/def/crs/OGC/1.3/CRS84> POINT(1e999 2)";
 
   /** A CRS84 coordinate pair (feature 091, ADR 0119): WGS84 longitude/latitude as written. */
   private static final String CRS84_PAIR =
@@ -370,6 +379,19 @@ class InteractiveMapsIntegrationTest {
             graph.add(root, asWkt, rdf.createLiteral(MALFORMED, wktLiteral));
             graph.add(
                 root, rdf.createIRI("http://example.org/geometry"), rdf.createLiteral(CRS84_PAIR));
+          }
+          case "57" -> {
+            graph.add(root, label, rdf.createLiteral("Organisatie 57"));
+            // A WGS84 WKT position whose number overflows to a non-finite double (ADR 0119
+            // follow-up): degrades to the map viewer link only, never a wrong map.
+            graph.add(root, asWkt, rdf.createLiteral(NON_FINITE_WKT, wktLiteral));
+          }
+          case "58" -> {
+            graph.add(root, label, rdf.createLiteral("Organisatie 58"));
+            // A mixed resource: a non-finite WKT position next to a valid WKT point. Exactly one
+            // value parses, so the island target is deterministic whatever the iteration order.
+            graph.add(root, asWkt, rdf.createLiteral(NON_FINITE_WKT, wktLiteral));
+            graph.add(root, asWkt, rdf.createLiteral(POINT, wktLiteral));
           }
           case "7" -> graph.add(root, label, rdf.createLiteral("Organisatie 7"));
           default -> throw new ResourceNotFoundException(spResource);
@@ -853,5 +875,59 @@ class InteractiveMapsIntegrationTest {
         .contains("\"coordinates\":[4.3517,50.8503]")
         .contains("wkt=" + encoded(MALFORMED))
         .contains("wkt=" + encoded(CRS84_PAIR));
+  }
+
+  @Test
+  void nonFiniteWgs84WktDegradesToTheMapViewerLinkOnly() throws Exception {
+    MvcResult result =
+        mockMvc
+            .perform(
+                get(NON_FINITE_WKT_DOCUMENT)
+                    .with(serverName("maps.example.org"))
+                    .header("Accept", "text/html"))
+            .andExpect(status().isOk())
+            // No island on the page, so the policy keeps the tile host and the library host out.
+            .andExpect(header().string("Content-Security-Policy", PLAIN_CSP))
+            .andReturn();
+    String body = bodyOf(result);
+    // A valid JSON number that overflows to a non-finite double (1e999) degrades like any other
+    // invalid geometry (ADR 0119 follow-up): the value keeps its 'View on map' link, no island
+    // and no GeoJSON is emitted, so no Infinity can reach Leaflet — never a wrong map.
+    assertThat(body)
+        .contains("Bekijk op kaart")
+        .contains("wkt=" + encoded(NON_FINITE_WKT))
+        .doesNotContain("id=\"map\"")
+        .doesNotContain("map-geojson")
+        .doesNotContain("data-tiles")
+        .doesNotContain(LIBRARY_URL);
+  }
+
+  @Test
+  void aNonFiniteWktNeverBlocksAParseableWktValue() throws Exception {
+    MvcResult result =
+        mockMvc
+            .perform(
+                get(MIXED_NON_FINITE_WKT_AND_WKT_DOCUMENT)
+                    .with(serverName("maps.example.org"))
+                    .header("Accept", "text/html"))
+            .andExpect(status().isOk())
+            .andExpect(
+                header()
+                    .string(
+                        "Content-Security-Policy",
+                        "default-src 'self'; script-src 'unsafe-inline' https://unpkg.com;"
+                            + " img-src 'self' "
+                            + TILE_HOST))
+            .andReturn();
+    String body = bodyOf(result);
+    // Mixed resource: the non-finite WKT degrades to its own link but never blocks the valid WKT
+    // point — exactly one value parses, so the outcome holds whatever order the values are
+    // iterated in.
+    assertThat(body)
+        .contains("id=\"map\"")
+        .contains("\"type\":\"Point\"")
+        .contains("\"coordinates\":[1,2]")
+        .contains("wkt=" + encoded(NON_FINITE_WKT))
+        .contains("wkt=" + encoded(POINT));
   }
 }

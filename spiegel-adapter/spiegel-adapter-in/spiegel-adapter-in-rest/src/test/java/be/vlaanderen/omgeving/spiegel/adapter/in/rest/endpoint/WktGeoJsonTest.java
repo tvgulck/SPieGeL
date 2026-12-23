@@ -239,6 +239,57 @@ class WktGeoJsonTest {
   }
 
   @Test
+  void aNonFiniteWgs84PositionDegradesToNull() {
+    // Follow-up of feature 091 (ADR 0119): a valid JSON number can overflow to a non-finite
+    // double (e.g. 1e999); emitted verbatim it would reach the GeoJSON and Leaflet as Infinity —
+    // a silent wrong map — so it degrades, in every WGS84 prefix form, for either coordinate, and
+    // on every geometry path through position().
+    assertThat(WktGeoJson.toGeoJson("POINT(1e999 2)")).isNull();
+    assertThat(WktGeoJson.toGeoJson("POINT(1 -1e999)")).isNull();
+    assertThat(
+            WktGeoJson.toGeoJson("<http://www.opengis.net/def/crs/OGC/1.3/CRS84> POINT(1e999 2)"))
+        .isNull();
+    assertThat(WktGeoJson.toGeoJson("<http://www.opengis.net/def/crs/EPSG/0/4326> POINT(1e999 2)"))
+        .isNull();
+    assertThat(WktGeoJson.toGeoJson("<urn:ogc:def:crs:OGC:1.3:CRS84> POINT(1e999 2)")).isNull();
+    // Just past Double.MAX_VALUE (≈ 1.7976931348623157e308).
+    assertThat(WktGeoJson.toGeoJson("POINT(1e309 2)")).isNull();
+    // Every geometry path through position(): line, ring, multi-point (both WKT forms),
+    // multi-line and multi-polygon.
+    assertThat(WktGeoJson.toGeoJson("LINESTRING(1 2, 1e999 4)")).isNull();
+    assertThat(WktGeoJson.toGeoJson("POLYGON((1 2, 3 4, 1e999 6, 1 2))")).isNull();
+    assertThat(WktGeoJson.toGeoJson("MULTIPOINT(1 2, 1e999 4)")).isNull();
+    assertThat(WktGeoJson.toGeoJson("MULTIPOINT((1 2), (1e999 4))")).isNull();
+    assertThat(WktGeoJson.toGeoJson("MULTILINESTRING((1 2, 3 4), (1e999 6, 7 8))")).isNull();
+    assertThat(WktGeoJson.toGeoJson("MULTIPOLYGON(((1 2, 3 4, 1e999 6, 1 2)))")).isNull();
+  }
+
+  @Test
+  void nanAndInfinityTokensDegradeToNull() {
+    // The JSON-number grammar admits no literal NaN/Infinity tokens — they are non-numeric and
+    // degrade like any other invalid token; pinned here so that edge of the guard stays explicit.
+    assertThat(WktGeoJson.toGeoJson("POINT(NaN 2)")).isNull();
+    assertThat(WktGeoJson.toGeoJson("POINT(1 NaN)")).isNull();
+    assertThat(WktGeoJson.toGeoJson("POINT(Infinity 2)")).isNull();
+    assertThat(WktGeoJson.toGeoJson("POINT(1 -Infinity)")).isNull();
+  }
+
+  @Test
+  void finiteBoundaryNumbersStillPassThroughVerbatim() {
+    // The boundary of the guard: Double.MAX_VALUE stays finite and an underflowing exponent
+    // underflows to 0.0, also finite — both pass through verbatim like any other valid JSON
+    // number; only non-finite doubles degrade.
+    assertThat(WktGeoJson.toGeoJson("POINT(1.7976931348623157e308 2)"))
+        .isEqualTo("{\"type\":\"Point\",\"coordinates\":[1.7976931348623157e308,2]}");
+    assertThat(WktGeoJson.toGeoJson("POINT(1e-999 2)"))
+        .isEqualTo("{\"type\":\"Point\",\"coordinates\":[1e-999,2]}");
+    assertThat(
+            WktGeoJson.toGeoJson(
+                "<http://www.opengis.net/def/crs/OGC/1.3/CRS84> POINT(-1.7976931348623157e308 -1e-999)"))
+        .isEqualTo("{\"type\":\"Point\",\"coordinates\":[-1.7976931348623157e308,-1e-999]}");
+  }
+
+  @Test
   void aCoordinatePairLiteralNeverParsesAsWkt() {
     // Feature 091 (FR-HTML-07, second half, ADR 0119): the pair form and the WKT grammar are
     // disjoint lexical shapes — WKT requires a geometry keyword — so a CRS-tagged pair or a bare

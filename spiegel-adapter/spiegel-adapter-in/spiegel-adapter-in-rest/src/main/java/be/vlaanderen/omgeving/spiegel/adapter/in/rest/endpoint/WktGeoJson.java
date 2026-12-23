@@ -17,7 +17,9 @@ import java.util.List;
  * <ul>
  *   <li>no prefix, a {@code CRS84} prefix or an {@code EPSG/0/4326} prefix: WGS84
  *       longitude/latitude — the coordinates pass through verbatim, as in phase 1 (a number is
- *       emitted verbatim when it is a valid JSON number);
+ *       emitted verbatim when it is a valid JSON number), but only while both are finite doubles: a
+ *       valid JSON number can overflow (e.g. {@code 1e999}) and would otherwise reach the GeoJSON
+ *       and Leaflet as Infinity;
  *   <li>an {@code EPSG/0/31370} prefix: Belgian Lambert 1972 — every position is converted to WGS84
  *       with the documented EPSG:15929 transformation of {@link BelgianLambert72} (stated accuracy
  *       1 m, Belgium onshore);
@@ -30,10 +32,10 @@ import java.util.List;
  * <urn:ogc:def:crs:EPSG::31370>} both count as Belgian Lambert 1972.
  *
  * <p>Every other form — {@code GEOMETRYCOLLECTION}, the dimensional modifiers {@code Z}/{@code
- * M}/{@code ZM}, {@code EMPTY}, malformed input, a number that is not a valid JSON number, or a
- * Lambert position that does not convert to a finite coordinate — returns {@code null}, and the
- * page degrades to the existing map viewer link only. The page never fails on a geometry it does
- * not support.
+ * M}/{@code ZM}, {@code EMPTY}, malformed input, a number that is not a valid JSON number, a WGS84
+ * number that is not a finite double, or a Lambert position that does not convert to a finite
+ * coordinate — returns {@code null}, and the page degrades to the existing map viewer link only.
+ * The page never fails on a geometry it does not support.
  */
 public final class WktGeoJson {
 
@@ -332,6 +334,16 @@ public final class WktGeoJson {
         return null;
       }
       if (!lambert) {
+        // WGS84: longitude/latitude as written, emitted verbatim — but only while both numbers
+        // are finite doubles. A valid JSON number can overflow (e.g. 1e999) and would otherwise
+        // reach the GeoJSON and Leaflet as Infinity, a silent wrong map, so it degrades like any
+        // other invalid position. (The grammar admits no literal NaN/Infinity tokens; overflow is
+        // the only way a valid token becomes non-finite.) Finite boundary values — Double.MAX_VALUE
+        // and underflow to 0.0 — still pass through verbatim. The Lambert branch below is already
+        // guarded by BelgianLambert72, which returns null for a non-finite input or result.
+        if (!Double.isFinite(Double.parseDouble(x)) || !Double.isFinite(Double.parseDouble(y))) {
+          return null;
+        }
         return "[" + x + "," + y + "]";
       }
       double[] lonLat =
