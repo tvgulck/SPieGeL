@@ -200,6 +200,16 @@ spiegel:
       # search-settings:
       #   query-template: "SELECT ?s ?label WHERE { ?s <http://www.w3.org/2000/01/rdf-schema#label> ?label . ?label <http://www.openlinksw.com/schemas/bif#contains> \"'{query}'\" } ORDER BY ?s"
       #   max-results: 50
+      # Event publishing settings (feature 044, FR-ES-01 phase 1 write side): when enabled, the
+      # moves and removals that SPieGeL detects in the data (a dct:isReplacedBy or owl:sameAs
+      # triple, a spiegel:removed tombstone) are published to this domain's event stream — each
+      # event POSTed as a small JSON document to the inbox-url, using only the JDK's HTTP client.
+      # The event types ("move", "removal") match the ?type literals of the event-stream query.
+      # Publishing is best-effort and never breaks the 301/410 answer that detected the event.
+      # Both settings may be omitted, in which case nothing is published.
+      # event-publishing:
+      #   enabled: true
+      #   inbox-url: "https://events.example.org/inbox"
       endpoints:
         # The default redirect /id/{concept}/{id} -> /doc/{concept}/{id} (ADR 0031, decision 13),
         # spelled out so the static endpoint below can be added next to it.

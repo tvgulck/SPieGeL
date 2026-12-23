@@ -1,6 +1,9 @@
 package be.vlaanderen.omgeving.spiegel.application.service;
 
 import be.vlaanderen.omgeving.spiegel.application.port.in.GetResourceUseCase;
+import be.vlaanderen.omgeving.spiegel.application.port.out.EventPublisher;
+import be.vlaanderen.omgeving.spiegel.application.port.out.EventPublisher.Event;
+import be.vlaanderen.omgeving.spiegel.application.port.out.NoOpEventPublisher;
 import be.vlaanderen.omgeving.spiegel.application.port.out.ResourceRepository;
 import be.vlaanderen.omgeving.spiegel.model.Profile;
 import be.vlaanderen.omgeving.spiegel.model.SpResource;
@@ -27,6 +30,11 @@ import org.apache.commons.rdf.simple.SimpleRDF;
  * "true"}, so that it is never cut off silently. A description within the ceiling is returned
  * untouched.
  *
+ * <p>When the description records a move or a removal of the resource (FR-URI-08/10), the service
+ * publishes the detected event through its {@link EventPublisher} (FR-ES-01, feature 044, phase 1
+ * write side) before it answers the move or removal; the default publisher is the no-op {@link
+ * NoOpEventPublisher}, so a service without one behaves exactly as before.
+ *
  * <p>Todo: Configure this service with the appropriate configuration class(es) during bootstrap.
  * Todo: For a given resource, determine the specific {@link ResourceRepository} adapter instance to
  * use based on that configuration.
@@ -43,24 +51,38 @@ public class GetResourceService implements GetResourceUseCase {
 
   private final ResourceRepository resourceRepository;
   private final DescriptionCeiling ceiling;
+  private final EventPublisher eventPublisher;
 
   /**
    * Creates the service with the shipped ceiling of {@link DescriptionCeiling#DEFAULT_MAX_TRIPLES}
-   * triples per description.
+   * triples per description and a no-op event publisher.
    */
   public GetResourceService(ResourceRepository resourceRepository) {
     this(resourceRepository, DescriptionCeiling.defaults());
   }
 
-  /** Creates the service with one ceiling for every tenant. */
+  /**
+   * Creates the service with one ceiling for every tenant and a no-op event publisher.
+   *
+   * @param maxDescriptionTriples the ceiling of every tenant
+   */
   public GetResourceService(ResourceRepository resourceRepository, int maxDescriptionTriples) {
     this(resourceRepository, DescriptionCeiling.of(maxDescriptionTriples));
   }
 
-  /** Creates the service with the given ceiling per tenant. */
+  /** Creates the service with the given ceiling per tenant and a no-op event publisher. */
   public GetResourceService(ResourceRepository resourceRepository, DescriptionCeiling ceiling) {
+    this(resourceRepository, ceiling, new NoOpEventPublisher());
+  }
+
+  /** Creates the service with the given ceiling per tenant and the given event publisher. */
+  public GetResourceService(
+      ResourceRepository resourceRepository,
+      DescriptionCeiling ceiling,
+      EventPublisher eventPublisher) {
     this.resourceRepository = Objects.requireNonNull(resourceRepository, "resourceRepository");
     this.ceiling = Objects.requireNonNull(ceiling, "ceiling");
+    this.eventPublisher = Objects.requireNonNull(eventPublisher, "eventPublisher");
   }
 
   /** The predicates that record a move of the resource (FR-URI-08/11): {@code dct:isReplacedBy}. */
@@ -84,10 +106,14 @@ public class GetResourceService implements GetResourceUseCase {
 
   /**
    * Throws {@link MovedException} when the description records a move of the resource, {@link
-   * RemovedException} when it records a removal (FR-URI-10).
+   * RemovedException} when it records a removal (FR-URI-10). Before throwing, publishes the
+   * detected event through the {@link EventPublisher} (FR-ES-01, feature 044): the event carries
+   * the resource's URI, its tenant and the event type, so the domain's event stream can announce
+   * what the data already records. Publishing is best-effort and never breaks the answer.
    */
-  private static void checkLifecycle(Graph description, SpResource resource) {
-    IRI subject = new SimpleRDF().createIRI(resourceUriOf(resource));
+  private void checkLifecycle(Graph description, SpResource resource) {
+    String resourceUri = resourceUriOf(resource);
+    IRI subject = new SimpleRDF().createIRI(resourceUri);
     for (Triple triple : description.iterate()) {
       if (!triple.getSubject().equals(subject)) {
         continue;
@@ -95,6 +121,8 @@ public class GetResourceService implements GetResourceUseCase {
       String predicate = triple.getPredicate().getIRIString();
       if ((DCT_IS_REPLACED_BY.equals(predicate) || OWL_SAME_AS.equals(predicate))
           && triple.getObject() instanceof IRI target) {
+        eventPublisher.publish(
+            Event.moved(tenantIdOf(resource), resourceUri, target.getIRIString()));
         throw new MovedException(target.getIRIString());
       }
       if (RemovedException.REMOVED_PREDICATE.equals(predicate)) {
@@ -102,6 +130,7 @@ public class GetResourceService implements GetResourceUseCase {
             triple.getObject() instanceof org.apache.commons.rdf.api.Literal literal
                 ? literal.getLexicalForm()
                 : null;
+        eventPublisher.publish(Event.removed(tenantIdOf(resource), resourceUri, removedAt));
         throw new RemovedException(removedAt);
       }
     }

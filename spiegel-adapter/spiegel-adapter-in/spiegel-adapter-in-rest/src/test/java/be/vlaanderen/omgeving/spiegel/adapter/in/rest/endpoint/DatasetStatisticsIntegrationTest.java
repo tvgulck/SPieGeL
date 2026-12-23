@@ -122,6 +122,7 @@ class DatasetStatisticsIntegrationTest {
           null,
           null,
           null,
+          null,
           null);
     }
 

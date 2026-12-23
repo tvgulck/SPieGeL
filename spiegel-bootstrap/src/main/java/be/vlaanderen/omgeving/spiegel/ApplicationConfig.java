@@ -11,6 +11,8 @@ import be.vlaanderen.omgeving.spiegel.adapter.out.sparqlendpoint.service.ConfigD
 import be.vlaanderen.omgeving.spiegel.adapter.out.sparqlendpoint.service.QueryCatalog;
 import be.vlaanderen.omgeving.spiegel.application.port.in.GetResourceUseCase;
 import be.vlaanderen.omgeving.spiegel.application.port.out.DescriptionCache;
+import be.vlaanderen.omgeving.spiegel.application.port.out.EventPublisher;
+import be.vlaanderen.omgeving.spiegel.application.port.out.NoOpEventPublisher;
 import be.vlaanderen.omgeving.spiegel.application.port.out.ResourceRepository;
 import be.vlaanderen.omgeving.spiegel.application.port.out.SearchPort;
 import be.vlaanderen.omgeving.spiegel.application.service.DescriptionCeiling;
@@ -22,6 +24,7 @@ import be.vlaanderen.omgeving.spiegel.config.EndpointProperties;
 import be.vlaanderen.omgeving.spiegel.config.ExampleQueries;
 import be.vlaanderen.omgeving.spiegel.config.SpiegelProperties;
 import be.vlaanderen.omgeving.spiegel.config.TenantProperties;
+import be.vlaanderen.omgeving.spiegel.events.HttpEventPublisher;
 import be.vlaanderen.omgeving.spiegel.health.DataSourceHealthIndicator;
 import java.net.URI;
 import java.util.HashMap;
@@ -107,7 +110,8 @@ public class ApplicationConfig {
         portalEntriesOf(tenant),
         distributionsOf(tenant),
         eventStreamOf(tenant),
-        searchSettingsOf(tenant));
+        searchSettingsOf(tenant),
+        eventPublishingOf(tenant));
   }
 
   /**
@@ -391,6 +395,20 @@ public class ApplicationConfig {
             : TenantConfiguration.SearchSettings.DEFAULT_MAX_RESULTS);
   }
 
+  /**
+   * Maps the tenant's event publishing settings (FR-ES-01, feature 044, phase 1 write side) to the
+   * web adapter's type; disabled when the tenant configures none. An enabled publishing without an
+   * inbox URL fails the boot here, at the mapping, like an invalid layout rule.
+   */
+  private static TenantConfiguration.EventPublishing eventPublishingOf(TenantProperties tenant) {
+    TenantProperties.EventPublishingProperties eventPublishing = tenant.eventPublishing();
+    if (eventPublishing == null) {
+      return TenantConfiguration.EventPublishing.DEFAULT;
+    }
+    return new TenantConfiguration.EventPublishing(
+        Boolean.TRUE.equals(eventPublishing.enabled()), eventPublishing.inboxUrl());
+  }
+
   private static Map<String, EndpointProperties> endpointsOf(TenantProperties tenant) {
     return tenant.endpoints() == null || tenant.endpoints().isEmpty()
         ? Map.of(
@@ -431,8 +449,35 @@ public class ApplicationConfig {
 
   @Bean
   GetResourceUseCase getResourceUseCase(
-      ResourceRepository resourceRepository, DescriptionCeiling descriptionCeiling) {
-    return new GetResourceService(resourceRepository, descriptionCeiling);
+      ResourceRepository resourceRepository,
+      DescriptionCeiling descriptionCeiling,
+      EventPublisher eventPublisher) {
+    return new GetResourceService(resourceRepository, descriptionCeiling, eventPublisher);
+  }
+
+  /**
+   * The event publisher of this deployment (FR-ES-01, feature 044, phase 1 write side): every
+   * tenant whose {@code event-publishing} is enabled with an {@code inbox-url} gets an {@link
+   * HttpEventPublisher} that POSTs the detected moves and removals to that inbox; every other
+   * tenant publishes nothing. The tenant id of the event selects the publisher, so one tenant's
+   * inbox never receives another tenant's events.
+   */
+  @Bean
+  EventPublisher eventPublisher() {
+    Map<String, EventPublisher> publishers = new HashMap<>();
+    properties
+        .tenants()
+        .forEach(
+            (tenantName, tenant) -> {
+              TenantProperties.EventPublishingProperties eventPublishing = tenant.eventPublishing();
+              if (eventPublishing != null
+                  && Boolean.TRUE.equals(eventPublishing.enabled())
+                  && eventPublishing.inboxUrl() != null) {
+                publishers.put(tenantName, new HttpEventPublisher(eventPublishing.inboxUrl()));
+              }
+            });
+    NoOpEventPublisher noOp = new NoOpEventPublisher();
+    return event -> publishers.getOrDefault(event.tenantId(), noOp).publish(event);
   }
 
   /**

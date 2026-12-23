@@ -178,6 +178,14 @@ import java.util.Map;
  *     036 appended after {@code portalEntries}) as ONE component (the {@link
  *     SearchSettingsProperties} group record), so every existing positional argument keeps its
  *     meaning.
+ * @param eventPublishing the tenant's event publishing settings (FR-ES-01, feature 044, phase 1
+ *     write side): whether the moves and removals that SPieGeL detects in the data are published to
+ *     the domain's event stream, each POSTed as a small JSON document to the {@code inbox-url}; may
+ *     be omitted, in which case nothing is published
+ *     <p>Insertion position (feature 044): {@code eventPublishing} is <strong>appended after {@code
+ *     searchSettings}</strong> (which feature 035 appended after {@code eventStream}) as ONE
+ *     component (the {@link EventPublishingProperties} group record), so every existing positional
+ *     argument keeps its meaning.
  */
 public record TenantProperties(
     URI base,
@@ -215,7 +223,8 @@ public record TenantProperties(
     PortalEntriesProperties portalEntries,
     DistributionsProperties distributions,
     EventStreamProperties eventStream,
-    SearchSettingsProperties searchSettings) {
+    SearchSettingsProperties searchSettings,
+    EventPublishingProperties eventPublishing) {
 
   /**
    * The page size of a large property's list when the tenant configures none (ADR 0015, decision
@@ -455,4 +464,18 @@ public record TenantProperties(
    * @param maxResults the maximum number of results per search; 50 when omitted
    */
   public record SearchSettingsProperties(String queryTemplate, Integer maxResults) {}
+
+  /**
+   * The event publishing settings of a tenant (FR-ES-01, feature 044, phase 1 write side): when
+   * {@code enabled}, the moves and removals that SPieGeL detects in the data (FR-URI-08/10, feature
+   * 011) are published to the domain's event stream — each event POSTed as a small JSON document to
+   * the {@code inboxUrl}, using only the JDK's HTTP client. Both may be omitted, in which case
+   * nothing is published. An {@code enabled} publishing without an {@code inboxUrl} fails the boot
+   * when the bootstrap maps the properties to the web adapter's configuration.
+   *
+   * @param enabled whether detected moves and removals are published; {@code false} when omitted
+   * @param inboxUrl the URL of the inbox that receives the events as JSON POSTs; required when
+   *     {@code enabled}
+   */
+  public record EventPublishingProperties(Boolean enabled, URI inboxUrl) {}
 }

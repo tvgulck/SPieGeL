@@ -165,6 +165,14 @@ import java.util.List;
  *     eventStream}</strong> (which feature 038 appended after {@code distributions}, which feature
  *     036 appended after {@code portalEntries}) as ONE component (the {@link SearchSettings} group
  *     record), so every existing positional argument keeps its meaning.
+ * @param eventPublishing the tenant's event publishing settings (FR-ES-01, feature 044, phase 1
+ *     write side): whether the moves and removals that SPieGeL detects in the data are published to
+ *     the domain's event stream, and the inbox URL that receives them; {@link
+ *     EventPublishing#DEFAULT} (disabled) when the tenant configures none
+ *     <p>Insertion position (feature 044): {@code eventPublishing} is <strong>appended after {@code
+ *     searchSettings}</strong> (which feature 035 appended after {@code eventStream}) as ONE
+ *     component (the {@link EventPublishing} group record), so every existing positional argument
+ *     keeps its meaning.
  */
 public record TenantConfiguration(
     String id,
@@ -197,7 +205,8 @@ public record TenantConfiguration(
     PortalEntries portalEntries,
     Distributions distributions,
     EventStream eventStream,
-    SearchSettings searchSettings) {
+    SearchSettings searchSettings,
+    EventPublishing eventPublishing) {
 
   /**
    * The dataset metadata of a tenant: the fixed facts of its dataset description at {@code
@@ -685,6 +694,31 @@ public record TenantConfiguration(
     }
   }
 
+  /**
+   * The event publishing settings of a tenant (FR-ES-01, feature 044, phase 1 write side): when
+   * {@code enabled}, the moves and removals that SPieGeL detects in the data (FR-URI-08/10, feature
+   * 011) are published to the domain's event stream — each event POSTed as a small JSON document to
+   * the {@code inboxUrl}. Publishing is best-effort and never breaks the {@code 301}/{@code 410}
+   * answer that detected the event. The event types ({@code "move"}, {@code "removal"}) match the
+   * {@code ?type} literals of the event stream query of feature 038, so the write side and the read
+   * side of FR-ES-01 speak the same vocabulary.
+   *
+   * @param enabled whether detected moves and removals are published to the domain's event stream
+   * @param inboxUrl the URL of the inbox that receives the events as JSON POSTs; required when
+   *     {@code enabled}, {@code null} when publishing is disabled
+   */
+  public record EventPublishing(boolean enabled, URI inboxUrl) {
+
+    /** The event publishing settings of a tenant that configures none: nothing is published. */
+    public static final EventPublishing DEFAULT = new EventPublishing(false, null);
+
+    public EventPublishing {
+      if (enabled && inboxUrl == null) {
+        throw new IllegalArgumentException("eventPublishing enabled needs an inboxUrl");
+      }
+    }
+  }
+
   /** The default front-page blocks (FR-HTML-09): DCAT catalogues, SKOS concept schemes, classes. */
   public static final List<Block> DEFAULT_BLOCKS =
       List.of(
@@ -808,6 +842,7 @@ public record TenantConfiguration(
     distributions = distributions == null ? Distributions.EMPTY : distributions;
     eventStream = eventStream == null ? EventStream.DEFAULT : eventStream;
     searchSettings = searchSettings == null ? SearchSettings.DEFAULT : searchSettings;
+    eventPublishing = eventPublishing == null ? EventPublishing.DEFAULT : eventPublishing;
   }
 
   /** Constructor without a JSON-LD context, large properties or page size. */
@@ -859,6 +894,7 @@ public record TenantConfiguration(
         null,
         null,
         null,
+        null,
         null);
   }
 
@@ -895,6 +931,7 @@ public record TenantConfiguration(
         List.of(),
         null,
         List.of(),
+        null,
         null,
         null,
         null,
@@ -948,6 +985,7 @@ public record TenantConfiguration(
         null,
         null,
         null,
+        null,
         null);
   }
 
@@ -983,6 +1021,7 @@ public record TenantConfiguration(
         List.of(),
         null,
         List.of(),
+        null,
         null,
         null,
         null,
@@ -1032,6 +1071,7 @@ public record TenantConfiguration(
         List.of(),
         null,
         List.of(),
+        null,
         null,
         null,
         null,
@@ -1095,6 +1135,7 @@ public record TenantConfiguration(
         null,
         null,
         null,
+        null,
         null);
   }
 
@@ -1142,6 +1183,7 @@ public record TenantConfiguration(
         null,
         List.of(),
         labelSources,
+        null,
         null,
         null,
         null,
