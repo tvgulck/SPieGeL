@@ -6,6 +6,7 @@ The proposed Maven module layout follows the [hexagonal design](hexagonal-design
 spiegel/                                       (parent POM, packaging pom)
 ├── spiegel-model                              Domain model and its exceptions. No Spring.
 ├── spiegel-application                        Use cases (i.e. inbound ports), outbound ports, services implementing use cases and using outbound ports. No Spring.
+├── spiegel-filereader                           Shared file-source reading semantics for the CSV and JSON adapters (ADR 0114).
 ├── spiegel-adapter                            (packaging pom)
 │   ├── spiegel-adapter-in                     (packaging pom) adapters that drive the application
 │   │   └── spiegel-adapter-in-rest            web adapter, Spring MVC: endpoints by kind, content negotiation,
@@ -48,6 +49,12 @@ All packages start with `be.vlaanderen.omgeving.spiegel`, left out below.
 | `application.port.out` | Outbound ports: the interfaces the core needs from the outside world, such as data sources |
 | `application.service` | Application services: they implement the use cases and are not exposed outside the hexagon |
 
+### `spiegel-filereader`
+
+| Package | Contents |
+|---|---|
+| `filereader` | Shared source locations, classpath spooling, temporary files, reload policy, validation, subject templates and settings resolution used by the file adapters ([ADR 0114](../../adr/0114-shared-file-reader-module.md)) |
+
 ### `spiegel-adapter-in-rest`
 
 | Package | Contents |
@@ -88,6 +95,9 @@ All packages start with `be.vlaanderen.omgeving.spiegel`, left out below.
 flowchart BT
     model[spiegel-model]
     application[spiegel-application] --> model
+    filereader[spiegel-filereader] --> model
+    csv[spiegel-adapter-out-csv] --> filereader
+    json[spiegel-adapter-out-json] --> filereader
     rest[spiegel-adapter-in-rest] --> application
     sparqlendpoint[spiegel-adapter-out-sparqlendpoint] --> application
     virtuoso[spiegel-adapter-out-virtuoso] --> sparqlendpoint
@@ -96,7 +106,8 @@ flowchart BT
 
 - `spiegel-model` depends on nothing in this project, and only on a minimal set of libraries.
 - `spiegel-application` depends on `spiegel-model` only. It holds the use cases (`port.in`), the ports to the outside world (`port.out`) and the services that implement the use cases. It has no Spring dependency: `spiegel-bootstrap` creates its services as beans.
-- Adapters depend on `spiegel-application` and `spiegel-model` only, never on each other.
+- `spiegel-filereader` depends on `spiegel-model` only. The CSV and JSON adapters depend on it for their shared reading mechanism; it never depends on an adapter and has no Spring or Jena HTTP dependency (ADR 0114).
+- Adapters depend on `spiegel-application` and `spiegel-model`, with the CSV and JSON adapters also sharing `spiegel-filereader`; adapters never depend on each other.
 - `spiegel-tools` will not be part of the server. It reuses the configuration binding and validation of `spiegel-bootstrap`, so that CI and the server check the same rules ([ADR 0028](../../adr/0028-tenant-configuration-in-yaml.md)), and is delivered as a command-line tool ([ADR 0026](../../adr/0026-system-boundary.md)).
 - Only `spiegel-bootstrap` knows all modules. It is the only module that depends on Spring Boot's auto-configuration.
 - These rules are enforced by a test (for example with ArchUnit), not only by convention.

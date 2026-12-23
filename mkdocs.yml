@@ -205,9 +205,11 @@ nav:
       - 0110 The Trino pool gains an optional validation query on borrow (testOnBorrow), off by default: adr/0110-trino-test-on-borrow.md
       - 0111 The event stream declares its TREE collection metadata and member shape, additively: adr/0111-ldes-tree-stream-metadata.md
       - "0113 Cross-endpoint successor mapping, with document endpoints only": adr/0113-cross-endpoint-successor-mapping.md
+      - 0114 Shared file-reader module for the CSV and JSON sources: adr/0114-shared-file-reader-module.md
       - 0115 Collection filter and sort design, configured per query-collection endpoint: adr/0115-collection-filter-and-sort-design.md
       - 0116 Ontop/R2RML per request through the existing SPARQL source port: adr/0116-ontop-r2rml-per-request-design.md
       - 0117 Accessibility checks and language fixes, starting with structural MockMvc assertions: adr/0117-accessibility-checks-and-language-fixes.md
+      - 0119 Coordinate-pair geometry literals, with an explicit CRS and no guessing: adr/0119-coordinate-pair-geometry-design.md
       - Template: adr/template.md
   - Specifications:
       - 001 Dereference a resource as RDF:
@@ -380,9 +382,13 @@ nav:
           - Specification: specs/083-ldes-tree-shape/spec.md
       - 085 Cross-endpoint successor mapping (FR-URI-09):
           - Specification: specs/085-cross-endpoint-successor/spec.md
+      - 086 Shared file-reader module (FR-DS-02):
+          - Specification: specs/086-shared-file-reader/spec.md
       - 087 Collection filter and sort design (FR-EP-06, proposed):
           - Specification: specs/087-collection-filter-sort/spec.md
       - 088 Ontop/R2RML per request (FR-DS-02, proposed):
           - Specification: specs/088-ontop-r2rml-per-request/spec.md
       - 089 Accessibility checks and language fixes (NFR-UI-02, proposed):
           - Specification: specs/089-accessibility-checks-language-fixes/spec.md
+      - 091 Coordinate-pair geometry design (FR-HTML-07, proposed):
+          - Specification: specs/091-coordinate-pair-geometry/spec.md
