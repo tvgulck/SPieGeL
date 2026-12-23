@@ -160,6 +160,7 @@ public record DataSourceProperties(
       List<ColumnMapping> columns,
       List<IdColumnCastProperties> idColumnCasts) {
 
+    @ConstructorBinding
     public TrinoMapping {
       if (columns == null) {
         columns = List.of();
@@ -269,6 +270,7 @@ public record DataSourceProperties(
       List<XPathMapping> mappings,
       Integer maxInMemoryRows) {
 
+    @ConstructorBinding
     public XmlMapping {
       if (mappings == null) {
         mappings = List.of();
@@ -302,6 +304,9 @@ public record DataSourceProperties(
    */
   public record XPathMapping(
       String xpath, String predicate, String datatype, String language, boolean iri) {
+
+    @ConstructorBinding
+    public XPathMapping {}
 
     /** Kept so existing callers compile unchanged: a literal-only mapping (phase 1 behaviour). */
     public XPathMapping(String xpath, String predicate, String datatype, String language) {
