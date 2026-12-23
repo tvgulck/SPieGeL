@@ -6,9 +6,14 @@ import be.vlaanderen.omgeving.spiegel.adapter.in.rest.configuration.TenantConfig
 import be.vlaanderen.omgeving.spiegel.adapter.in.rest.mapper.RdfGraphToJenaMapper;
 import be.vlaanderen.omgeving.spiegel.adapter.in.rest.model.exception.NotAcceptableException;
 import be.vlaanderen.omgeving.spiegel.application.port.out.QueryResult;
+import be.vlaanderen.omgeving.spiegel.application.port.out.QueryResultStream;
+import be.vlaanderen.omgeving.spiegel.application.port.out.StreamingQueryPort;
 import be.vlaanderen.omgeving.spiegel.model.UserContext;
 import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
 import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -17,6 +22,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import org.apache.commons.rdf.api.RDFTerm;
+import org.apache.commons.rdf.api.Triple;
 import org.apache.jena.query.Query;
 import org.apache.jena.rdf.model.Model;
 import org.apache.jena.riot.Lang;
@@ -27,6 +33,8 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.web.context.request.RequestContextHolder;
+import org.springframework.web.context.request.ServletRequestAttributes;
 import org.springframework.web.util.UriUtils;
 import org.thymeleaf.context.Context;
 import org.thymeleaf.spring6.SpringTemplateEngine;
@@ -47,6 +55,12 @@ import org.thymeleaf.spring6.SpringTemplateEngine;
  * (feature 005) — an HTML request gets the results as a table with clickable IRIs. The tenant's
  * prefixes are also published in the service description as SHACL {@code sh:prefix} and {@code
  * sh:namespace} declarations (FR-SPARQL-03).
+ *
+ * <p>Feature 081 (NFR-PERF-03, ADR 0109): when the data source's port can stream ({@link
+ * StreamingQueryPort}) and the negotiated format is written incrementally, the rows of a SELECT and
+ * the triples of a CONSTRUCT/DESCRIBE are written to the response as they arrive from the store,
+ * instead of being materialised first. HEAD, ASK, HTML, the service description and the formats
+ * that need the whole graph keep the materialised path, byte for byte.
  */
 public class SparqlEndpointHandler {
 
@@ -102,12 +116,215 @@ public class SparqlEndpointHandler {
     // ADR 0011: the policy check comes before the result format is negotiated and before any query
     // runs; a violation is a 400 problem.
     Query parsed = QueryPolicy.check(tenant, query);
+    // Feature 081 (NFR-PERF-03): stream the result to the client as it arrives when the port and
+    // the negotiated format allow it. Everything else keeps the materialised path below.
+    if (tryStreamResult(request, query, parsed)) {
+      return null;
+    }
     QueryResult result =
         binding
             .queryPort()
             .execute(userContextOf(request), query, binding.timeout(), binding.maxResults());
     boolean askOrSelect = parsed.isSelectType() || parsed.isAskType();
     return resultResponse(request, serviceUri, query, result, askOrSelect);
+  }
+
+  /**
+   * Streams the query result to the response as it arrives from the data source (feature 081,
+   * NFR-PERF-03), when three things hold: the port can stream ({@link StreamingQueryPort}), the
+   * request is not a HEAD (a HEAD keeps the materialised path, so that it still answers the {@code
+   * Content-Length} of its GET, FR-CN-09), and the negotiated format is written incrementally — the
+   * SPARQL results formats for a SELECT, N-Triples and Turtle for a CONSTRUCT/DESCRIBE. An ASK, the
+   * HTML pages, the formats that need the whole graph (JSON-LD, RDF/XML, RDF/JSON), an unacceptable
+   * format (its {@code 406}) and a port that only implements {@link QueryPort} keep the
+   * materialised path, byte for byte.
+   *
+   * <p>The stream is opened before the first byte is written, so a query that fails to start still
+   * answers as a normal error response. A failure in the middle of the stream propagates: the
+   * response is already committed then, the connection is aborted and the client sees a truncated
+   * body — a failed stream is never ended cleanly, so a partial result cannot be mistaken for a
+   * complete one.
+   *
+   * @return {@code true} when the response was written incrementally and the handler returns {@code
+   *     null}; {@code false} when the materialised path applies
+   */
+  private boolean tryStreamResult(HttpServletRequest request, String query, Query parsed)
+      throws Exception {
+    if (!(binding.queryPort() instanceof StreamingQueryPort streamingPort)) {
+      return false;
+    }
+    if (HttpMethod.HEAD.matches(request.getMethod())) {
+      return false;
+    }
+    String accept = request.getHeader(HttpHeaders.ACCEPT);
+    if (parsed.isSelectType()) {
+      ContentNegotiator.Negotiation negotiation = negotiator.negotiate(request);
+      // A browser gets the editor page with the results as a table; that page stays materialised.
+      if (negotiation.html() && accept != null && !accept.isBlank()) {
+        return false;
+      }
+      MediaType format = resultFormatOf(accept);
+      if (format == null) {
+        // The 406 of an unacceptable result format is thrown by the materialised path.
+        return false;
+      }
+      streamSelect(request, streamingPort, query, format, accept);
+      return true;
+    }
+    if (parsed.isConstructType() || parsed.isDescribeType()) {
+      ContentNegotiator.Negotiation negotiation = negotiator.negotiate(request);
+      // The HTML page and the 406 of an unacceptable format stay on the materialised path.
+      if (negotiation.html() || negotiation.candidates().isEmpty()) {
+        return false;
+      }
+      RdfFormat.Variant variant = negotiation.candidates().get(0);
+      if (!streamsIncrementally(variant.format())) {
+        return false;
+      }
+      streamTriples(request, streamingPort, query, variant, negotiation);
+      return true;
+    }
+    // ASK is a single boolean: the materialised path answers it.
+    return false;
+  }
+
+  /**
+   * The RDF formats whose serialisation is written triple by triple (feature 081). N-Triples is one
+   * triple per line; Turtle is written in its N-Triples subset — full IRIs, one triple per line —
+   * because a pretty-printing Turtle writer needs the whole graph. JSON-LD, RDF/XML and RDF/JSON
+   * need the whole graph and stay materialised.
+   */
+  private static boolean streamsIncrementally(RdfFormat format) {
+    return format == RdfFormat.N_TRIPLES || format == RdfFormat.TURTLE;
+  }
+
+  /** Streams a SELECT result in the negotiated SPARQL results format, flushing after every row. */
+  private void streamSelect(
+      HttpServletRequest request,
+      StreamingQueryPort port,
+      String query,
+      MediaType format,
+      String accept)
+      throws Exception {
+    QueryResultStream stream =
+        port.executeStreaming(
+            userContextOf(request), query, binding.timeout(), binding.maxResults());
+    HttpServletResponse response = currentResponse();
+    response.setStatus(HttpServletResponse.SC_OK);
+    response.setContentType(format.toString());
+    if (accept != null && !accept.isBlank()) {
+      response.setHeader(HttpHeaders.VARY, HttpHeaders.ACCEPT);
+    }
+    try (stream) {
+      writeSelect(stream, format, response.getOutputStream());
+    }
+  }
+
+  /** Streams a CONSTRUCT/DESCRIBE result as one line per triple, flushing after every triple. */
+  private void streamTriples(
+      HttpServletRequest request,
+      StreamingQueryPort port,
+      String query,
+      RdfFormat.Variant variant,
+      ContentNegotiator.Negotiation negotiation)
+      throws Exception {
+    QueryResultStream stream =
+        port.executeStreaming(
+            userContextOf(request), query, binding.timeout(), binding.maxResults());
+    HttpServletResponse response = currentResponse();
+    response.setStatus(HttpServletResponse.SC_OK);
+    response.setContentType(variant.mediaType().toString());
+    if (negotiation.byAccept()) {
+      response.setHeader(HttpHeaders.VARY, HttpHeaders.ACCEPT);
+    }
+    try (stream) {
+      writeTriples(stream, response.getOutputStream());
+    }
+  }
+
+  /**
+   * The response of the request being handled, from the request attributes the dispatcher servlet
+   * binds. The streaming path writes to it directly and returns no {@link ResponseEntity}, so the
+   * result reaches the client as it arrives.
+   */
+  private static HttpServletResponse currentResponse() {
+    if (RequestContextHolder.getRequestAttributes() instanceof ServletRequestAttributes attributes
+        && attributes.getResponse() != null) {
+      return attributes.getResponse();
+    }
+    throw new IllegalStateException("No servlet response is bound to the current request");
+  }
+
+  /**
+   * Writes a SELECT stream in the SPARQL results format, flushing after every row. For the same
+   * rows and variables the bytes are the same the materialised path writes.
+   */
+  private static void writeSelect(QueryResultStream stream, MediaType format, OutputStream out)
+      throws IOException {
+    List<String> vars = stream.variables();
+    if (format == RESULTS_JSON) {
+      StringBuilder head = new StringBuilder("{\"head\":{\"vars\":[");
+      appendJsonStringArray(head, vars);
+      head.append("]},\"results\":{\"bindings\":[");
+      write(out, head.toString());
+      boolean first = true;
+      while (stream.hasNext()) {
+        StringBuilder row = new StringBuilder();
+        if (!first) {
+          row.append(',');
+        }
+        first = false;
+        appendRowJson(row, stream.nextRow(), vars);
+        write(out, row.toString());
+      }
+      write(out, "]}}");
+      return;
+    }
+    if (format == RESULTS_CSV || format == RESULTS_TSV) {
+      String separator = format == RESULTS_CSV ? "," : "\t";
+      write(out, String.join(separator, vars) + '\n');
+      while (stream.hasNext()) {
+        write(out, delimitedRow(stream.nextRow(), vars, separator, format == RESULTS_CSV) + '\n');
+      }
+      return;
+    }
+    // SPARQL results XML.
+    StringBuilder head =
+        new StringBuilder(
+            "<?xml version=\"1.0\"?><sparql xmlns=\"http://www.w3.org/2005/sparql-results#\">");
+    appendXmlHead(head, vars);
+    head.append("<results>");
+    write(out, head.toString());
+    while (stream.hasNext()) {
+      StringBuilder row = new StringBuilder();
+      appendRowXml(row, stream.nextRow(), vars);
+      write(out, row.toString());
+    }
+    write(out, "</results></sparql>");
+  }
+
+  /**
+   * Writes a CONSTRUCT/DESCRIBE stream as one N-Triples line per triple, flushing after each. The
+   * lines are valid Turtle too: N-Triples is a subset of Turtle.
+   */
+  private static void writeTriples(QueryResultStream stream, OutputStream out) throws IOException {
+    while (stream.hasNext()) {
+      Triple triple = stream.nextTriple();
+      write(
+          out,
+          triple.getSubject().ntriplesString()
+              + " "
+              + triple.getPredicate().ntriplesString()
+              + " "
+              + triple.getObject().ntriplesString()
+              + " .\n");
+    }
+  }
+
+  /** Writes a piece of the response and flushes it, so the client receives it now. */
+  private static void write(OutputStream out, String text) throws IOException {
+    out.write(text.getBytes(StandardCharsets.UTF_8));
+    out.flush();
   }
 
   /**
@@ -353,21 +570,7 @@ public class SparqlEndpointHandler {
         if (i > 0) {
           out.append(',');
         }
-        out.append('{');
-        Map<String, RDFTerm> row = rows.get(i);
-        boolean first = true;
-        for (String var : vars) {
-          RDFTerm term = row.get(var);
-          if (term == null) {
-            continue;
-          }
-          if (!first) {
-            out.append(',');
-          }
-          first = false;
-          out.append('"').append(escape(var)).append("\":{").append(bindingJson(term)).append('}');
-        }
-        out.append('}');
+        appendRowJson(out, rows.get(i), vars);
       }
       out.append("]}}");
       return out.toString();
@@ -376,39 +579,75 @@ public class SparqlEndpointHandler {
       String separator = format == RESULTS_CSV ? "," : "\t";
       out.append(String.join(separator, vars)).append('\n');
       for (Map<String, RDFTerm> row : rows) {
-        List<String> cells = new ArrayList<>();
-        for (String var : vars) {
-          RDFTerm term = row.get(var);
-          cells.add(term == null ? "" : csvCell(term, format == RESULTS_CSV));
-        }
-        out.append(String.join(separator, cells)).append('\n');
+        out.append(delimitedRow(row, vars, separator, format == RESULTS_CSV)).append('\n');
       }
       return out.toString();
     }
     // SPARQL results XML.
     out.append("<?xml version=\"1.0\"?><sparql xmlns=\"http://www.w3.org/2005/sparql-results#\">");
+    appendXmlHead(out, vars);
+    out.append("<results>");
+    for (Map<String, RDFTerm> row : rows) {
+      appendRowXml(out, row, vars);
+    }
+    out.append("</results></sparql>");
+    return out.toString();
+  }
+
+  /** Appends one result row as a JSON binding object, without the separating comma. */
+  private static void appendRowJson(
+      StringBuilder out, Map<String, RDFTerm> row, List<String> vars) {
+    out.append('{');
+    boolean first = true;
+    for (String var : vars) {
+      RDFTerm term = row.get(var);
+      if (term == null) {
+        continue;
+      }
+      if (!first) {
+        out.append(',');
+      }
+      first = false;
+      out.append('"').append(escape(var)).append("\":{").append(bindingJson(term)).append('}');
+    }
+    out.append('}');
+  }
+
+  /** Appends one result row as an XML {@code <result>} element. */
+  private static void appendRowXml(StringBuilder out, Map<String, RDFTerm> row, List<String> vars) {
+    out.append("<result>");
+    for (String var : vars) {
+      RDFTerm term = row.get(var);
+      if (term == null) {
+        continue;
+      }
+      out.append("<binding name=\"")
+          .append(escape(var))
+          .append("\">")
+          .append(bindingXml(term))
+          .append("</binding>");
+    }
+    out.append("</result>");
+  }
+
+  /** The {@code <head>} of a SPARQL results XML document, with its variable declarations. */
+  private static void appendXmlHead(StringBuilder out, List<String> vars) {
     out.append("<head>");
     for (String var : vars) {
       out.append("<variable name=\"").append(escape(var)).append("\"/>");
     }
-    out.append("</head><results>");
-    for (Map<String, RDFTerm> row : rows) {
-      out.append("<result>");
-      for (String var : vars) {
-        RDFTerm term = row.get(var);
-        if (term == null) {
-          continue;
-        }
-        out.append("<binding name=\"")
-            .append(escape(var))
-            .append("\">")
-            .append(bindingXml(term))
-            .append("</binding>");
-      }
-      out.append("</result>");
+    out.append("</head>");
+  }
+
+  /** One result row as a CSV or TSV line, without the trailing newline. */
+  private static String delimitedRow(
+      Map<String, RDFTerm> row, List<String> vars, String separator, boolean csv) {
+    List<String> cells = new ArrayList<>();
+    for (String var : vars) {
+      RDFTerm term = row.get(var);
+      cells.add(term == null ? "" : csvCell(term, csv));
     }
-    out.append("</results></sparql>");
-    return out.toString();
+    return String.join(separator, cells);
   }
 
   private static void appendJsonStringArray(StringBuilder out, List<String> values) {

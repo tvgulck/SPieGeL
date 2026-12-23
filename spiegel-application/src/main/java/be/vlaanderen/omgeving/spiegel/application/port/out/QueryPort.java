@@ -7,7 +7,9 @@ import java.time.Duration;
  * Outbound port for running a caller's SPARQL query on a data source (feature 008, FR-SPARQL-01).
  * The query has already passed the query policy (ADR 0011) when it reaches this port; the port
  * enforces the data source's time-out and the maximum number of results (ADR 0011, decision 9) and
- * never rewrites the query.
+ * never rewrites the query. Implementations that can also deliver the result incrementally
+ * implement {@link StreamingQueryPort} next to this interface (feature 081, NFR-PERF-03); this
+ * interface itself stays unchanged, so existing implementations keep compiling.
  */
 public interface QueryPort {
 
