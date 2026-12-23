@@ -18,6 +18,8 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.locks.Lock;
+import java.util.concurrent.locks.ReentrantReadWriteLock;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.apache.commons.rdf.api.Graph;
@@ -47,11 +49,24 @@ import tools.jackson.databind.JsonNode;
  * module-local {@link JsonReaderSettings}: the <strong>in-memory strategy</strong> holds every
  * record in the index (the phase-1 behaviour, kept for small files and small {@code classpath:}
  * resources), and the <strong>streaming strategy</strong> keeps only the byte offset of each record
- * in the index and seeks to the matching records on a query, so a large file never has to fit in
- * memory. Feature 075 (ADR 0103) extends the threshold to {@code classpath:} locations: a resource
- * above the threshold is spooled to a temporary file once, and the streaming strategy seeks in the
- * spool exactly as it would in a file. The port, the mapping and the wiring signatures are
- * unchanged; both strategies answer the same triples.
+ * and seeks to the matching records on a query, so a large file never has to fit in memory. Feature
+ * 075 (ADR 0103) extends the threshold to {@code classpath:} locations: a resource above the
+ * threshold is spooled to a temporary file once, and the streaming strategy seeks in the spool
+ * exactly as it would in a file. Feature 079 (ADR 0107) moves the streaming strategy's subject-IRI
+ * to byte-offset index from heap to disk — an {@link OnDiskSubjectIndex} in a module-local index
+ * directory — so the memory of a streamed source no longer grows with the number of distinct
+ * subjects; sources at or below the threshold keep the in-memory strategy and never touch the index
+ * directory. The port, the mapping and the wiring signatures are unchanged; both strategies answer
+ * the same triples.
+ *
+ * <p><strong>Index lifecycle</strong> (feature 079, ADR 0107): the on-disk index is built at boot
+ * when the streaming strategy is chosen, reused across queries and across reload checks that see no
+ * modification, rebuilt — the previous index deleted — when a reload sees a modified source, and
+ * deleted on {@link #close()}. A leftover index of an unclean stop is adopted at the next boot when
+ * its header still matches the source file, and deleted and rebuilt when it is stale or corrupt.
+ * {@link #close()} also deletes the temporary spool of a {@code classpath:} source; the bootstrap's
+ * routing repository already closes every {@link AutoCloseable} repository at shutdown, so no
+ * bootstrap change was needed. A closed repository refuses queries.
  *
  * <p>Phase 1 read the file once, at construction time. Feature 050 adds an opt-in {@code
  * reloadSeconds}: when set, a query first stats the file (at most once every {@code reloadSeconds}
@@ -67,7 +82,7 @@ import tools.jackson.databind.JsonNode;
  * yields no triple, and several records that render the same subject merge their triples into one
  * description.
  */
-public class JsonResourceRepository implements ResourceRepository {
+public class JsonResourceRepository implements ResourceRepository, AutoCloseable {
 
   private static final Pattern PLACEHOLDER = Pattern.compile("\\{([^}]+)\\}");
 
@@ -82,6 +97,9 @@ public class JsonResourceRepository implements ResourceRepository {
   /** Where the boot and reload streams read: the url, or the spool of a classpath: resource. */
   private final URI streamUrl;
 
+  /** Whether {@link #sourcePath} is the temporary spool of a {@code classpath:} resource. */
+  private final boolean spooled;
+
   private final RDF rdf = new SimpleRDF();
 
   /** Whether queries stream the source; re-evaluated on a reload while in memory (feature 075). */
@@ -93,9 +111,27 @@ public class JsonResourceRepository implements ResourceRepository {
    */
   private volatile Path sourcePath;
 
+  /**
+   * The on-disk subject index of the current store (feature 079, ADR 0107); {@code null} when the
+   * source is read in memory.
+   */
+  private volatile Path indexPath;
+
   private volatile RecordStore store;
   private volatile FileTime lastModified;
   private volatile long lastCheckNanos;
+  private volatile boolean closed;
+
+  /**
+   * Guarding the store swap (feature 079): a query holds the read lock across its store fetch, so a
+   * reload never closes the index a query is still reading; a reload takes the write lock, so one
+   * rebuild happens instead of concurrent duplicate ones. The lock is fair, so a reload is not
+   * starved by a steady read load.
+   */
+  private final ReentrantReadWriteLock storeLock = new ReentrantReadWriteLock(true);
+
+  private final Lock readLock = storeLock.readLock();
+  private final Lock writeLock = storeLock.writeLock();
 
   /**
    * Loads the JSON file once and indexes its records by rendered subject IRI; no reload (phase 1
@@ -183,6 +219,7 @@ public class JsonResourceRepository implements ResourceRepository {
     JsonTable.Source source = JsonTable.resolveSource(url, this.settings);
     this.streaming = source.streaming();
     this.sourcePath = source.path();
+    this.spooled = source.spooled();
     this.streamUrl = source.spooled() ? source.path().toUri() : url;
     // The load fails fast on a missing or unreadable file, before the reload check below.
     this.store = buildStore();
@@ -200,11 +237,31 @@ public class JsonResourceRepository implements ResourceRepository {
   }
 
   /**
+   * The on-disk subject index file of the current store (feature 079, ADR 0107), or {@code null}
+   * when the source is read in memory. Package-private, for diagnostics and tests.
+   */
+  Path indexPath() {
+    return indexPath;
+  }
+
+  /**
+   * The file the streaming strategy seeks in — the source file itself, or the temporary spool of a
+   * {@code classpath:} resource — or {@code null} when the source is read in memory.
+   * Package-private, for diagnostics and tests.
+   */
+  Path sourcePath() {
+    return sourcePath;
+  }
+
+  /**
    * How the records of a subject are fetched: from the in-memory index, or by seeking to their
-   * offsets in the file (the streaming strategy, feature 066).
+   * offsets through the on-disk subject index (the streaming strategy, features 066 and 079).
    */
   private interface RecordStore {
     List<JsonNode> recordsFor(String subject);
+
+    /** Releases the resources of the store; the in-memory store holds none. */
+    default void close() {}
   }
 
   /** Builds the boot index with the strategy chosen at construction; also runs on a reload. */
@@ -226,41 +283,62 @@ public class JsonResourceRepository implements ResourceRepository {
    * a query then seeks to the offsets of the matching records and parses only those. The stream
    * reads {@link #streamUrl} — the url itself, or the temporary spool of a {@code classpath:}
    * resource above the threshold (feature 075) — so the offsets always match the file the queries
-   * seek in.
+   * seek in. The subject index lives on disk (feature 079, ADR 0107): {@link
+   * OnDiskSubjectIndex#open(Path, String, String)} adopts a still-current leftover of the same
+   * source and configuration — the boot then does not parse the file again — and otherwise creates
+   * a fresh index this pass fills. The index is keyed on the file actually seeked and on the rows
+   * pointer and subject template, which determine the offsets and the rendered subjects.
    */
   private RecordStore buildStreamingStore() {
     validateTemplate(subjectTemplate);
-    Map<String, List<Long>> offsetsBySubject = new LinkedHashMap<>();
-    JsonTable.streamRows(
-        streamUrl,
-        rowsPointer,
-        (offset, record) ->
-            offsetsBySubject
-                .computeIfAbsent(render(subjectTemplate, record), key -> new ArrayList<>())
-                .add(offset));
-    return streamingStore(sourcePath, offsetsBySubject);
+    String sourceKey = sourcePath.toAbsolutePath().normalize().toString();
+    String configKey = rowsPointer + "\n" + subjectTemplate;
+    OnDiskSubjectIndex index = OnDiskSubjectIndex.open(sourcePath, sourceKey, configKey);
+    this.indexPath = index.path();
+    if (!index.reused()) {
+      try {
+        JsonTable.streamRows(
+            streamUrl,
+            rowsPointer,
+            (offset, record) -> index.put(render(subjectTemplate, record), offset));
+        index.finish();
+      } catch (RuntimeException e) {
+        // A failed build leaves no half-built index behind; the failure itself propagates.
+        index.close();
+        throw e;
+      }
+    }
+    return streamingStore(sourcePath, index);
   }
 
-  private RecordStore streamingStore(Path path, Map<String, List<Long>> offsetsBySubject) {
-    return subject -> {
-      List<Long> offsets = offsetsBySubject.get(subject);
-      if (offsets == null || offsets.isEmpty()) {
-        return List.of();
-      }
-      List<JsonNode> records = new ArrayList<>(offsets.size());
-      for (long offset : offsets) {
-        JsonNode record = JsonTable.readRow(path, offset);
-        // The file may have changed since the index was built: never serve the wrong record's
-        // triples silently — fail loudly so a reload or a restart picks up the change.
-        if (!render(subjectTemplate, record).equals(subject)) {
-          throw new SourceException(
-              "The JSON data source changed since its index was built; set reload-seconds or"
-                  + " restart to pick up the change.",
-              null);
+  private RecordStore streamingStore(Path path, OnDiskSubjectIndex index) {
+    return new RecordStore() {
+      @Override
+      public List<JsonNode> recordsFor(String subject) {
+        List<Long> offsets = index.offsetsFor(subject);
+        if (offsets.isEmpty()) {
+          return List.of();
         }
-        records.add(record);
+        List<JsonNode> records = new ArrayList<>(offsets.size());
+        for (long offset : offsets) {
+          JsonNode record = JsonTable.readRow(path, offset);
+          // The file may have changed since the index was built: never serve the wrong record's
+          // triples silently — fail loudly so a reload or a restart picks up the change.
+          if (!render(subjectTemplate, record).equals(subject)) {
+            throw new SourceException(
+                "The JSON data source changed since its index was built; set reload-seconds or"
+                    + " restart to pick up the change.",
+                null);
+          }
+          records.add(record);
+        }
+        return records;
       }
-      return records;
+
+      @Override
+      public void close() {
+        index.close();
+      }
     };
   }
 
@@ -380,71 +458,136 @@ public class JsonResourceRepository implements ResourceRepository {
   }
 
   /**
-   * The current store: the boot store when reload is disabled, otherwise the boot store re-built
-   * when the file's modification time changed since the last check (feature 050). A reload
-   * re-evaluates the threshold while the source is in memory and can flip it to streaming (feature
-   * 075, ADR 0103). A failed reload propagates as a {@link SourceException} and is retried on the
-   * next check.
+   * Re-builds the store when the file's modification time changed since the last check (feature
+   * 050); does nothing when reload is disabled. A reload re-evaluates the threshold while the
+   * source is in memory and can flip it to streaming (feature 075, ADR 0103), and re-builds the
+   * on-disk subject index of a streaming source (feature 079, ADR 0107): the previous index is
+   * deleted after the swap. A failed reload propagates as a {@link SourceException}, leaves the
+   * previous store serving, and is retried on the next check. The swap runs under the write lock,
+   * so one rebuild happens instead of concurrent duplicate ones, and no query is still reading the
+   * previous store when it is closed.
    */
-  private RecordStore currentStore() {
+  private void reloadIfModified() {
     if (reloadSeconds == null) {
-      return store;
+      return;
     }
     long now = System.nanoTime();
     if (now - lastCheckNanos < reloadSeconds * 1_000_000_000L) {
-      return store;
+      return;
     }
-    lastCheckNanos = now;
     FileTime modified = stat(reloadPath);
     if (modified.equals(lastModified)) {
-      return store;
+      lastCheckNanos = now;
+      return;
     }
-    if (!streaming && JsonTable.useStreaming(url, settings)) {
-      // Feature 075 (ADR 0103), converged with the CSV source (ADR 0093): a reload re-evaluates
-      // the threshold while the source is in memory — a file grown beyond it flips the source to
-      // streaming. A streaming source stays streaming until reboot; its offset index is rebuilt
-      // below. Reload refuses a classpath: location, so the flip is always file-based.
-      streaming = true;
-      sourcePath = sourcePath(url);
+    writeLock.lock();
+    try {
+      // Re-checked under the write lock: another query may have reloaded in between.
+      long inside = System.nanoTime();
+      if (inside - lastCheckNanos < reloadSeconds * 1_000_000_000L) {
+        return;
+      }
+      lastCheckNanos = inside;
+      FileTime current = stat(reloadPath);
+      if (current.equals(lastModified)) {
+        return;
+      }
+      if (!streaming && JsonTable.useStreaming(url, settings)) {
+        // Feature 075 (ADR 0103), converged with the CSV source (ADR 0093): a reload re-evaluates
+        // the threshold while the source is in memory — a file grown beyond it flips the source to
+        // streaming. A streaming source stays streaming until reboot; its offset index is rebuilt
+        // below. Reload refuses a classpath: location, so the flip is always file-based.
+        streaming = true;
+        sourcePath = sourcePath(url);
+      }
+      RecordStore reloaded = buildStore();
+      RecordStore previous = store;
+      store = reloaded;
+      lastModified = current;
+      previous.close();
+    } finally {
+      writeLock.unlock();
     }
-    RecordStore reloaded = buildStore();
-    store = reloaded;
-    lastModified = modified;
-    return reloaded;
   }
 
   @Override
   public Optional<Graph> findByResource(
       UserContext userContext, SpResource spResource, Profile profile) {
-    // Same resource IRI as the SPARQL endpoint adapter builds (feature 001).
-    String uri = spResource.namespace() + spResource.pad() + "/" + spResource.localid();
-    List<JsonNode> rows = currentStore().recordsFor(uri);
-    if (rows.isEmpty()) {
-      return Optional.empty();
-    }
-    Graph graph = rdf.createGraph();
-    IRI subject = rdf.createIRI(uri);
-    for (JsonNode row : rows) {
-      for (JsonPointerMapping mapping : mappings) {
-        if (mapping.predicate() == null) {
-          continue;
-        }
-        String value = text(row.at(mapping.pointer()));
-        if (mapping.iri()) {
-          // Feature 050: the value is an absolute IRI as-is; a blank value yields no triple.
-          if (value.isBlank()) {
+    reloadIfModified();
+    readLock.lock();
+    try {
+      if (closed) {
+        throw new IllegalStateException("The JSON repository is closed.");
+      }
+      // Same resource IRI as the SPARQL endpoint adapter builds (feature 001). The store is read
+      // under the read lock, so a reload swap cannot close the index this query is reading.
+      String uri = spResource.namespace() + spResource.pad() + "/" + spResource.localid();
+      List<JsonNode> rows = store.recordsFor(uri);
+      if (rows.isEmpty()) {
+        return Optional.empty();
+      }
+      Graph graph = rdf.createGraph();
+      IRI subject = rdf.createIRI(uri);
+      for (JsonNode row : rows) {
+        for (JsonPointerMapping mapping : mappings) {
+          if (mapping.predicate() == null) {
             continue;
           }
-          graph.add(subject, rdf.createIRI(mapping.predicate()), rdf.createIRI(value));
-        } else {
-          if (value.isEmpty()) {
-            continue;
+          String value = text(row.at(mapping.pointer()));
+          if (mapping.iri()) {
+            // Feature 050: the value is an absolute IRI as-is; a blank value yields no triple.
+            if (value.isBlank()) {
+              continue;
+            }
+            graph.add(subject, rdf.createIRI(mapping.predicate()), rdf.createIRI(value));
+          } else {
+            if (value.isEmpty()) {
+              continue;
+            }
+            graph.add(subject, rdf.createIRI(mapping.predicate()), literal(value, mapping));
           }
-          graph.add(subject, rdf.createIRI(mapping.predicate()), literal(value, mapping));
         }
       }
+      return graph.size() > 0 ? Optional.of(graph) : Optional.empty();
+    } finally {
+      readLock.unlock();
     }
-    return graph.size() > 0 ? Optional.of(graph) : Optional.empty();
+  }
+
+  /**
+   * Releases the on-disk subject index and the temporary spool of this repository (feature 079, ADR
+   * 0107): the index file is deleted when no other repository of this JVM still holds it, and the
+   * spool of a {@code classpath:} source is deleted. The bootstrap's routing repository already
+   * closes every {@link AutoCloseable} repository at shutdown, so no bootstrap change was needed.
+   * Idempotent; a closed repository refuses queries.
+   */
+  @Override
+  public void close() {
+    writeLock.lock();
+    try {
+      if (closed) {
+        return;
+      }
+      closed = true;
+      RecordStore current = store;
+      if (current != null) {
+        current.close();
+      }
+      if (spooled && sourcePath != null) {
+        deleteQuietly(sourcePath);
+      }
+    } finally {
+      writeLock.unlock();
+    }
+  }
+
+  /** Deletes a temporary spool, ignoring a failure — the file is registered delete-on-exit. */
+  private static void deleteQuietly(Path path) {
+    try {
+      Files.deleteIfExists(path);
+    } catch (IOException e) {
+      // Ignored: delete-on-exit still applies.
+    }
   }
 
   /**
