@@ -1,5 +1,6 @@
 package be.vlaanderen.omgeving.spiegel.adapter.out.json.repository;
 
+import be.vlaanderen.omgeving.spiegel.adapter.out.json.JsonReaderSettings;
 import be.vlaanderen.omgeving.spiegel.adapter.out.json.JsonTable;
 import be.vlaanderen.omgeving.spiegel.application.port.out.ResourceRepository;
 import be.vlaanderen.omgeving.spiegel.model.Profile;
@@ -29,7 +30,8 @@ import tools.jackson.databind.JsonNode;
 
 /**
  * ResourceRepository that publishes a read-only JSON file as Linked Data through a declarative
- * pointer-to-predicate mapping (feature 045, FR-DS-02, phase 1; feature 050, phase 2).
+ * pointer-to-predicate mapping (feature 045, FR-DS-02, phase 1; feature 050, phase 2; feature 066,
+ * ADR 0094).
  *
  * <p>The {@code rows-pointer} (e.g. {@code /items}) selects the array that holds the records. The
  * {@code subject-template} (e.g. {@code https://example.org/id/{/id}}) renders the subject IRI of
@@ -37,18 +39,28 @@ import tools.jackson.databind.JsonNode;
  * JSONPointer. Every present, non-empty value node of a mapped pointer becomes a triple with the
  * configured predicate: a literal, optionally typed with a datatype or tagged with a language, or —
  * when the mapping's {@code iri} flag is set (feature 050) — an IRI resource whose IRI is the value
- * as-is. Records are indexed by their rendered subject IRI when the file is loaded into memory (see
- * {@link JsonTable}); a query looks the requested resource IRI up in that index, so an unknown id
- * answers {@link Optional#empty()} and the web layer turns it into the usual 404.
+ * as-is. Records are indexed by their rendered subject IRI; a query looks the requested resource
+ * IRI up in that index, so an unknown id answers {@link Optional#empty()} and the web layer turns
+ * it into the usual 404.
+ *
+ * <p>Two reading strategies (feature 066, ADR 0094), chosen at construction through the
+ * module-local {@link JsonReaderSettings}: the <strong>in-memory strategy</strong> holds every
+ * record in the index (the phase-1 behaviour, kept for small files and {@code classpath:}
+ * locations), and the <strong>streaming strategy</strong> keeps only the byte offset of each record
+ * in the index and seeks to the matching records on a query, so a large file never has to fit in
+ * memory. The port, the mapping and the wiring signatures are unchanged; both strategies answer the
+ * same triples.
  *
  * <p>Phase 1 read the file once, at construction time. Feature 050 adds an opt-in {@code
  * reloadSeconds}: when set, a query first stats the file (at most once every {@code reloadSeconds}
  * seconds; {@code 0} stats on every query) and re-reads and re-indexes it when its modification
  * time changed, so edits appear without a restart. {@code null} keeps the read-once-at-boot
  * behaviour exactly. Reload requires a file-based location; a {@code classpath:} location with
- * reload configured fails fast at boot. A pointer that holds an object or an array yields no
- * triple, and several records that render the same subject merge their triples into one
- * description.
+ * reload configured fails fast at boot. With the streaming strategy the file is read at query time,
+ * so an edit that moves records without a reload fails the query loudly (the fetched record no
+ * longer renders the requested subject) instead of serving wrong triples silently. A pointer that
+ * holds an object or an array yields no triple, and several records that render the same subject
+ * merge their triples into one description.
  */
 public class JsonResourceRepository implements ResourceRepository {
 
@@ -60,9 +72,11 @@ public class JsonResourceRepository implements ResourceRepository {
   private final String subjectTemplate;
   private final Integer reloadSeconds;
   private final Path reloadPath;
+  private final boolean streaming;
+  private final Path sourcePath;
   private final RDF rdf = new SimpleRDF();
 
-  private volatile Map<String, List<JsonNode>> rowsBySubject;
+  private volatile RecordStore store;
   private volatile FileTime lastModified;
   private volatile long lastCheckNanos;
 
@@ -84,7 +98,8 @@ public class JsonResourceRepository implements ResourceRepository {
 
   /**
    * Loads the JSON file and indexes its records by rendered subject IRI, optionally reloading the
-   * file when it changes (feature 050).
+   * file when it changes (feature 050), with the module-local reader settings resolved from the
+   * system property, the environment or the documented default (feature 066).
    *
    * @param url the location of the JSON file (a file path or a {@code classpath:} location)
    * @param rowsPointer the JSONPointer to the array holding the records, e.g. {@code /items}
@@ -103,6 +118,34 @@ public class JsonResourceRepository implements ResourceRepository {
       String subjectTemplate,
       List<JsonPointerMapping> mappings,
       Integer reloadSeconds) {
+    this(url, rowsPointer, subjectTemplate, mappings, reloadSeconds, JsonReaderSettings.resolve());
+  }
+
+  /**
+   * Loads the JSON file and indexes its records by rendered subject IRI, optionally reloading the
+   * file when it changes (feature 050), with explicit module-local reader settings (feature 066): a
+   * file-based location larger than the settings' threshold is streamed instead of read into
+   * memory.
+   *
+   * @param url the location of the JSON file (a file path or a {@code classpath:} location)
+   * @param rowsPointer the JSONPointer to the array holding the records, e.g. {@code /items}
+   * @param subjectTemplate the subject IRI template with {@code {pointer}} placeholders
+   * @param mappings the pointer-to-predicate mappings
+   * @param reloadSeconds the minimum number of seconds between modification checks; {@code 0}
+   *     checks on every query; {@code null} reads the file once, at boot
+   * @param settings the module-local reader settings; {@code null} resolves them
+   * @throws SourceException when the file cannot be read, a pointer is invalid, the rows pointer
+   *     does not point to an array, the template is missing, a predicate or datatype in the mapping
+   *     is not a valid absolute IRI, reload is configured for a {@code classpath:} location or with
+   *     a negative value, or the settings are invalid
+   */
+  public JsonResourceRepository(
+      URI url,
+      String rowsPointer,
+      String subjectTemplate,
+      List<JsonPointerMapping> mappings,
+      Integer reloadSeconds,
+      JsonReaderSettings settings) {
     this.mappings = mappings != null ? List.copyOf(mappings) : List.of();
     for (JsonPointerMapping mapping : this.mappings) {
       checkPointer(mapping.pointer(), "A pointer mapping");
@@ -115,11 +158,93 @@ public class JsonResourceRepository implements ResourceRepository {
     this.rowsPointer = rowsPointer;
     this.subjectTemplate = subjectTemplate;
     this.reloadSeconds = reloadSeconds;
+    this.streaming = JsonTable.useStreaming(url, JsonReaderSettings.orResolve(settings));
+    this.sourcePath = streaming ? sourcePath(url) : null;
     // The load fails fast on a missing or unreadable file, before the reload check below.
-    this.rowsBySubject = index(JsonTable.load(url, rowsPointer), subjectTemplate);
+    this.store = buildStore();
     this.reloadPath = reloadSeconds != null ? reloadPath(url) : null;
     this.lastModified = reloadPath != null ? stat(reloadPath) : null;
     this.lastCheckNanos = System.nanoTime();
+  }
+
+  /** Whether this repository streams a large file (feature 066) instead of holding it in memory. */
+  public boolean isStreaming() {
+    return streaming;
+  }
+
+  /**
+   * How the records of a subject are fetched: from the in-memory index, or by seeking to their
+   * offsets in the file (the streaming strategy, feature 066).
+   */
+  private interface RecordStore {
+    List<JsonNode> recordsFor(String subject);
+  }
+
+  /** Builds the boot index with the strategy chosen at construction; also runs on a reload. */
+  private RecordStore buildStore() {
+    if (streaming) {
+      return buildStreamingStore();
+    }
+    // The in-memory read is explicit here: the strategy was decided at construction, and the read
+    // must not re-decide it for a file that grew in between.
+    return inMemoryStore(index(JsonTable.loadInMemory(url, rowsPointer), subjectTemplate));
+  }
+
+  private static RecordStore inMemoryStore(Map<String, List<JsonNode>> index) {
+    return subject -> index.getOrDefault(subject, List.of());
+  }
+
+  /**
+   * Streams the records once, rendering each record's subject IRI and keeping only its byte offset;
+   * a query then seeks to the offsets of the matching records and parses only those.
+   */
+  private RecordStore buildStreamingStore() {
+    validateTemplate(subjectTemplate);
+    Map<String, List<Long>> offsetsBySubject = new LinkedHashMap<>();
+    JsonTable.streamRows(
+        url,
+        rowsPointer,
+        (offset, record) ->
+            offsetsBySubject
+                .computeIfAbsent(render(subjectTemplate, record), key -> new ArrayList<>())
+                .add(offset));
+    return streamingStore(sourcePath, offsetsBySubject);
+  }
+
+  private RecordStore streamingStore(Path path, Map<String, List<Long>> offsetsBySubject) {
+    return subject -> {
+      List<Long> offsets = offsetsBySubject.get(subject);
+      if (offsets == null || offsets.isEmpty()) {
+        return List.of();
+      }
+      List<JsonNode> records = new ArrayList<>(offsets.size());
+      for (long offset : offsets) {
+        JsonNode record = JsonTable.readRow(path, offset);
+        // The file may have changed since the index was built: never serve the wrong record's
+        // triples silently — fail loudly so a reload or a restart picks up the change.
+        if (!render(subjectTemplate, record).equals(subject)) {
+          throw new SourceException(
+              "The JSON data source changed since its index was built; set reload-seconds or"
+                  + " restart to pick up the change.",
+              null);
+        }
+        records.add(record);
+      }
+      return records;
+    };
+  }
+
+  /** The file to seek in for the streaming strategy; never a {@code classpath:} location. */
+  private static Path sourcePath(URI url) {
+    try {
+      Path path = JsonTable.filePath(url);
+      if (path == null) {
+        throw new SourceException("The JSON data source has no file to stream from.", null);
+      }
+      return path;
+    } catch (IOException e) {
+      throw new SourceException("The JSON data source could not be read.", e);
+    }
   }
 
   /**
@@ -170,7 +295,8 @@ public class JsonResourceRepository implements ResourceRepository {
     }
   }
 
-  private static Map<String, List<JsonNode>> index(JsonTable table, String subjectTemplate) {
+  /** Validates the subject template: present, and every placeholder a valid JSONPointer. */
+  private static void validateTemplate(String subjectTemplate) {
     if (subjectTemplate == null || subjectTemplate.isBlank()) {
       throw new SourceException("The JSON data source has no subject-template.", null);
     }
@@ -178,6 +304,10 @@ public class JsonResourceRepository implements ResourceRepository {
     while (placeholders.find()) {
       checkPointer(placeholders.group(1), "The subject-template placeholder");
     }
+  }
+
+  private static Map<String, List<JsonNode>> index(JsonTable table, String subjectTemplate) {
+    validateTemplate(subjectTemplate);
     Map<String, List<JsonNode>> index = new LinkedHashMap<>();
     for (JsonNode row : table.rows()) {
       index.computeIfAbsent(render(subjectTemplate, row), key -> new ArrayList<>()).add(row);
@@ -220,25 +350,25 @@ public class JsonResourceRepository implements ResourceRepository {
   }
 
   /**
-   * The current index: the boot index when reload is disabled, otherwise the boot index re-read
+   * The current store: the boot store when reload is disabled, otherwise the boot store re-built
    * when the file's modification time changed since the last check (feature 050). A failed reload
    * propagates as a {@link SourceException} and is retried on the next check.
    */
-  private Map<String, List<JsonNode>> currentIndex() {
+  private RecordStore currentStore() {
     if (reloadSeconds == null) {
-      return rowsBySubject;
+      return store;
     }
     long now = System.nanoTime();
     if (now - lastCheckNanos < reloadSeconds * 1_000_000_000L) {
-      return rowsBySubject;
+      return store;
     }
     lastCheckNanos = now;
     FileTime modified = stat(reloadPath);
     if (modified.equals(lastModified)) {
-      return rowsBySubject;
+      return store;
     }
-    Map<String, List<JsonNode>> reloaded = index(JsonTable.load(url, rowsPointer), subjectTemplate);
-    rowsBySubject = reloaded;
+    RecordStore reloaded = buildStore();
+    store = reloaded;
     lastModified = modified;
     return reloaded;
   }
@@ -248,8 +378,8 @@ public class JsonResourceRepository implements ResourceRepository {
       UserContext userContext, SpResource spResource, Profile profile) {
     // Same resource IRI as the SPARQL endpoint adapter builds (feature 001).
     String uri = spResource.namespace() + spResource.pad() + "/" + spResource.localid();
-    List<JsonNode> rows = currentIndex().get(uri);
-    if (rows == null || rows.isEmpty()) {
+    List<JsonNode> rows = currentStore().recordsFor(uri);
+    if (rows.isEmpty()) {
       return Optional.empty();
     }
     Graph graph = rdf.createGraph();
