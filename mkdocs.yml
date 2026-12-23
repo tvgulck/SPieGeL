@@ -180,6 +180,7 @@ nav:
       - 0085 An XML file is published as Linked Data through a declarative XPath-to-predicate mapping: adr/0085-xml-source.md
       - 0086 All geometry types and coordinate reference systems on the map island: adr/0086-maps-geometries-crs.md
       - "0087 Cache refresh phase 3: background refresh of the front-page blocks and the portal discovery": adr/0087-front-page-refresh.md
+      - 0088 A withdrawn or ended resource keeps its description, with a status banner and a successor link: adr/0088-withdrawn-resources.md
       - 0090 Asynchronous event delivery with bounded retry, phase 2 of the event publisher: adr/0090-async-event-publisher.md
       - Template: adr/template.md
   - Specifications:
@@ -303,5 +304,7 @@ nav:
           - Specification: specs/058-maps-geometries-crs/spec.md
       - 059 Background cache refresh phase 3 — the front-page blocks and the portal discovery (NFR-PERF-02, phase 3):
           - Specification: specs/059-front-page-refresh/spec.md
+      - 060 A withdrawn or ended resource keeps its description with a visible status and successor (FR-URI-09, phase 2):
+          - Specification: specs/060-withdrawn-resources/spec.md
       - 062 Asynchronous event delivery with retry (FR-ES-01, phase 2 write side):
           - Specification: specs/062-async-event-publisher/spec.md
