@@ -41,7 +41,7 @@ This matrix links every function of the predecessor, and every requirement of th
 | Standard SPARQL result formats | partly (SPARQL JSON for the old components) | — | FR-SPARQL-02 | M | 2 | `spiegel-adapter-in-rest` |
 | Browsing relations, trees, collections | in the browser | — | FR-HTML-05 | M | 2 | to be decided |
 | Data-dependent presentation blocks | XSLT rules by type and predicate | — | FR-HTML-06 | S | 2 | `spiegel-adapter-in-rest` |
-| Map for resources with a geometry | one point (`ld-map`) | — | FR-HTML-07 | S | 2 | `spiegel-adapter-in-rest` |
+| Map for resources with a geometry — WKT and CRS-tagged coordinate-pair points implemented; other geometry forms remain follow-ups | one point (`ld-map`) | — | FR-HTML-07 | S | 2 | `spiegel-adapter-in-rest` ([ADR 0086](../../adr/0086-maps-geometries-crs.md), [ADR 0119](../../adr/0119-coordinate-pair-geometry-design.md)) |
 | Departmental design system | no (`omgeving-ld`, Vue 2) | — | NFR-UI-01, NFR-UI-04 | M | 1 | `spiegel-adapter-in-rest` |
 | Accessibility and CSP | not assessed | — | NFR-UI-02, NFR-UI-03 | M | 1 | `spiegel-adapter-in-rest` |
 | Keyword search | yes (`bif:contains`) | — | FR-SRCH-01 | S | 2 | `spiegel-adapter-out-virtuoso` |

@@ -407,7 +407,7 @@ nav:
           - Specification: specs/089-accessibility-checks-language-fixes/spec.md
       - 090 Admin endpoints not public (NFR-SEC-08):
           - Specification: specs/090-admin-endpoints/spec.md
-      - 091 Coordinate-pair geometry design (FR-HTML-07, proposed):
+      - 091 Coordinate-pair geometry design (FR-HTML-07, implemented):
           - Specification: specs/091-coordinate-pair-geometry/spec.md
       - 092 Licence per access level (FR-META-02, proposed):
           - Specification: specs/092-licence-per-access-level/spec.md
