@@ -6,7 +6,9 @@ import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Proxy;
 import java.sql.Connection;
 import java.sql.DriverManager;
+import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.sql.Statement;
 import java.util.ArrayDeque;
 import java.util.Deque;
 import java.util.Properties;
@@ -36,9 +38,24 @@ import java.util.function.LongSupplier;
  * key is resolved <strong>once</strong>, at construction, through the platform's secret store (ADR
  * 0028, decision 6) — rotating the secret requires a restart, like the boot-time probe of feature
  * 049 did. A physically closed connection is never handed out again: it is discarded on borrow or
- * on return and replaced by a fresh one. There is no validation query on borrow ({@code isClosed}
- * only); a connection that fails mid-query has already surfaced its error to the caller and is
- * returned as-is — a {@code testOnBorrow} refinement is a named later phase in ADR 0092.
+ * on return and replaced by a fresh one.
+ *
+ * <p>Since feature 082 (ADR 0110) the pool offers an optional <strong>validation on borrow</strong>
+ * ({@link TrinoPoolConfig#testOnBorrow()}, <strong>off by default</strong>): before an
+ * <em>idle</em> connection is handed out, it must answer a cheap validation query ({@value
+ * #VALIDATION_QUERY}, bounded by {@link TrinoPoolConfig#validationTimeout()}), and one that fails
+ * is physically closed, discarded and replaced by a fresh connection — so a connection dropped by
+ * the coordinator or a network device never reaches a query. The validation query runs
+ * <strong>outside the lock</strong>, like opening a fresh connection, so a slow round trip never
+ * blocks other borrowers, and the expiry and {@code isClosed} checks still run first because they
+ * are cheap and need no round trip. A fresh connection is handed out without validation, exactly as
+ * before. Validation is off by default because it costs an extra round trip on every borrow and the
+ * eviction defaults already recycle a connection before typical infrastructure time limits; when it
+ * is off, the pool behaves exactly as before ({@code isClosed} only) and a connection that fails
+ * mid-query has already surfaced its error to the caller. The Trino driver's own {@link
+ * Connection#isValid(int)} is deliberately not used: unless the driver property {@code
+ * validateConnection=true} is set, it answers {@code true} after the {@code isClosed} check without
+ * any round trip (verified against trino-jdbc 484), so it cannot detect a dropped connection.
  *
  * <p>Since feature 070 (ADR 0098) the pool also <strong>evicts expired connections</strong>: a
  * connection that has been idle too long ({@link TrinoPoolConfig#idleTimeout()}) or has lived past
@@ -92,6 +109,12 @@ public final class TrinoConnectionPool implements AutoCloseable {
   private static final String KIND = "trino";
 
   /**
+   * The cheap query an idle connection must answer before it is handed out when validation on
+   * borrow is enabled (feature 082, ADR 0110).
+   */
+  private static final String VALIDATION_QUERY = "SELECT 1";
+
+  /**
    * Opens a fresh physical connection. Package-private so tests can inject a counting provider; the
    * public constructors build one from the JDBC URL and the resolved credentials.
    */
@@ -122,6 +145,8 @@ public final class TrinoConnectionPool implements AutoCloseable {
   private final long borrowTimeoutNanos;
   private final long idleTimeoutNanos;
   private final long maxLifetimeNanos;
+  private final boolean testOnBorrow;
+  private final int validationTimeoutSeconds;
   private final LongSupplier nanoTime;
   private final MeterRegistry registry;
 
@@ -209,6 +234,8 @@ public final class TrinoConnectionPool implements AutoCloseable {
     this.borrowTimeoutNanos = config.borrowTimeout().toNanos();
     this.idleTimeoutNanos = config.idleTimeout().toNanos();
     this.maxLifetimeNanos = config.maxLifetime().toNanos();
+    this.testOnBorrow = config.testOnBorrow();
+    this.validationTimeoutSeconds = config.validationTimeoutSeconds();
     this.nanoTime = nanoTime;
     this.registry = registry;
   }
@@ -223,7 +250,10 @@ public final class TrinoConnectionPool implements AutoCloseable {
    * Borrows a logical connection, waiting up to the configured borrow timeout when the pool is
    * exhausted. Closing the returned connection returns it to the pool. An idle connection that has
    * expired (idle too long or past its maximum lifetime) is physically closed and never handed out;
-   * the borrow continues with a fresh connection.
+   * the borrow continues with a fresh connection. When {@link TrinoPoolConfig#testOnBorrow()} is
+   * enabled, an idle connection must also answer the validation query before it is handed out; one
+   * that fails is physically closed, discarded and replaced — its slot frees, so the discard leaks
+   * nothing. A fresh connection is handed out without validation, exactly as before.
    *
    * @return a logical connection; the caller closes it to return it
    * @throws SQLException when the pool is closed, when no connection becomes available within the
@@ -233,76 +263,119 @@ public final class TrinoConnectionPool implements AutoCloseable {
   public Connection getConnection() throws SQLException {
     long startedAt = nanoTime.getAsLong();
     long deadline = startedAt + borrowTimeoutNanos;
-    lock.lock();
-    try {
-      while (true) {
-        if (closed) {
-          throw new SQLException("The trino connection pool is closed.");
-        }
-        PooledConnection pooled = idle.poll();
-        if (pooled != null) {
-          if (isExpired(pooled, nanoTime.getAsLong())) {
-            // Idle too long or past its maximum lifetime: physically close it, never hand it out.
-            evictLocked(pooled);
-            continue;
-          }
-          if (isUsable(pooled.physical)) {
-            return handOut(pooled, startedAt);
-          }
-          // A physically closed connection is discarded, never handed out again; its slot frees.
-          physicalCount--;
-          closeQuietly(pooled.physical);
-          continue;
-        }
-        if (physicalCount < maximumPoolSize) {
-          physicalCount++; // reserve the slot; the connection is opened outside the lock
-          break;
-        }
-        long remaining = deadline - nanoTime.getAsLong();
-        if (remaining <= 0) {
-          if (registry != null) {
-            // The pool was exhausted and no connection became available within the borrow timeout.
-            registry.counter(EXHAUSTIONS_METER, KIND_TAG, KIND).increment();
-          }
-          throw new SQLException(
-              "The trino connection pool is exhausted: no connection became available within the"
-                  + " borrow timeout.");
-        }
-        try {
-          returned.awaitNanos(remaining); // wakes on a return, a discard or close(); then re-checks
-        } catch (InterruptedException exception) {
-          Thread.currentThread().interrupt();
-          throw new SQLException("Interrupted while waiting for a trino connection.", exception);
-        }
-      }
-    } finally {
-      lock.unlock();
-    }
-    // Opening a connection can do network I/O, so it happens outside the lock.
-    Connection fresh;
-    try {
-      fresh = provider.open();
-    } catch (SQLException | RuntimeException error) {
+    while (true) {
+      PooledConnection pooled = null;
+      boolean openFresh = false;
       lock.lock();
       try {
-        physicalCount--; // release the reserved slot and wake one waiter
+        while (true) {
+          if (closed) {
+            throw new SQLException("The trino connection pool is closed.");
+          }
+          pooled = idle.poll();
+          if (pooled != null) {
+            if (isExpired(pooled, nanoTime.getAsLong())) {
+              // Idle too long or past its maximum lifetime: physically close it, never hand it
+              // out. The expiry check runs first: it is cheap and needs no network round trip.
+              evictLocked(pooled);
+              continue;
+            }
+            if (!isUsable(pooled.physical)) {
+              // A physically closed connection is discarded, never handed out again; its slot
+              // frees.
+              physicalCount--;
+              closeQuietly(pooled.physical);
+              continue;
+            }
+            if (!testOnBorrow) {
+              return handOut(pooled, startedAt);
+            }
+            break; // an idle connection to validate outside the lock, below
+          }
+          if (physicalCount < maximumPoolSize) {
+            physicalCount++; // reserve the slot; the connection is opened outside the lock
+            openFresh = true;
+            break;
+          }
+          long remaining = deadline - nanoTime.getAsLong();
+          if (remaining <= 0) {
+            if (registry != null) {
+              // The pool was exhausted and no connection became available within the borrow
+              // timeout.
+              registry.counter(EXHAUSTIONS_METER, KIND_TAG, KIND).increment();
+            }
+            throw new SQLException(
+                "The trino connection pool is exhausted: no connection became available within the"
+                    + " borrow timeout.");
+          }
+          try {
+            returned.awaitNanos(
+                remaining); // wakes on a return, a discard or close(); then re-checks
+          } catch (InterruptedException exception) {
+            Thread.currentThread().interrupt();
+            throw new SQLException("Interrupted while waiting for a trino connection.", exception);
+          }
+        }
+      } finally {
+        lock.unlock();
+      }
+
+      if (openFresh) {
+        // Opening a connection can do network I/O, so it happens outside the lock.
+        Connection fresh;
+        try {
+          fresh = provider.open();
+        } catch (SQLException | RuntimeException error) {
+          lock.lock();
+          try {
+            physicalCount--; // release the reserved slot and wake one waiter
+            returned.signal();
+          } finally {
+            lock.unlock();
+          }
+          throw error;
+        }
+        lock.lock();
+        try {
+          if (closed) {
+            // The pool closed while the connection was opening; do not leak it.
+            physicalCount--;
+            closeQuietly(fresh);
+            throw new SQLException("The trino connection pool is closed.");
+          }
+          return handOut(new PooledConnection(fresh, nanoTime.getAsLong()), startedAt);
+        } finally {
+          lock.unlock();
+        }
+      }
+
+      // Validation on borrow (feature 082, ADR 0110): the validation query is network I/O, so it
+      // runs outside the lock like opening a fresh connection; the polled connection is owned by
+      // this borrow meanwhile and stays counted in physicalCount either way, so nothing leaks.
+      if (passesValidationQuery(pooled.physical)) {
+        lock.lock();
+        try {
+          if (closed) {
+            // The pool closed while the connection was being validated; do not leak it.
+            physicalCount--;
+            closeQuietly(pooled.physical);
+            throw new SQLException("The trino connection pool is closed.");
+          }
+          return handOut(pooled, startedAt);
+        } finally {
+          lock.unlock();
+        }
+      }
+      // The validation query failed: physically close the connection, free its slot, wake one
+      // waiter and continue the borrow with a fresh connection or another idle one.
+      lock.lock();
+      try {
+        physicalCount--;
+        closeQuietly(pooled.physical);
         returned.signal();
       } finally {
         lock.unlock();
       }
-      throw error;
-    }
-    lock.lock();
-    try {
-      if (closed) {
-        // The pool closed while the connection was opening; do not leak it.
-        physicalCount--;
-        closeQuietly(fresh);
-        throw new SQLException("The trino connection pool is closed.");
-      }
-      return handOut(new PooledConnection(fresh, nanoTime.getAsLong()), startedAt);
-    } finally {
-      lock.unlock();
     }
   }
 
@@ -415,10 +488,35 @@ public final class TrinoConnectionPool implements AutoCloseable {
     return nowNanos - pooled.createdAtNanos >= maxLifetimeNanos;
   }
 
-  /** A connection is usable when the driver does not report it closed; no validation query. */
+  /**
+   * A connection is usable when the driver does not report it closed. This is the cheap check that
+   * runs on borrow and on return; the optional validation query on borrow is a separate check
+   * ({@link #passesValidationQuery(Connection)}, feature 082, ADR 0110).
+   */
   private static boolean isUsable(Connection connection) {
     try {
       return !connection.isClosed();
+    } catch (SQLException exception) {
+      return false;
+    }
+  }
+
+  /**
+   * Whether a physical connection answers the cheap validation query (feature 082, ADR 0110): a
+   * {@value #VALIDATION_QUERY} with the configured query timeout, so a connection dropped by the
+   * coordinator or a network device fails here instead of mid-query, and a half-broken connection
+   * cannot hang the borrow past the validation timeout. Any {@link SQLException} — a dropped
+   * connection, a refused timeout — fails the validation, and the caller discards the connection.
+   * Runs outside the lock, like opening a fresh connection. The driver's own {@link
+   * Connection#isValid(int)} is deliberately not used: without the driver property {@code
+   * validateConnection=true} it does no round trip and cannot detect a dropped connection.
+   */
+  private boolean passesValidationQuery(Connection physical) {
+    try (Statement statement = physical.createStatement()) {
+      statement.setQueryTimeout(validationTimeoutSeconds);
+      try (ResultSet result = statement.executeQuery(VALIDATION_QUERY)) {
+        return result.next();
+      }
     } catch (SQLException exception) {
       return false;
     }
