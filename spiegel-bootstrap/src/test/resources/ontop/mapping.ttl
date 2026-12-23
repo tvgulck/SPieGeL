@@ -1,0 +1,68 @@
+# Example R2RML mapping for the feature 088 Ontop verification suite (ADR 0116, decision 4) and
+# for the optional compose service. It maps a small relational schema to Linked Data:
+#
+#   countries      -> https://example.org/id/{code}        (ex:Country, rdfs:label, ex:population)
+#   concepts       -> https://example.org/concept/{code}   (skos:Concept, skos:prefLabel,
+#                                                            skos:broader self-reference)
+#   concepts       -> https://example.org/graphconcept/{code} in the named graph
+#                     <https://example.org/graph/concepts>  (rr:graphMap)
+#   slow_countries -> https://example.org/slow/{code}      (ex:SlowCountry; the view sleeps
+#                                                            2 s per row, for the timeout test)
+#
+# SPieGeL never reads this file: it is configuration of the Ontop service only.
+@prefix rr: <http://www.w3.org/ns/r2rml#> .
+@prefix ex: <https://example.org/ns/> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix skos: <http://www.w3.org/2004/02/skos/core#> .
+
+<#CountryMap>
+  rr:logicalTable [ rr:tableName "countries" ] ;
+  rr:subjectMap [
+    rr:template "https://example.org/id/{code}" ;
+    rr:class ex:Country ;
+  ] ;
+  rr:predicateObjectMap
+    [ rr:predicateMap [ rr:constant ex:code ] ;
+      rr:objectMap [ rr:column "code" ] ] ,
+    [ rr:predicateMap [ rr:constant rdfs:label ] ;
+      rr:objectMap [ rr:column "name" ] ] ,
+    [ rr:predicateMap [ rr:constant ex:population ] ;
+      rr:objectMap [ rr:column "population" ; rr:datatype xsd:integer ] ] .
+
+<#ConceptMap>
+  rr:logicalTable [ rr:tableName "concepts" ] ;
+  rr:subjectMap [
+    rr:template "https://example.org/concept/{code}" ;
+    rr:class skos:Concept ;
+  ] ;
+  rr:predicateObjectMap
+    [ rr:predicateMap [ rr:constant skos:prefLabel ] ;
+      rr:objectMap [ rr:column "preflabel" ] ] ,
+    [ rr:predicateMap [ rr:constant skos:broader ] ;
+      rr:objectMap [
+        rr:template "https://example.org/concept/{broader}" ;
+        rr:termType rr:IRI ;
+      ] ] .
+
+<#ConceptGraphMap>
+  rr:logicalTable [ rr:tableName "concepts" ] ;
+  rr:subjectMap [
+    rr:template "https://example.org/graphconcept/{code}" ;
+    rr:graphMap [ rr:constant <https://example.org/graph/concepts> ] ;
+    rr:class skos:Concept ;
+  ] ;
+  rr:predicateObjectMap
+    [ rr:predicateMap [ rr:constant skos:prefLabel ] ;
+      rr:objectMap [ rr:column "preflabel" ] ;
+      rr:graphMap [ rr:constant <https://example.org/graph/concepts> ] ] .
+
+<#SlowCountryMap>
+  rr:logicalTable [ rr:tableName "slow_countries" ] ;
+  rr:subjectMap [
+    rr:template "https://example.org/slow/{code}" ;
+    rr:class ex:SlowCountry ;
+  ] ;
+  rr:predicateObjectMap
+    [ rr:predicateMap [ rr:constant rdfs:label ] ;
+      rr:objectMap [ rr:column "name" ] ] .

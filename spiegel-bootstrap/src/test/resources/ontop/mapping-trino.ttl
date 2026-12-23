@@ -1,0 +1,17 @@
+# Example R2RML mapping over the Trino tpch connector, for the feature 088 Ontop verification
+# suite (ADR 0116, decision 4). The trinodb/trino image ships the read-only tpch connector with
+# the tiny schema; this mapping exposes tpch.tiny.nation as Linked Data. SPieGeL never reads this
+# file: it is configuration of the Ontop service only.
+@prefix rr: <http://www.w3.org/ns/r2rml#> .
+@prefix ex: <https://example.org/ns/> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+
+<#NationMap>
+  rr:logicalTable [ rr:tableName "tpch.tiny.nation" ] ;
+  rr:subjectMap [
+    rr:template "https://example.org/nation/{nationkey}" ;
+    rr:class ex:Nation ;
+  ] ;
+  rr:predicateObjectMap
+    [ rr:predicateMap [ rr:constant rdfs:label ] ;
+      rr:objectMap [ rr:column "name" ] ] .

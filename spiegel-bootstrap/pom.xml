@@ -87,6 +87,38 @@
       <artifactId>archunit-junit5</artifactId>
       <scope>test</scope>
     </dependency>
+
+    <!-- Test scope: opt-in integration test of the Ontop route (feature 088, ADR 0116) against a
+         real Ontop service via Testcontainers. Pinned explicitly at the same version as the
+         PostgreSQL and Trino adapter modules, so dependency convergence holds; the test is skipped
+         unless -Dspiegel.test.ontop.testcontainers=true is set and Docker is available, so the
+         default build never starts a container. The PostgreSQL JDBC driver jar that the suite
+         mounts into the Ontop container (the official Ontop image bundles none) comes from the
+         feature 046 adapter module above, which pins org.postgresql:postgresql:42.7.15. -->
+    <dependency>
+      <groupId>org.testcontainers</groupId>
+      <artifactId>testcontainers</artifactId>
+      <version>2.0.5</version>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
+      <groupId>org.testcontainers</groupId>
+      <artifactId>testcontainers-junit-jupiter</artifactId>
+      <version>2.0.5</version>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
+      <groupId>org.testcontainers</groupId>
+      <artifactId>testcontainers-postgresql</artifactId>
+      <version>2.0.5</version>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
+      <groupId>org.testcontainers</groupId>
+      <artifactId>testcontainers-trino</artifactId>
+      <version>2.0.5</version>
+      <scope>test</scope>
+    </dependency>
   </dependencies>
 
   <build>
