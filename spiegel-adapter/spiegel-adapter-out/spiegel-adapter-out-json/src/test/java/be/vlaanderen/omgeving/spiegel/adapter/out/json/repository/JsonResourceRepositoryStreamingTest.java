@@ -87,6 +87,11 @@ class JsonResourceRepositoryStreamingTest {
     return new LargeFile(json, count);
   }
 
+  /**
+   * FR-DS-02 (declarative JSON file-mapping clause): a large JSON file is published through its
+   * pointer mappings while streaming; mapped triples and the empty result for an unknown id remain
+   * intact.
+   */
   @Test
   void aLargeGeneratedFileIsStreamedWithTheDefaultSettings(@TempDir Path dir) throws Exception {
     LargeFile large = generateLargeFile(dir);

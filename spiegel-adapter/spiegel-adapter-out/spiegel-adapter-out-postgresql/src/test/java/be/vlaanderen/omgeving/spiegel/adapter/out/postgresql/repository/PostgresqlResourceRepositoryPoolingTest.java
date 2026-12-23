@@ -98,6 +98,10 @@ class PostgresqlResourceRepositoryPoolingTest {
     }
   }
 
+  /**
+   * NFR-OPS-02 (bounded-concurrency clause): concurrent repository queries share the bounded pool;
+   * physical connections stay within its configured maximum.
+   */
   @Test
   void concurrentQueriesShareTheBoundedPool() throws Exception {
     int threads = 8;

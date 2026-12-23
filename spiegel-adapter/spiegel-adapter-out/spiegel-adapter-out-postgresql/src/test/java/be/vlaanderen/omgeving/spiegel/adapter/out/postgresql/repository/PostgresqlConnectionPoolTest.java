@@ -99,6 +99,10 @@ class PostgresqlConnectionPoolTest {
     }
   }
 
+  /**
+   * NFR-OPS-02 (borrow-time-out clause): an exhausted pool reports a borrow time-out, and borrowing
+   * recovers when a connection is returned.
+   */
   @Test
   void anExhaustedPoolTimesOutAndRecoversWhenAConnectionIsReturned() throws SQLException {
     PostgresqlPoolOptions options = options(1, Duration.ofMillis(300));
@@ -119,6 +123,10 @@ class PostgresqlConnectionPoolTest {
     }
   }
 
+  /**
+   * NFR-OPS-02 (bounded-concurrency clause): concurrent borrowers and physical connections stay
+   * within the configured maximum for this data source.
+   */
   @Test
   void concurrentBorrowersNeverExceedThePoolSize() throws Exception {
     int maxSize = 3;

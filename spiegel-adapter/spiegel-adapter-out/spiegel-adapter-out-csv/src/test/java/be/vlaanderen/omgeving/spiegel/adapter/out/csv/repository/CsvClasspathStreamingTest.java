@@ -53,6 +53,11 @@ class CsvClasspathStreamingTest {
     return new SpResource("https://example.org", "/id", localid, "document", Map.of(), null);
   }
 
+  /**
+   * FR-DS-02 (declarative CSV file-mapping clause): the subject template and column mappings still
+   * yield the mapped RDF triples when a {@code classpath:} CSV is streamed above the in-memory
+   * threshold.
+   */
   @Test
   void aClasspathResourceAboveTheThresholdStreamsPerQuery() {
     // countries.csv has four data rows; a threshold of two puts it above the threshold.
