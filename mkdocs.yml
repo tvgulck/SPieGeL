@@ -193,6 +193,7 @@ nav:
       - 0098 Connections idle too long or past their maximum lifetime are evicted from both JDK-only pools: adr/0098-pool-connection-eviction.md
       - 0099 The pool, file-reader and refresh settings become operator configuration, and both pools gain Micrometer metrics: adr/0099-operator-config-and-pool-metrics.md
       - 0100 The interface texts of the HTML pages follow the negotiated page language, from module-local resource bundles with the current words as the fallback: adr/0100-multilingual-interface-texts.md
+      - 0101 One repository per configured data source, with per-endpoint routing: adr/0101-per-endpoint-data-source-routing.md
       - Template: adr/template.md
   - Specifications:
       - 001 Dereference a resource as RDF:
@@ -341,3 +342,5 @@ nav:
           - Specification: specs/071-operator-config-metrics/spec.md
       - 072 Multilingual interface texts — the boolean yes/no and the status banner labels follow the negotiated page language (FR-HTML-12, phase 2):
           - Specification: specs/072-multilingual-ui/spec.md
+      - 073 One repository per configured data source, with per-endpoint routing (ADR 0101):
+          - Specification: specs/073-per-endpoint-routing/spec.md

@@ -59,7 +59,7 @@ adapter this decision mirrors.
   credentials.
 - **Wiring**: `ApplicationConfig` builds the Trino repository when the tenant's **default data
   source** has kind `trino` (the same single-repository wiring as features 001, 043 and 046;
-  per-endpoint routing is a later phase), and `application.yml` carries a commented example. The
+  per-endpoint routing followed in feature 073 (ADR 0101)), and `application.yml` carries a commented example. The
   **health indicator** probes a trino source by opening a JDBC connection and running `SELECT 1`.
   The SPARQL-only features — the query port bindings, the search ports, the dataset's SPARQL access
   point — ignore trino sources. Booting without a trino data source is unchanged.

@@ -106,3 +106,4 @@ Use [`template.md`](template.md) for new records.
 | [0098](0098-pool-connection-eviction.md) | Connections idle too long or past their maximum lifetime are evicted from both JDK-only pools | Accepted |
 | [0099](0099-operator-config-and-pool-metrics.md) | The pool, file-reader and refresh settings become operator configuration, and both pools gain Micrometer metrics | Accepted |
 | [0100](0100-multilingual-interface-texts.md) | The interface texts of the HTML pages follow the negotiated page language, from module-local resource bundles with the current words as the fallback | Accepted |
+| [0101](0101-per-endpoint-data-source-routing.md) | One repository per configured data source, with per-endpoint routing | Accepted |

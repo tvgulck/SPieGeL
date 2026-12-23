@@ -54,7 +54,7 @@ keep phase 1 small, single-table and read-only.
   no credentials.
 - **Wiring**: `ApplicationConfig` builds the PostgreSQL repository when the tenant's **default data
   source** has kind `postgresql` (the same single-repository wiring as features 001 and 043;
-  per-endpoint routing is a later phase), and `application.yml` carries a commented example. The
+  per-endpoint routing followed in feature 073 (ADR 0101)), and `application.yml` carries a commented example. The
   **health indicator** probes a postgresql source by opening a JDBC connection and running
   `SELECT 1`. The SPARQL-only features — the query port bindings, the search ports, the dataset's
   SPARQL access point — ignore postgresql sources. Booting without a postgresql data source is
