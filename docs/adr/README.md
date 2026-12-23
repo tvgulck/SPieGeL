@@ -107,3 +107,7 @@ Use [`template.md`](template.md) for new records.
 | [0099](0099-operator-config-and-pool-metrics.md) | The pool, file-reader and refresh settings become operator configuration, and both pools gain Micrometer metrics | Accepted |
 | [0100](0100-multilingual-interface-texts.md) | The interface texts of the HTML pages follow the negotiated page language, from module-local resource bundles with the current words as the fallback | Accepted |
 | [0101](0101-per-endpoint-data-source-routing.md) | One repository per configured data source, with per-endpoint routing | Accepted |
+| [0102](0102-interface-texts-phase2.md) | The remaining fixed labels of the description templates are interface texts of the negotiated page language too, through the same bundles and the same fallback | Accepted |
+| [0103](0103-file-reader-convergence.md) | The mirror file readers converge on one threshold-based reading mechanism, and large classpath: resources are streamed too | Accepted |
+| [0104](0104-trino-id-casts.md) | A numeric Trino id column declares an explicit cast in the mapping | Accepted |
+| [0105](0105-web-refresh-parallel.md) | Parallel and prioritised web-adapter refreshes, phase 5 of the background refresh | Accepted |

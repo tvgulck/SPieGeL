@@ -191,6 +191,11 @@ spiegel:
     #       - column: population
     #         predicate: "https://example.org/ns/population"
     #         datatype: "http://www.w3.org/2001/XMLSchema#integer"
+    #     # Explicit casts for numeric id columns (feature 076, ADR 0104): without a cast the id is
+    #     # bound as varchar, which Trino cannot compare to a numeric column.
+    #     id-column-casts:
+    #       - column: code
+    #         type: bigint
     # Connection-pool settings (feature 071, ADR 0099): every setting is optional and takes the
     # documented default when omitted — maximum-pool-size 4, borrow-timeout 30s, idle-timeout 10m,
     # max-lifetime 30m (features 064 and 070, ADRs 0092 and 0098). There is no validation-timeout:

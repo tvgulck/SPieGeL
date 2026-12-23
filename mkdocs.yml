@@ -194,6 +194,10 @@ nav:
       - 0099 The pool, file-reader and refresh settings become operator configuration, and both pools gain Micrometer metrics: adr/0099-operator-config-and-pool-metrics.md
       - 0100 The interface texts of the HTML pages follow the negotiated page language, from module-local resource bundles with the current words as the fallback: adr/0100-multilingual-interface-texts.md
       - 0101 One repository per configured data source, with per-endpoint routing: adr/0101-per-endpoint-data-source-routing.md
+      - 0102 The remaining fixed labels of the description templates are interface texts of the negotiated page language too, through the same bundles and the same fallback: adr/0102-interface-texts-phase2.md
+      - "0103 The mirror file readers converge on one threshold-based reading mechanism, and large classpath: resources are streamed too": adr/0103-file-reader-convergence.md
+      - 0104 A numeric Trino id column declares an explicit cast in the mapping: adr/0104-trino-id-casts.md
+      - 0105 Parallel and prioritised web-adapter refreshes, phase 5 of the background refresh: adr/0105-web-refresh-parallel.md
       - Template: adr/template.md
   - Specifications:
       - 001 Dereference a resource as RDF:
@@ -344,3 +348,11 @@ nav:
           - Specification: specs/072-multilingual-ui/spec.md
       - 073 One repository per configured data source, with per-endpoint routing (ADR 0101):
           - Specification: specs/073-per-endpoint-routing/spec.md
+      - 074 Interface texts phase 2 — the remaining fixed labels of the description templates follow the negotiated page language (FR-HTML-12, ADR 0102):
+          - Specification: specs/074-interface-texts-phase2/spec.md
+      - "075 Converged file readers and streaming for large classpath: resources (FR-DS-02, phase 3)":
+          - Specification: specs/075-file-reader-convergence/spec.md
+      - 076 Explicit casts for numeric Trino id columns (ADR 0104):
+          - Specification: specs/076-trino-id-casts/spec.md
+      - 077 Parallel and prioritised web-adapter refreshes (NFR-PERF-02, phase 5):
+          - Specification: specs/077-web-refresh-parallel/spec.md

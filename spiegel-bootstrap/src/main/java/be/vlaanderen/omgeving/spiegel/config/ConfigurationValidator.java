@@ -310,6 +310,15 @@ public class ConfigurationValidator {
                 + "' has both datatype and language (FR-DS-02)");
       }
     }
+    for (DataSourceProperties.IdColumnCastProperties cast : mapping.idColumnCasts()) {
+      if (cast.column() == null || cast.column().isBlank()) {
+        violations.add(prefix + "a trino id-column cast has no column (FR-DS-02)");
+      }
+      if (cast.type() == null || cast.type().isBlank()) {
+        violations.add(
+            prefix + "trino id-column cast '" + cast.column() + "' has no type (FR-DS-02)");
+      }
+    }
   }
 
   /**

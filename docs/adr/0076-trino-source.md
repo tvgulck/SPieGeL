@@ -95,7 +95,7 @@ adapter this decision mirrors.
   fails fast, but the boot now needs the database to be reachable, like the CSV source needs its
   file readable (ADR 0070) and the PostgreSQL source its database (ADR 0073).
 - **Id columns are string-comparable in phase 1** (bound as varchar parameters): a numeric id
-  column needs an explicit cast, which is a later phase, not a silent gap.
+  column needs an explicit cast, which arrived in feature 076 (ADR 0104).
 - Literal-only objects, the single-table mapping and the single default-data-source wiring keep
   phase 1 small; IRI-valued columns, joins, per-endpoint data-source routing, per-access-level JDBC
   credentials, connection pooling and Trino's other authentication mechanisms (JWT, OAuth2,

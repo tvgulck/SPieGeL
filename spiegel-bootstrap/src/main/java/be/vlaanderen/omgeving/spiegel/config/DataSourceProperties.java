@@ -150,15 +150,39 @@ public record DataSourceProperties(
    *     replaced by the row's column values, e.g. {@code https://example.org/id/{code}}; the
    *     placeholders double as the id columns of the lookup ({@code WHERE <column> = ?})
    * @param columns the column-to-predicate mappings; at least one
+   * @param idColumnCasts the explicit casts of the id columns of the lookup (feature 076, ADR
+   *     0104); empty by default, appended at the END of the record per the insertion-position rule
    */
-  public record TrinoMapping(String table, String subjectTemplate, List<ColumnMapping> columns) {
+  public record TrinoMapping(
+      String table,
+      String subjectTemplate,
+      List<ColumnMapping> columns,
+      List<IdColumnCastProperties> idColumnCasts) {
 
     public TrinoMapping {
       if (columns == null) {
         columns = List.of();
       }
+      if (idColumnCasts == null) {
+        idColumnCasts = List.of();
+      }
+    }
+
+    /** Kept so existing callers compile unchanged: a mapping without id-column casts. */
+    public TrinoMapping(String table, String subjectTemplate, List<ColumnMapping> columns) {
+      this(table, subjectTemplate, columns, List.of());
     }
   }
+
+  /**
+   * One explicit cast of an id column of a Trino lookup (feature 076, ADR 0104): the SQL type the
+   * placeholder value is cast to, e.g. {@code bigint} or {@code decimal(10,2)}.
+   *
+   * @param column the id column the cast applies to: one of the {@code {column}} placeholders of
+   *     the subject template
+   * @param type the SQL type name to cast the placeholder value to
+   */
+  public record IdColumnCastProperties(String column, String type) {}
 
   /**
    * One column-to-predicate mapping (features 043, 046 and 049, FR-DS-02): a non-empty value of the

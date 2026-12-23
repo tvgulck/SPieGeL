@@ -22,6 +22,7 @@ import be.vlaanderen.omgeving.spiegel.adapter.out.sparqlendpoint.service.ListQue
 import be.vlaanderen.omgeving.spiegel.adapter.out.sparqlendpoint.service.QueryCatalog;
 import be.vlaanderen.omgeving.spiegel.adapter.out.trino.TrinoMapping;
 import be.vlaanderen.omgeving.spiegel.adapter.out.trino.repository.TrinoColumnMapping;
+import be.vlaanderen.omgeving.spiegel.adapter.out.trino.repository.TrinoIdColumnCast;
 import be.vlaanderen.omgeving.spiegel.adapter.out.trino.repository.TrinoPoolConfig;
 import be.vlaanderen.omgeving.spiegel.adapter.out.trino.repository.TrinoResourceRepository;
 import be.vlaanderen.omgeving.spiegel.adapter.out.xml.repository.XmlResourceRepository;
@@ -1192,9 +1193,15 @@ public class ApplicationConfig {
                             column.language(),
                             column.iri()))
                 .toList();
+    List<TrinoIdColumnCast> idColumnCasts =
+        mapping == null || mapping.idColumnCasts() == null
+            ? List.of()
+            : mapping.idColumnCasts().stream()
+                .map(cast -> new TrinoIdColumnCast(cast.column(), cast.type()))
+                .toList();
     return new TrinoResourceRepository(
         dataSource.url() != null ? dataSource.url().toString() : null,
-        new TrinoMapping(table, subjectTemplate, columns),
+        new TrinoMapping(table, subjectTemplate, columns, idColumnCasts),
         dataSource.credentialKey(),
         secretStore,
         trinoPoolConfigOf(dataSource),
