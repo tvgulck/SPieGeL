@@ -22,6 +22,12 @@ import org.apache.jena.rdf.model.Literal;
  * <p>A rule whose selector is a prefixed name is expanded with the tenant's prefix map; a rule
  * whose prefix is not configured matches nothing — a misconfiguration the page must not fail on, as
  * with the image properties of FR-HTML-14 and the layout rules of FR-HTML-03.
+ *
+ * <p>Feature 072 (FR-HTML-12, phase 2, ADR 0100): the fixed words of the {@code boolean} renderer
+ * are no longer hardcoded — they are the interface texts {@link InterfaceTexts#BOOLEAN_YES} and
+ * {@link InterfaceTexts#BOOLEAN_NO}, resolved from the negotiated page language. The overload
+ * without texts keeps the base-bundle words ({@code yes}/{@code no}), so every existing call site
+ * renders exactly as before.
  */
 public final class DataDrivenRendering {
 
@@ -59,17 +65,40 @@ public final class DataDrivenRendering {
       String predicateIri,
       TenantConfiguration.RenderRules rules,
       Map<String, String> prefixes) {
+    return render(literal, predicateIri, rules, prefixes, InterfaceTexts.defaults());
+  }
+
+  /**
+   * The text of a literal value on the HTML page, with the interface texts of the negotiated page
+   * language (FR-HTML-12, phase 2, feature 072, ADR 0100): as {@link #render(Literal, String,
+   * TenantConfiguration.RenderRules, Map)} but the {@code boolean} renderer's words come from
+   * {@code texts} instead of the base bundle. A {@code null} {@code texts} keeps the base-bundle
+   * words, so existing call sites render exactly as before.
+   *
+   * @param literal the literal value being rendered
+   * @param predicateIri the full IRI of the statement's predicate (for {@code predicate} rules)
+   * @param rules the tenant's rendering rules; {@code null} when none are configured
+   * @param prefixes the tenant's prefix map, expanding prefixed-name selectors
+   * @param texts the interface texts of the page language; {@code null} keeps the current words
+   */
+  public static String render(
+      Literal literal,
+      String predicateIri,
+      TenantConfiguration.RenderRules rules,
+      Map<String, String> prefixes,
+      InterfaceTexts texts) {
+    InterfaceTexts effectiveTexts = texts != null ? texts : InterfaceTexts.defaults();
     String lexical = literal.getLexicalForm();
     if (rules != null) {
       for (TenantConfiguration.RenderRule rule : rules.rules()) {
         if (rule != null && matches(rule, literal, predicateIri, prefixes)) {
-          return apply(rule.renderer(), lexical);
+          return apply(rule.renderer(), lexical, effectiveTexts);
         }
       }
     }
     for (TenantConfiguration.RenderRule rule : SHIPPED_DEFAULTS) {
       if (matches(rule, literal, predicateIri, prefixes)) {
-        return apply(rule.renderer(), lexical);
+        return apply(rule.renderer(), lexical, effectiveTexts);
       }
     }
     return lexical;
@@ -92,13 +121,16 @@ public final class DataDrivenRendering {
     return expanded != null && expanded.equals(predicateIri);
   }
 
-  /** Applies a renderer kind to the lexical form; {@code default} keeps the lexical form. */
-  private static String apply(String renderer, String lexical) {
+  /**
+   * Applies a renderer kind to the lexical form; {@code default} keeps the lexical form. The {@code
+   * boolean} renderer's words are the interface texts of the page language (feature 072).
+   */
+  private static String apply(String renderer, String lexical, InterfaceTexts texts) {
     if (TenantConfiguration.RenderRule.RENDERER_DATE.equals(renderer)) {
       return dateOnly(lexical);
     }
     if (TenantConfiguration.RenderRule.RENDERER_BOOLEAN.equals(renderer)) {
-      return yesNo(lexical);
+      return yesNo(lexical, texts);
     }
     return lexical;
   }
@@ -115,17 +147,20 @@ public final class DataDrivenRendering {
   }
 
   /**
-   * The {@code boolean} renderer (FR-HTML-06): an {@code xsd:boolean} literal as {@code yes} or
-   * {@code no} instead of {@code true} or {@code false}; both lexical forms of the datatype ({@code
-   * true}/{@code false} and {@code 1}/{@code 0}) are recognised, any other lexical form is shown as
-   * it is.
+   * The {@code boolean} renderer (FR-HTML-06): an {@code xsd:boolean} literal as the page
+   * language's words for yes and no instead of {@code true} or {@code false} — before feature 072
+   * the fixed words {@code yes}/{@code no}, since feature 072 the interface texts {@link
+   * InterfaceTexts#BOOLEAN_YES} and {@link InterfaceTexts#BOOLEAN_NO} of the negotiated page
+   * language (FR-HTML-12, phase 2, ADR 0100), which are still {@code yes}/{@code no} in the base
+   * bundle. Both lexical forms of the datatype ({@code true}/{@code false} and {@code 1}/{@code 0})
+   * are recognised, any other lexical form is shown as it is.
    */
-  private static String yesNo(String lexical) {
+  private static String yesNo(String lexical, InterfaceTexts texts) {
     if (lexical.equals("true") || lexical.equals("1")) {
-      return "yes";
+      return texts.text(InterfaceTexts.BOOLEAN_YES);
     }
     if (lexical.equals("false") || lexical.equals("0")) {
-      return "no";
+      return texts.text(InterfaceTexts.BOOLEAN_NO);
     }
     return lexical;
   }

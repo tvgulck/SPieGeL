@@ -27,10 +27,13 @@
            sits flush against <main> and keeps the original whitespace before <table>, so a page
            without a status triple renders byte-identical to before feature 060: when the banner is
            absent, not one byte is added. The status and successor triples keep their ordinary rows
-           below (an addition, not a replacement). This comment is prototype-only: it never reaches
-           the rendered page. */-->
-      <p>Status: <span th:each="status, iter : ${statusBanner.statuses}"><a th:if="${status.link != null}" th:href="${status.link}" th:text="${status.text}">status</a><span th:if="${status.link == null}" th:text="${status.text}">status</span><span th:if="${!iter.last}">, </span></span></p>
-      <p th:if="${statusBanner.successor != null}">Successor: <a th:href="${statusBanner.successor.link}" th:text="${statusBanner.successor.text}">successor</a></p>
+           below (an addition, not a replacement). Feature 072 (FR-HTML-12, phase 2, ADR 0100): the
+           "Status:"/"Successor:" words are the interface texts of the negotiated page language,
+           rendered through th:block so the tags add no byte — the base bundle keeps the words, and
+           the page, byte-identical. This comment is prototype-only: it never reaches the rendered
+           page. */-->
+      <p><th:block th:text="${statusBanner.statusLabel}">Status:</th:block> <span th:each="status, iter : ${statusBanner.statuses}"><a th:if="${status.link != null}" th:href="${status.link}" th:text="${status.text}">status</a><span th:if="${status.link == null}" th:text="${status.text}">status</span><span th:if="${!iter.last}">, </span></span></p>
+      <p th:if="${statusBanner.successor != null}"><th:block th:text="${statusBanner.successorLabel}">Successor:</th:block> <a th:href="${statusBanner.successor.link}" th:text="${statusBanner.successor.text}">successor</a></p>
     </section>
       <table th:if="${!isList}">
         <tbody>
@@ -103,12 +106,14 @@
            Feature 068 (FR-URI-09, phase 3, ADR 0096): a withdrawn term also shows its status and
            successor with the term. The status span sits flush against the term's link and keeps
            the original whitespace before </li>, so a term without a status triple renders
-           byte-identical: when the banner is absent, not one byte is added. */-->
+           byte-identical: when the banner is absent, not one byte is added. Feature 072
+           (FR-HTML-12, phase 2, ADR 0100): the per-term "Status:"/"Successor:" words are the same
+           interface texts of the negotiated page language as the document-level banner. */-->
       <nav th:if="${!fragments.isEmpty()}">
         <h2>Fragments</h2>
         <ul>
           <li th:each="fragment : ${fragments}">
-            <a th:href="${fragment.uri}" th:text="${fragment.label}">fragment</a><span th:if="${fragment.statusBanner != null}" class="fragment-status"> (Status: <span th:each="status, iter : ${fragment.statusBanner.statuses}"><a th:if="${status.link != null}" th:href="${status.link}" th:text="${status.text}">status</a><span th:if="${status.link == null}" th:text="${status.text}">status</span><span th:if="${!iter.last}">, </span></span><span th:if="${fragment.statusBanner.successor != null}">; Successor: <a th:href="${fragment.statusBanner.successor.link}" th:text="${fragment.statusBanner.successor.text}">successor</a></span>)</span>
+            <a th:href="${fragment.uri}" th:text="${fragment.label}">fragment</a><span th:if="${fragment.statusBanner != null}" class="fragment-status"> (<th:block th:text="${fragment.statusBanner.statusLabel}">Status:</th:block> <span th:each="status, iter : ${fragment.statusBanner.statuses}"><a th:if="${status.link != null}" th:href="${status.link}" th:text="${status.text}">status</a><span th:if="${status.link == null}" th:text="${status.text}">status</span><span th:if="${!iter.last}">, </span></span><span th:if="${fragment.statusBanner.successor != null}">; <th:block th:text="${fragment.statusBanner.successorLabel}">Successor:</th:block> <a th:href="${fragment.statusBanner.successor.link}" th:text="${fragment.statusBanner.successor.text}">successor</a></span>)</span>
           </li>
         </ul>
       </nav>

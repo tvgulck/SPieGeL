@@ -97,6 +97,14 @@ import org.apache.jena.vocabulary.SKOS;
  * computation is shared per subject through {@link #statusBanner}, so a hash-URI document that
  * describes all its fragments (FR-URI-12 phase 2, feature 061) shows each withdrawn term's status
  * and successor with the term.
+ *
+ * <p>Feature 072 (FR-HTML-12, phase 2, ADR 0100): the interface texts of the page — the {@code
+ * boolean} renderer's yes/no and the status and successor labels of the status banner — follow the
+ * negotiated page language {@code pageLang} through {@link InterfaceTexts}, resolved from the
+ * module-local resource bundles. The base bundle holds the words the pages showed before feature
+ * 072, so a page whose negotiated language has no bundle — the default language among them —
+ * renders byte-identical to before; the banner model carries the resolved labels as {@code
+ * statusLabel} and {@code successorLabel} for the templates.
  */
 public final class HtmlView {
 
@@ -462,6 +470,11 @@ public final class HtmlView {
     view.put("documentUri", documentUri);
     view.put("licence", licence);
     view.put("pageLang", pageLang);
+    // Feature 072 (FR-HTML-12, phase 2, ADR 0100): the interface texts of the page follow the
+    // negotiated page language, resolved from the module-local resource bundles. The base bundle
+    // holds the current words, so a page in a language without a bundle — the default language
+    // among them — renders byte-identical to before feature 072.
+    InterfaceTexts texts = InterfaceTexts.of(pageLang);
     List<String> priority = languages == null ? List.of() : languages;
     Resource root = model.createResource(rootUri);
     view.put("title", labelOf(model, root, priority, vocabularyLabels, prefixes));
@@ -498,7 +511,8 @@ public final class HtmlView {
             maps,
             geometryIris,
             mapTarget,
-            mapGeoJson));
+            mapGeoJson,
+            texts));
     // Feature 060 (FR-URI-09, phase 2): the status banner of a withdrawn or ended resource — the
     // values of the tenant's status predicates and the link to its successor; null when the
     // description carries no status triple, in which case the page renders byte-identical to
@@ -514,7 +528,8 @@ public final class HtmlView {
             prefixes,
             renderRules,
             withdrawn,
-            successorDocumentUrl));
+            successorDocumentUrl,
+            texts));
     view.put("listLinks", listLinks(model, documentUri));
     // Feature 061 (FR-URI-12, phase 2, ADR 0089): the fragments block; the document handler
     // overrides this with the hash URIs of the page when the endpoint describes its document
@@ -654,7 +669,10 @@ public final class HtmlView {
     return types;
   }
 
-  /** One row per property of the resource: the predicate's label and its values. */
+  /**
+   * One row per property of the resource: the predicate's label and its values. {@code texts} are
+   * the interface texts of the page language (feature 072), passed to the literal rendering.
+   */
   private static List<Map<String, Object>> propertyRows(
       Model model,
       Resource root,
@@ -667,7 +685,8 @@ public final class HtmlView {
       TenantConfiguration.MapSettings mapSettings,
       Set<String> geometryIris,
       Statement mapTarget,
-      String mapGeoJson) {
+      String mapGeoJson,
+      InterfaceTexts texts) {
     List<Map<String, Object>> rows = new ArrayList<>();
     for (Statement statement : model.listStatements(root, null, (RDFNode) null).toList()) {
       if (statement.getPredicate().equals(RDF.type)) {
@@ -691,7 +710,8 @@ public final class HtmlView {
               mapSettings,
               geometryIris,
               mapTarget,
-              mapGeoJson));
+              mapGeoJson,
+              texts));
       rows.add(row);
     }
     return rows;
@@ -709,7 +729,8 @@ public final class HtmlView {
       TenantConfiguration.MapSettings mapSettings,
       Set<String> geometryIris,
       Statement mapTarget,
-      String mapGeoJson) {
+      String mapGeoJson,
+      InterfaceTexts texts) {
     List<Map<String, Object>> views = new ArrayList<>();
     Map<String, Object> view = new LinkedHashMap<>();
     // Every key is always present (null when unused): SpEL map access fails on absent keys.
@@ -724,11 +745,13 @@ public final class HtmlView {
     RDFNode value = statement.getObject();
     if (value.isLiteral()) {
       // FR-HTML-06 (feature 031): the tenant's rendering rules, then the shipped defaults, decide
-      // the text of a literal; no matching rule keeps the lexical form, as before.
+      // the text of a literal; no matching rule keeps the lexical form, as before. Feature 072
+      // (FR-HTML-12, phase 2): the boolean renderer's yes/no are the interface texts of the page
+      // language.
       view.put(
           "text",
           DataDrivenRendering.render(
-              value.asLiteral(), statement.getPredicate().getURI(), renderRules, prefixes));
+              value.asLiteral(), statement.getPredicate().getURI(), renderRules, prefixes, texts));
       // FR-HTML-07 (feature 032): a geometry value gets a server-written link to the tenant's map
       // viewer next to its text. The link is built on the literal's lexical form, not on the
       // rendered text, so a rendering rule never changes the geometry the viewer receives. The
@@ -783,7 +806,8 @@ public final class HtmlView {
                 mapSettings,
                 geometryIris,
                 mapTarget,
-                mapGeoJson));
+                mapGeoJson,
+                texts));
       }
     }
     views.add(view);
@@ -1033,6 +1057,32 @@ public final class HtmlView {
   }
 
   /**
+   * The status banner of a withdrawn or ended resource with the current interface texts (the base
+   * bundle): the overload of before feature 072, kept so existing call sites render exactly as
+   * before. See the full overload for the contract.
+   */
+  static Map<String, Object> statusBanner(
+      Model model,
+      Resource root,
+      List<String> priority,
+      VocabularyLabels vocabularyLabels,
+      Map<String, String> prefixes,
+      TenantConfiguration.RenderRules renderRules,
+      TenantConfiguration.WithdrawnStatus withdrawnStatus,
+      Function<String, String> successorDocumentUrl) {
+    return statusBanner(
+        model,
+        root,
+        priority,
+        vocabularyLabels,
+        prefixes,
+        renderRules,
+        withdrawnStatus,
+        successorDocumentUrl,
+        InterfaceTexts.defaults());
+  }
+
+  /**
    * The status banner of a withdrawn or ended resource (FR-URI-09, feature 060, phase 2, ADR 0088;
    * shared per subject since feature 068, phase 3, so a hash-URI document shows each withdrawn
    * term's status and successor with the term): the values of the tenant's status predicates on
@@ -1045,6 +1095,11 @@ public final class HtmlView {
    * successor's own URI, mapped through {@code successorDocumentUrl} when a mapper is given
    * (feature 068, phase 3: the successor's document URL); a mapper that returns {@code null} keeps
    * the raw URI.
+   *
+   * <p>Feature 072 (FR-HTML-12, phase 2, ADR 0100): {@code texts} are the interface texts of the
+   * negotiated page language — the boolean renderer's yes/no inside a literal status value, and the
+   * banner's own labels, carried on the banner model as {@code statusLabel} and {@code
+   * successorLabel} for the templates. A {@code null} {@code texts} keeps the base-bundle words.
    */
   static Map<String, Object> statusBanner(
       Model model,
@@ -1054,7 +1109,9 @@ public final class HtmlView {
       Map<String, String> prefixes,
       TenantConfiguration.RenderRules renderRules,
       TenantConfiguration.WithdrawnStatus withdrawnStatus,
-      Function<String, String> successorDocumentUrl) {
+      Function<String, String> successorDocumentUrl,
+      InterfaceTexts texts) {
+    InterfaceTexts effectiveTexts = texts != null ? texts : InterfaceTexts.defaults();
     Set<String> statusIris = new HashSet<>();
     for (String predicate : withdrawnStatus.statusPredicates()) {
       String iri = expandPredicate(prefixes, predicate);
@@ -1076,7 +1133,8 @@ public final class HtmlView {
         if (value.isLiteral()) {
           status.put(
               "text",
-              DataDrivenRendering.render(value.asLiteral(), predicate, renderRules, prefixes));
+              DataDrivenRendering.render(
+                  value.asLiteral(), predicate, renderRules, prefixes, effectiveTexts));
         } else if (value.isURIResource()) {
           status.put(
               "text", labelOf(model, value.asResource(), priority, vocabularyLabels, prefixes));
@@ -1111,6 +1169,11 @@ public final class HtmlView {
     Map<String, Object> banner = new LinkedHashMap<>();
     banner.put("statuses", statuses);
     banner.put("successor", successor);
+    // Feature 072 (FR-HTML-12, phase 2, ADR 0100): the banner's own labels follow the page
+    // language too; the templates render them where the fixed words "Status:" and "Successor:"
+    // stood, so the base-bundle words keep the page byte-identical.
+    banner.put("statusLabel", effectiveTexts.text(InterfaceTexts.STATUS_LABEL));
+    banner.put("successorLabel", effectiveTexts.text(InterfaceTexts.SUCCESSOR_LABEL));
     return banner;
   }
 

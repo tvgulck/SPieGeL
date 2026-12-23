@@ -807,8 +807,12 @@ public class DocumentEndpointHandler {
     // lists every fragment in the description with its label, each linking to its own URI — the
     // anchor in the same document. Any other mode, a list page and a description without
     // fragments give an empty list, so those pages are unchanged. Feature 068 (phase 3): each
-    // withdrawn term also carries its status and successor with it.
-    view.put("fragments", list == null ? fragmentsOf(model, rootUri, documentUri) : List.of());
+    // withdrawn term also carries its status and successor with it. Feature 072 (FR-HTML-12,
+    // phase 2): the per-term banner's texts follow the same negotiated page language as the rest
+    // of the page.
+    view.put(
+        "fragments",
+        list == null ? fragmentsOf(model, rootUri, documentUri, language.language()) : List.of());
     List<Map<String, String>> distributionAlternates = new ArrayList<>();
     List<String> distributionLinkHeaders = new ArrayList<>();
     for (Map<String, Object> distribution : distributions) {
@@ -907,12 +911,19 @@ public class DocumentEndpointHandler {
    * term's status shows with the term, not only in the document-level description. The banner is
    * {@code null} when the term carries no status triple, in which case the template renders nothing
    * extra and the page stays byte-identical.
+   *
+   * <p>Feature 072 (FR-HTML-12, phase 2, ADR 0100): {@code pageLang} is the negotiated page
+   * language of the request; the per-term banner's interface texts (the boolean yes/no inside a
+   * literal status and the status and successor labels) resolve from it, exactly like the
+   * document-level banner of {@link HtmlView#of}.
    */
-  private List<Map<String, Object>> fragmentsOf(Model model, String rootUri, String documentUri) {
+  private List<Map<String, Object>> fragmentsOf(
+      Model model, String rootUri, String documentUri, String pageLang) {
     if (!EndpointConfiguration.DESCRIBES_DOCUMENT_AND_FRAGMENTS.equals(endpoint.describes())) {
       return List.of();
     }
     String prefix = documentUri + "#";
+    InterfaceTexts texts = InterfaceTexts.of(pageLang);
     List<Map<String, Object>> fragments = new ArrayList<>();
     for (Resource subject : model.listSubjects().toList()) {
       if (!subject.isURIResource() || subject.getURI().equals(rootUri)) {
@@ -935,7 +946,8 @@ public class DocumentEndpointHandler {
                 tenant.prefixes(),
                 tenant.renderRules(),
                 tenant.withdrawnStatus(),
-                this::successorDocumentUrl));
+                this::successorDocumentUrl,
+                texts));
         fragments.add(fragment);
       }
     }
