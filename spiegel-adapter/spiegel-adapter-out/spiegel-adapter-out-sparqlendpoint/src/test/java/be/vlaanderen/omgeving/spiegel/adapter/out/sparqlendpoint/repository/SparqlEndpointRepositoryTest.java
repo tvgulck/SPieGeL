@@ -5,7 +5,10 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import be.vlaanderen.omgeving.spiegel.adapter.out.sparqlendpoint.service.ListQueries;
 import be.vlaanderen.omgeving.spiegel.adapter.out.sparqlendpoint.service.QueryCatalog;
+import be.vlaanderen.omgeving.spiegel.model.Profile;
 import be.vlaanderen.omgeving.spiegel.model.SpResource;
+import be.vlaanderen.omgeving.spiegel.model.UserContext;
+import be.vlaanderen.omgeving.spiegel.model.exception.InvalidQueryBindingException;
 import be.vlaanderen.omgeving.spiegel.model.exception.SourceException;
 import be.vlaanderen.omgeving.spiegel.model.exception.SourceTimeoutException;
 import com.sun.net.httpserver.HttpServer;
@@ -17,6 +20,7 @@ import java.net.URI;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import org.apache.jena.datatypes.TypeMapper;
 import org.apache.jena.query.Dataset;
 import org.apache.jena.query.DatasetFactory;
@@ -24,12 +28,14 @@ import org.apache.jena.query.ParameterizedSparqlString;
 import org.apache.jena.query.Query;
 import org.apache.jena.query.QueryExecution;
 import org.apache.jena.query.QueryFactory;
+import org.apache.jena.query.QueryParseException;
 import org.apache.jena.query.QuerySolutionMap;
 import org.apache.jena.query.Syntax;
 import org.apache.jena.rdf.model.Model;
 import org.apache.jena.rdf.model.RDFNode;
 import org.apache.jena.rdf.model.Resource;
 import org.apache.jena.rdf.model.ResourceFactory;
+import org.apache.jena.sparql.ARQException;
 import org.apache.jena.vocabulary.RDF;
 import org.apache.jena.vocabulary.XSD;
 import org.junit.jupiter.api.AfterEach;
@@ -453,6 +459,50 @@ class SparqlEndpointRepositoryTest {
     String substituted = SparqlEndpointRepository.substituteBindings(query, bindings);
     assertThat(substituted).contains("\"x\\\" . ?s ?p ?o . #\"");
     assertThat(QueryFactory.create(substituted, Syntax.syntaxARQ).isConstructType()).isTrue();
+  }
+
+  @Test
+  void aPathValueWithAnIriBreakoutCharacterIsReportedAsAnInvalidQueryBinding() {
+    // Follow-up A5 of the feature 087 security review: a client path segment containing > is
+    // bound as an IRI term (variableTerm -> ResourceFactory.createResource, which does not itself
+    // refuse the character), and the parameterized substitution then refuses the term — Jena's
+    // injection guard. That is a client error, answered 400 invalid-request, not a failure of the
+    // data source, and the query is never parsed or run. Red-first: before the translation this
+    // surfaced as an untranslated ARQException, which the web layer answered with a 500.
+    SparqlEndpointRepository repository =
+        repository(URI.create("http://127.0.0.1:1/sparql"), Duration.ofSeconds(1));
+    SpResource resource = listResource(Map.of("concept", "https://data.example.org/id/foo>bar"));
+
+    assertThatThrownBy(
+            () ->
+                repository.findByResource(
+                    UserContext.of("test", Set.of()), resource, new Profile("describe")))
+        .isInstanceOf(InvalidQueryBindingException.class)
+        .hasCauseInstanceOf(ARQException.class);
+  }
+
+  @Test
+  void aMalformedServerTemplateIsNotTranslatedIntoAClientError() {
+    // Preservation: a parse failure of the trusted server-side query template is a server error,
+    // not a client error. The translation wraps only the binding step, so the parse failure stays
+    // a QueryParseException and is never mistaken for an unbindable request value.
+    QueryCatalog malformedTemplate =
+        (resource, profile) -> List.of("CONSTRUCT { ?s ?p } WHERE { ??? }");
+    SparqlEndpointRepository repository =
+        new SparqlEndpointRepository(
+            URI.create("http://127.0.0.1:1/sparql"),
+            null,
+            malformedTemplate,
+            Duration.ofSeconds(1));
+
+    assertThatThrownBy(
+            () ->
+                repository.findByResource(
+                    UserContext.of("test", Set.of()),
+                    listResource(Map.of()),
+                    new Profile("describe")))
+        .isInstanceOf(QueryParseException.class)
+        .isNotInstanceOf(InvalidQueryBindingException.class);
   }
 
   /**

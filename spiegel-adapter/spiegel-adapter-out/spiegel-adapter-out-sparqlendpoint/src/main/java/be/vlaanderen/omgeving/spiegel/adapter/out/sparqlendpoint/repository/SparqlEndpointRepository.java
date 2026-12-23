@@ -7,6 +7,7 @@ import be.vlaanderen.omgeving.spiegel.application.port.out.ResourceRepository;
 import be.vlaanderen.omgeving.spiegel.model.Profile;
 import be.vlaanderen.omgeving.spiegel.model.SpResource;
 import be.vlaanderen.omgeving.spiegel.model.UserContext;
+import be.vlaanderen.omgeving.spiegel.model.exception.InvalidQueryBindingException;
 import be.vlaanderen.omgeving.spiegel.model.exception.SourceException;
 import be.vlaanderen.omgeving.spiegel.model.exception.SourceTimeoutException;
 import java.net.URI;
@@ -30,6 +31,7 @@ import org.apache.jena.rdf.model.Model;
 import org.apache.jena.rdf.model.ModelFactory;
 import org.apache.jena.rdf.model.RDFNode;
 import org.apache.jena.rdf.model.ResourceFactory;
+import org.apache.jena.sparql.ARQException;
 import org.apache.jena.sparql.exec.http.QueryExecutionHTTP;
 import org.apache.jena.sparql.exec.http.QueryExecutionHTTPBuilder;
 import org.apache.jena.vocabulary.XSD;
@@ -305,7 +307,20 @@ public class SparqlEndpointRepository implements ResourceRepository {
     // The bindings are substituted into the template text before it is parsed, so that a bound
     // variable may also stand where the SPARQL grammar does not allow a variable, such as the
     // LIMIT and OFFSET of the list templates (ADR 0015, decision 7).
-    String substituted = substituteBindings(query, bindings);
+    String substituted;
+    try {
+      substituted = substituteBindings(query, bindings);
+    } catch (ARQException e) {
+      // The parameterized substitution refused a bound request value — Jena's injection guard,
+      // for example a > in a client path segment that is bound as an IRI term. The query is
+      // neither parsed nor run; the request cannot be honoured as sent, so this is a client error
+      // (400 invalid-request), not a failure of the data source (feature 087 review, follow-up
+      // A5). Only the binding step is wrapped: a malformed server-side template still fails at
+      // the parsing below as a QueryParseException (a server error), and a failure of the
+      // endpoint itself is still translated to a SourceException by the execute step.
+      throw new InvalidQueryBindingException(
+          "A value of the request could not be bound into the query.", e);
+    }
     Query parsedQuery = QueryFactory.create(substituted, Syntax.syntaxARQ);
     return executeConstructQuery(parsedQuery, new QuerySolutionMap(), accessLevel);
   }
