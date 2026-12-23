@@ -90,5 +90,6 @@ Use [`template.md`](template.md) for new records.
 | [0082](0082-cross-source-search.md) | Cross-source search merges several configured data sources in one request | Accepted |
 | [0083](0083-comunica-phase4.md) | The Comunica editor lists configured example queries and allows self-hosting the pinned build | Accepted |
 | [0084](0084-cache-refresh-phase2.md) | Cache refresh phase 2: retry with backoff and jitter, and refresh-ahead for the derived dataset statistics | Accepted |
+| [0085](0085-xml-source.md) | An XML file is published as Linked Data through a declarative XPath-to-predicate mapping | Accepted |
 | [0087](0087-front-page-refresh.md) | Cache refresh phase 3: background refresh of the front-page blocks and the portal discovery | Accepted |
 | [0090](0090-async-event-publisher.md) | Asynchronous event delivery with bounded retry, phase 2 of the event publisher | Accepted |

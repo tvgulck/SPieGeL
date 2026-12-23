@@ -177,6 +177,7 @@ nav:
       - 0082 Cross-source search merges several configured data sources in one request: adr/0082-cross-source-search.md
       - 0083 The Comunica editor lists configured example queries and allows self-hosting the pinned build: adr/0083-comunica-phase4.md
       - "0084 Cache refresh phase 2: retry with backoff and jitter, and refresh-ahead for the derived dataset statistics": adr/0084-cache-refresh-phase2.md
+      - 0085 An XML file is published as Linked Data through a declarative XPath-to-predicate mapping: adr/0085-xml-source.md
       - "0087 Cache refresh phase 3: background refresh of the front-page blocks and the portal discovery": adr/0087-front-page-refresh.md
       - 0090 Asynchronous event delivery with bounded retry, phase 2 of the event publisher: adr/0090-async-event-publisher.md
       - Template: adr/template.md
@@ -295,6 +296,8 @@ nav:
           - Specification: specs/055-comunica-phase4/spec.md
       - 056 Background cache refresh phase 2 — backoff with jitter, and refresh-ahead for the derived dataset statistics (NFR-PERF-02, phase 2):
           - Specification: specs/056-cache-refresh-phase2/spec.md
+      - 057 An XML file as a Linked Data source (FR-DS-02, phase 1):
+          - Specification: specs/057-xml-source/spec.md
       - 059 Background cache refresh phase 3 — the front-page blocks and the portal discovery (NFR-PERF-02, phase 3):
           - Specification: specs/059-front-page-refresh/spec.md
       - 062 Asynchronous event delivery with retry (FR-ES-01, phase 2 write side):
