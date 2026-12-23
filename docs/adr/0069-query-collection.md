@@ -1,0 +1,21 @@
+# 0069. A collection endpoint with its own query lists the query's results as a paged hydra:Collection
+
+- **Status:** Accepted (implemented in feature 042, branch `feature/042-query-collection`)
+- **Date:** 2026-12-23
+
+## Context
+
+FR-EP-06 requires a collection endpoint that offers a list of resources **not belonging to one subject**, unlike the paged lists of FR-RA-07, and [open question 45](../analysis/06-open-questions.md#architecture-and-operations) left three things open: whether a configured query selects the members, whether a client can filter and sort, and whether the collection reuses the pages and Hydra links of [ADR 0015](0015-paged-lists-as-resources.md). [ADR 0031](0031-configure-endpoints-by-kind.md) reserved the kind `collection` for this; feature 022 (FR-HTML-05) already uses that kind for a **subject-bound** collection — the `skos:member` members of one subject, configured with a resource template. A domain that wants to publish a list that is bound to no subject (all concepts of a scheme, all emissions of a year) had no way to do so by configuration alone.
+
+## Decision
+
+- A `collection` endpoint may carry its own SPARQL CONSTRUCT **`query`**, one component **appended at the END** of `EndpointProperties` and `EndpointConfiguration` per the insertion-position rule. When the query is set, the listing runs that query **instead of the member query** and the path has **no resource template**; when it is absent, the endpoint stays the subject-bound collection of feature 022, unchanged. The validator refuses a `query` on every other kind and waives the resource-template requirement only for a collection endpoint that carries one.
+- **A configured query selects the members** (open question 45, first point). The bootstrap registers the query in the query catalog as the queries of the endpoint's profile **`list`** (ADR 0032), winning over a profile `list` of the same endpoint, so the listing runs through the existing paged-list machinery: the query may use the paging variables of ADR 0015 (`?collection`, `?page`, `?pageSize` and the derived `?listLimit`, `?listOffset`, `?pageSizeLimit`, `?hasMoreLimit`, `?hasMoreOffset`), and `?resource` is bound to the request URI — there is no subject resource, so the request URI stands in for the `SpResource` and no `foaf:primaryTopic` is added. Like the configured profile queries of ADR 0032, the query is trusted tenant configuration and travels the query-catalog path.
+- **The collection reuses the pages and Hydra links of ADR 0015** (open question 45, third point): `?_page=N` picks the page, the answer is the page graph rendered as a `hydra:Collection` at the list URI (the request URI plus the canonical `_page` parameter, the bare request URI on the first page) with its `hydra:PartialCollectionView`, and the store's has-more marker is consumed into `hydra:next`. Caching and entity tags follow ADR 0020 with a per-page key (`list:_page=N`), and the alternate and `Content-Location` URLs carry the page parameter.
+- **No client-side filtering or sorting** (open question 45, second point): the configured query alone decides what the collection contains. `_property` and `_inverse` do not apply; the only list parameter is `_page`, parsed by a new `ListRequest.ofPage` factory. `ListRequest` gains no record component, so the in-flight `_search` component of the search feature remains the only append to that record.
+
+## Consequences
+
+- Open question 45 is answered: a configured query selects the members, clients cannot filter or sort, and the collection reuses the paged-list machinery of ADR 0015. A domain publishes any query-driven list by configuration alone, next to its subject-bound collections, which keep working unchanged.
+- The query collection inherits the paged list's trade-offs: the tenant's query must emit the members as `hydra:member` triples on `?collection` and signal more rows with the has-more marker, exactly like the shipped list templates; a query that ignores the paging window returns the same first page under every `?_page=N`.
+- The first page's list URI is the bare request URI (no trailing `?`), so a query collection's canonical URI stays clean; pages after the first carry `_page=N` in every alternate link.

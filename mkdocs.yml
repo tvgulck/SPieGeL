@@ -161,6 +161,7 @@ nav:
       - 0066 HEAD responses carry the exact Content-Length of the GET: adr/0066-head-content-length.md
       - 0067 Blank nodes are published as stable Skolem genid IRIs, dereferenceable by configuration: adr/0067-genid-skolem.md
       - 0068 Keyword search within paged lists is a _search parameter, filtered in the list queries before paging: adr/0068-list-search.md
+      - 0069 A collection endpoint with its own query lists the query's results as a paged hydra:Collection: adr/0069-query-collection.md
       - 0070 A CSV file is published as Linked Data through a declarative column-to-predicate mapping: adr/0070-csv-source.md
       - 0071 Detected moves and removals are published through an outbound event-publisher port, with an optional HTTP POST: adr/0071-event-publisher.md
       - Template: adr/template.md
@@ -247,6 +248,8 @@ nav:
           - Specification: specs/040-genid-skolem/spec.md
       - 041 Keyword search within paged lists (FR-HTML-05 remainder):
           - Specification: specs/041-list-search/spec.md
+      - 042 A generic query-based collection endpoint (FR-EP-06):
+          - Specification: specs/042-query-collection/spec.md
       - 043 A CSV file as a Linked Data source (FR-DS-02, phase 1):
           - Specification: specs/043-csv-source/spec.md
       - 044 An outbound event publisher for detected moves and removals (FR-ES-01 phase 1, write side):
