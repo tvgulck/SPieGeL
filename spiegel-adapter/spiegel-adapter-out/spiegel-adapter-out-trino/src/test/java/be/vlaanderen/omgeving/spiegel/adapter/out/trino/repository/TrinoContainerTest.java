@@ -29,10 +29,11 @@ import org.testcontainers.utility.DockerImageName;
  * never starts a container and never pulls an image.
  *
  * <p>The test reads the {@code tpch.tiny.nation} table that ships with the {@code trinodb/trino}
- * image (the tpch connector is read-only, so no DDL is possible). The id column is {@code name}, a
- * {@code varchar}: the repository binds the placeholder values with {@code setString}, and Trino —
- * unlike PostgreSQL — does not implicitly compare a numeric column to a varchar parameter, so a
- * numeric id column would need an explicit cast that phase 1 does not generate.
+ * image (the tpch connector is read-only, so no DDL is possible). The first test looks up by the
+ * {@code varchar} {@code name} column, as phase 1 did; the second (feature 076, ADR 0104) looks up
+ * by the {@code bigint} {@code nationkey} column with its cast declared in the mapping — the
+ * repository then generates {@code CAST(? AS bigint)} and binds the value with {@code setLong},
+ * because Trino does not implicitly compare a numeric column to a varchar parameter.
  */
 @Testcontainers(disabledWithoutDocker = true)
 @EnabledIfSystemProperty(named = "spiegel.test.trino.testcontainers", matches = "true")
@@ -105,6 +106,61 @@ class TrinoContainerTest {
                 user,
                 new SpResource(
                     "https://example.org", "/id", "ATLANTIS", "document", Map.of(), null),
+                profile))
+        .isEmpty();
+  }
+
+  @Test
+  void aNumericIdColumnWithADeclaredCastAgainstARealTrino() {
+    // Feature 076 (ADR 0104): the id column is the bigint nationkey with its cast declared in the
+    // mapping. Verified during development against a locally run Trino 484 (no Docker here); this
+    // opt-in test pins the same scenario for a Docker-enabled build.
+    TrinoMapping mapping =
+        new TrinoMapping(
+            "tpch.tiny.nation",
+            "https://example.org/id/{nationkey}",
+            List.of(
+                new TrinoColumnMapping("nationkey", NS + "nationkey", XSD_INTEGER, null, false),
+                new TrinoColumnMapping("name", RDFS_LABEL, null, "en", false)),
+            List.of(new TrinoIdColumnCast("nationkey", "bigint")));
+    TrinoResourceRepository repository =
+        new TrinoResourceRepository(
+            TRINO.getJdbcUrl(),
+            mapping,
+            "key",
+            key -> Optional.of(TRINO.getUsername() + ":" + TRINO.getPassword()));
+
+    Optional<Graph> description =
+        repository.findByResource(
+            user,
+            new SpResource("https://example.org", "/id", "1", "document", Map.of(), null),
+            profile);
+
+    assertThat(description).isPresent();
+    Graph graph = description.get();
+    IRI subject = rdf.createIRI("https://example.org/id/1");
+    assertThat(
+            graph.contains(
+                subject, rdf.createIRI(RDFS_LABEL), rdf.createLiteral("ARGENTINA", "en")))
+        .isTrue();
+    assertThat(
+            graph.contains(
+                subject,
+                rdf.createIRI(NS + "nationkey"),
+                rdf.createLiteral("1", rdf.createIRI(XSD_INTEGER))))
+        .isTrue();
+
+    // An absent id, and a value that cannot have the declared type, are not found.
+    assertThat(
+            repository.findByResource(
+                user,
+                new SpResource("https://example.org", "/id", "999", "document", Map.of(), null),
+                profile))
+        .isEmpty();
+    assertThat(
+            repository.findByResource(
+                user,
+                new SpResource("https://example.org", "/id", "abc", "document", Map.of(), null),
                 profile))
         .isEmpty();
   }

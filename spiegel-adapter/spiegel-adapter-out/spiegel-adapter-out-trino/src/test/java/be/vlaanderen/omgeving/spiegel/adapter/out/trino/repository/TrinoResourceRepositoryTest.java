@@ -339,4 +339,240 @@ class TrinoResourceRepositoryTest {
         .isTrue();
     assertThat(graph.size()).isEqualTo(1);
   }
+
+  // Feature 076 (ADR 0104): explicit, mapping-declared casts for numeric id columns.
+
+  private static void createNations() throws SQLException {
+    try (Connection connection = DriverManager.getConnection(URL);
+        Statement statement = connection.createStatement()) {
+      statement.execute("DROP TABLE IF EXISTS nations");
+      statement.execute("CREATE TABLE nations (id BIGINT, name VARCHAR(100))");
+      statement.execute("INSERT INTO nations (id, name) VALUES (1, 'Argentinie')");
+      statement.execute("INSERT INTO nations (id, name) VALUES (2, 'Belgie')");
+    }
+  }
+
+  private static TrinoMapping nationsMapping() {
+    return new TrinoMapping(
+        "nations",
+        "https://example.org/id/{id}",
+        List.of(
+            new TrinoColumnMapping("id", NS + "id", XSD_INTEGER, null, false),
+            new TrinoColumnMapping("name", RDFS_LABEL, null, "nl", false)),
+        List.of(new TrinoIdColumnCast("id", "bigint")));
+  }
+
+  @Test
+  void aNumericIdWithADeclaredCastYieldsTheMappedTriples() throws SQLException {
+    createNations();
+    TrinoResourceRepository repository = repository(nationsMapping());
+
+    Optional<Graph> description = repository.findByResource(user, resource("1"), profile);
+
+    assertThat(description).isPresent();
+    Graph graph = description.get();
+    IRI subject = rdf.createIRI("https://example.org/id/1");
+    assertThat(
+            graph.contains(
+                subject, rdf.createIRI(RDFS_LABEL), rdf.createLiteral("Argentinie", "nl")))
+        .isTrue();
+    assertThat(
+            graph.contains(
+                subject,
+                rdf.createIRI(NS + "id"),
+                rdf.createLiteral("1", rdf.createIRI(XSD_INTEGER))))
+        .isTrue();
+    assertThat(graph.size()).isEqualTo(2);
+
+    // The second row answers its own id; an absent id is not found.
+    assertThat(repository.findByResource(user, resource("2"), profile)).isPresent();
+    assertThat(repository.findByResource(user, resource("3"), profile)).isEmpty();
+  }
+
+  @Test
+  void aValueThatCannotHaveTheDeclaredCastTypeIsNotFound() throws SQLException {
+    createNations();
+    TrinoResourceRepository repository = repository(nationsMapping());
+
+    // No row can have these ids, so they are not found without querying, like an IRI outside the
+    // template — not a query failure.
+    assertThat(repository.findByResource(user, resource("abc"), profile)).isEmpty();
+    assertThat(repository.findByResource(user, resource("1.5"), profile)).isEmpty();
+    assertThat(repository.findByResource(user, resource(""), profile)).isEmpty();
+  }
+
+  @Test
+  void theGeneratedSqlCarriesTheDeclaredCast() throws SQLException {
+    createNations();
+    TrinoResourceRepository repository = repository(nationsMapping());
+
+    assertThat(repository.selectSql())
+        .isEqualTo("SELECT id, name FROM nations WHERE id = CAST(? AS bigint)");
+    // The probe mirrors the cast comparison, so an unknown type or an incomparable column fails
+    // the boot instead of the first request.
+    assertThat(repository.probeSql())
+        .isEqualTo("SELECT id, name FROM nations WHERE id = CAST(NULL AS bigint) AND 1 = 0");
+  }
+
+  @Test
+  void aMappingWithoutCastsGeneratesTheExactSqlOfPhase1() {
+    TrinoMapping mapping = mapping("countries", TEMPLATE);
+    assertThat(mapping.idColumnCasts()).isEmpty();
+
+    TrinoResourceRepository repository = repository(mapping);
+
+    assertThat(repository.selectSql())
+        .isEqualTo("SELECT code, name, population, note FROM countries WHERE code = ?");
+    assertThat(repository.probeSql())
+        .isEqualTo("SELECT code, name, population, note FROM countries WHERE 1 = 0");
+  }
+
+  @Test
+  void aCastAppliesToItsOwnIdColumnOnly() throws SQLException {
+    try (Connection connection = DriverManager.getConnection(URL);
+        Statement statement = connection.createStatement()) {
+      statement.execute("DROP TABLE IF EXISTS mixed");
+      statement.execute("CREATE TABLE mixed (code VARCHAR(10), id BIGINT, name VARCHAR(100))");
+      statement.execute("INSERT INTO mixed (code, id, name) VALUES ('BE', 1, 'Belgie')");
+    }
+    TrinoResourceRepository repository =
+        repository(
+            new TrinoMapping(
+                "mixed",
+                "https://example.org/id/{code}/n/{id}",
+                List.of(new TrinoColumnMapping("name", RDFS_LABEL, null, null, false)),
+                List.of(new TrinoIdColumnCast("id", "bigint"))));
+
+    // The uncast id column keeps its bare parameter; only the cast column gains the cast.
+    assertThat(repository.selectSql())
+        .isEqualTo("SELECT code, id, name FROM mixed WHERE code = ? AND id = CAST(? AS bigint)");
+
+    assertThat(
+            repository.findByResource(
+                user,
+                new SpResource("https://example.org", "/id/BE/n", "1", "document", Map.of(), null),
+                profile))
+        .isPresent();
+    // A value that cannot have the declared type of the cast column is not found.
+    assertThat(
+            repository.findByResource(
+                user,
+                new SpResource("https://example.org", "/id/BE/n", "x", "document", Map.of(), null),
+                profile))
+        .isEmpty();
+  }
+
+  @Test
+  void aDecimalCastLooksUpANumericIdAndNormalisesTheType() throws SQLException {
+    try (Connection connection = DriverManager.getConnection(URL);
+        Statement statement = connection.createStatement()) {
+      statement.execute("DROP TABLE IF EXISTS prices");
+      statement.execute("CREATE TABLE prices (id DECIMAL(10,2), label VARCHAR(100))");
+      statement.execute("INSERT INTO prices (id, label) VALUES (10.50, 'Half')");
+    }
+    TrinoResourceRepository repository =
+        repository(
+            new TrinoMapping(
+                "prices",
+                "https://example.org/id/{id}",
+                List.of(new TrinoColumnMapping("label", NS + "label", null, null, false)),
+                List.of(new TrinoIdColumnCast("id", "DECIMAL(10, 2)"))));
+
+    // The declared type is inlined normalised (lowercase, no whitespace), built from validated
+    // parts only.
+    assertThat(repository.selectSql())
+        .isEqualTo("SELECT id, label FROM prices WHERE id = CAST(? AS decimal(10,2))");
+
+    assertThat(repository.findByResource(user, resource("10.50"), profile)).isPresent();
+    assertThat(repository.findByResource(user, resource("11.00"), profile)).isEmpty();
+  }
+
+  @Test
+  void anInvalidCastConfigurationFailsFast() {
+    // A cast for a column that is not an id column of the subject-template.
+    assertThatThrownBy(
+            () ->
+                repository(
+                    new TrinoMapping(
+                        "countries",
+                        TEMPLATE,
+                        COLUMNS,
+                        List.of(new TrinoIdColumnCast("name", "bigint")))))
+        .isInstanceOf(SourceException.class)
+        .hasMessageContaining("not an id column");
+
+    // A duplicate cast for the same id column.
+    assertThatThrownBy(
+            () ->
+                repository(
+                    new TrinoMapping(
+                        "countries",
+                        TEMPLATE,
+                        COLUMNS,
+                        List.of(
+                            new TrinoIdColumnCast("code", "bigint"),
+                            new TrinoIdColumnCast("code", "integer")))))
+        .isInstanceOf(SourceException.class)
+        .hasMessageContaining("several casts");
+
+    // A cast column that is not a valid identifier.
+    assertThatThrownBy(
+            () ->
+                repository(
+                    new TrinoMapping(
+                        "countries",
+                        TEMPLATE,
+                        COLUMNS,
+                        List.of(new TrinoIdColumnCast("co-de", "bigint")))))
+        .isInstanceOf(SourceException.class)
+        .hasMessageContaining("no valid column name");
+
+    // A missing type.
+    assertThatThrownBy(
+            () ->
+                repository(
+                    new TrinoMapping(
+                        "countries",
+                        TEMPLATE,
+                        COLUMNS,
+                        List.of(new TrinoIdColumnCast("code", "  ")))))
+        .isInstanceOf(SourceException.class)
+        .hasMessageContaining("no SQL type");
+
+    // A type outside the validated shape — inlined into the SQL only after validation.
+    assertThatThrownBy(
+            () ->
+                repository(
+                    new TrinoMapping(
+                        "countries",
+                        TEMPLATE,
+                        COLUMNS,
+                        List.of(new TrinoIdColumnCast("code", "bigint; DROP TABLE countries")))))
+        .isInstanceOf(SourceException.class)
+        .hasMessageContaining("invalid SQL type");
+
+    // A type outside the supported numeric types.
+    assertThatThrownBy(
+            () ->
+                repository(
+                    new TrinoMapping(
+                        "countries",
+                        TEMPLATE,
+                        COLUMNS,
+                        List.of(new TrinoIdColumnCast("code", "varchar")))))
+        .isInstanceOf(SourceException.class)
+        .hasMessageContaining("unsupported SQL type");
+
+    // Parameters on a type that takes none.
+    assertThatThrownBy(
+            () ->
+                repository(
+                    new TrinoMapping(
+                        "countries",
+                        TEMPLATE,
+                        COLUMNS,
+                        List.of(new TrinoIdColumnCast("code", "bigint(5)")))))
+        .isInstanceOf(SourceException.class)
+        .hasMessageContaining("takes none");
+  }
 }

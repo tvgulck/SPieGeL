@@ -8,14 +8,18 @@ import be.vlaanderen.omgeving.spiegel.model.SpResource;
 import be.vlaanderen.omgeving.spiegel.model.UserContext;
 import be.vlaanderen.omgeving.spiegel.model.exception.SourceException;
 import io.micrometer.core.instrument.MeterRegistry;
+import java.math.BigDecimal;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
 import java.util.Optional;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -59,6 +63,22 @@ import org.apache.commons.rdf.simple.SimpleRDF;
  * usually fully qualified ({@code catalog.schema.table}), which the identifier validation accepts
  * part by part.
  *
+ * <p>Since feature 076 (ADR 0104) an id column may declare an explicit cast in the mapping ({@link
+ * TrinoIdColumnCast}): a numeric id column is no longer string-comparable only. The declared SQL
+ * type serves two purposes from one declaration — the lookup SQL compares the column to {@code
+ * CAST(? AS <type>)} instead of a bare {@code ?}, and the placeholder value is bound with the
+ * matching JDBC setter instead of {@code setString}, so a numeric id is no longer bound as varchar.
+ * A placeholder value that cannot have the declared type matches no row and answers {@link
+ * Optional#empty()} without querying, the same not-found as an IRI outside the template. The cast
+ * types are validated at construction (an id column of the subject-template only, no duplicates, a
+ * supported numeric type), and when at least one cast is declared the boot-time probe mirrors the
+ * cast comparisons with {@code NULL} parameters, so an unknown type or a column the cast cannot be
+ * compared with fails the boot instead of the first request. Without declared casts the generated
+ * SQL and the binding are exactly those of feature 049. The parameter-side cast and the typed
+ * binding were verified against a real Trino 484 during development: a bare {@code = ?} with {@code
+ * setString} fails there ({@code Cannot apply operator: bigint = varchar}), the explicit cast
+ * answers the lookup.
+ *
  * <p>The lookup SQL is standard SQL, so the unit tests run against plain H2 in-memory. The Trino
  * dialect differences that phase 1 does not verify against a real Trino (only the opt-in
  * Testcontainers test does): the textual representation {@link ResultSet#getString(int)} returns
@@ -71,13 +91,37 @@ public class TrinoResourceRepository implements ResourceRepository, AutoCloseabl
   private static final Pattern PLACEHOLDER = Pattern.compile("\\{([^}]+)\\}");
   private static final Pattern IDENTIFIER = Pattern.compile("[A-Za-z_][A-Za-z0-9_]*");
 
+  /**
+   * The shape of a declared cast type (feature 076, ADR 0104): a single word with an optional
+   * parenthesised list of numeric parameters, e.g. {@code bigint} or {@code decimal(10,2)}. The
+   * type is inlined into the SQL only in its normalised form after this validation and the
+   * supported-type check below (trusted configuration, no injection).
+   */
+  private static final Pattern SQL_TYPE =
+      Pattern.compile("[A-Za-z][A-Za-z0-9_]*(\\([0-9]+(\\s*,\\s*[0-9]+)*\\))?");
+
+  /**
+   * The supported cast types (feature 076, ADR 0104): the numeric SQL types a numeric id column
+   * declares, each with its JDBC binding. Other types are a later phase.
+   */
+  private static final List<String> CAST_TYPES =
+      List.of("tinyint", "smallint", "integer", "bigint", "real", "double", "decimal", "numeric");
+
   private final TrinoConnectionPool pool;
   private final List<TrinoColumnMapping> columns;
   private final List<String> literals;
   private final List<String> idColumns;
+  private final Map<String, IdColumnCast> idColumnCasts;
   private final String selectSql;
+  private final String probeSql;
   private final List<Integer> valueIndexes;
   private final RDF rdf = new SimpleRDF();
+
+  /**
+   * A validated id-column cast (feature 076, ADR 0104): the normalised SQL type inlined into the
+   * generated SQL, and the base type that selects the JDBC binding of the placeholder value.
+   */
+  private record IdColumnCast(String sqlType, String baseType) {}
 
   /**
    * Validates the mapping against the database and prepares the lookup query, with the {@link
@@ -168,6 +212,7 @@ public class TrinoResourceRepository implements ResourceRepository, AutoCloseabl
     this.literals = new ArrayList<>();
     this.idColumns = new ArrayList<>();
     parseTemplate(template, literals, idColumns);
+    this.idColumnCasts = validateCasts(mapping.idColumnCasts(), idColumns);
 
     // The SELECT list: the id columns plus every mapped column, each once, in order.
     LinkedHashSet<String> selectColumns = new LinkedHashSet<>(idColumns);
@@ -190,7 +235,7 @@ public class TrinoResourceRepository implements ResourceRepository, AutoCloseabl
       if (where.length() > 0) {
         where.append(" AND ");
       }
-      where.append(idColumn).append(" = ?");
+      where.append(idColumn).append(" = ").append(lookupParameter(idColumn));
     }
     this.selectSql = "SELECT " + selectCsv + " FROM " + table + " WHERE " + where;
 
@@ -199,7 +244,7 @@ public class TrinoResourceRepository implements ResourceRepository, AutoCloseabl
     // database or wrong credentials fail here, at boot.
     this.pool =
         new TrinoConnectionPool(jdbcUrl, credentialKey, secretStore, poolConfig, meterRegistry);
-    String probeSql = "SELECT " + selectCsv + " FROM " + table + " WHERE 1 = 0";
+    this.probeSql = probeSql(selectCsv, table);
     try (Connection connection = pool.getConnection();
         Statement statement = connection.createStatement();
         ResultSet probe = statement.executeQuery(probeSql)) {
@@ -264,6 +309,132 @@ public class TrinoResourceRepository implements ResourceRepository, AutoCloseabl
   }
 
   /**
+   * Validates the declared id-column casts (feature 076, ADR 0104) and indexes them by id column.
+   * Fails fast on a cast for a column that is not an id column of the subject-template, on a
+   * duplicate cast, and on an invalid or unsupported SQL type.
+   */
+  private static Map<String, IdColumnCast> validateCasts(
+      List<TrinoIdColumnCast> casts, List<String> idColumns) {
+    Map<String, IdColumnCast> validated = new LinkedHashMap<>();
+    for (TrinoIdColumnCast cast : casts) {
+      String column = cast.column();
+      if (column == null || !IDENTIFIER.matcher(column).matches()) {
+        throw new SourceException(
+            "A trino id-column cast has no valid column name: " + column, null);
+      }
+      if (!idColumns.contains(column)) {
+        throw new SourceException(
+            "The trino mapping declares a cast for column "
+                + column
+                + " which is not an id column of the subject-template.",
+            null);
+      }
+      if (validated.containsKey(column)) {
+        throw new SourceException(
+            "The trino mapping declares several casts for id column " + column + ".", null);
+      }
+      validated.put(column, validatedType(column, cast.type()));
+    }
+    return validated;
+  }
+
+  /**
+   * Validates one declared cast type and returns it normalised (lowercase, no whitespace), so the
+   * SQL inlines only a type built from validated parts. The type must match the {@link #SQL_TYPE}
+   * shape, name a supported numeric type, and carry parameters only when the type takes them.
+   */
+  private static IdColumnCast validatedType(String column, String type) {
+    if (type == null || type.isBlank()) {
+      throw new SourceException(
+          "The trino id-column cast for " + column + " has no SQL type.", null);
+    }
+    if (!SQL_TYPE.matcher(type).matches()) {
+      throw new SourceException(
+          "The trino id-column cast for "
+              + column
+              + " has an invalid SQL type: "
+              + type
+              + "; expected a single word with optional numeric parameters, e.g. bigint or"
+              + " decimal(10,2).",
+          null);
+    }
+    String normalised = type.toLowerCase(Locale.ROOT).replaceAll("\\s+", "");
+    int parenthesis = normalised.indexOf('(');
+    String baseType = parenthesis < 0 ? normalised : normalised.substring(0, parenthesis);
+    if (!CAST_TYPES.contains(baseType)) {
+      throw new SourceException(
+          "The trino id-column cast for "
+              + column
+              + " has an unsupported SQL type: "
+              + type
+              + "; supported types are "
+              + String.join(", ", CAST_TYPES)
+              + ".",
+          null);
+    }
+    if (parenthesis >= 0 && !baseType.equals("decimal") && !baseType.equals("numeric")) {
+      throw new SourceException(
+          "The trino id-column cast for "
+              + column
+              + " declares parameters on a type that takes none: "
+              + type
+              + ".",
+          null);
+    }
+    return new IdColumnCast(normalised, baseType);
+  }
+
+  /**
+   * The right-hand side of one id-column comparison in the lookup SQL: a bare {@code ?} as in
+   * feature 049, or {@code CAST(? AS <type>)} when the id column declares a cast (feature 076, ADR
+   * 0104).
+   */
+  private String lookupParameter(String idColumn) {
+    IdColumnCast cast = idColumnCasts.get(idColumn);
+    return cast == null ? "?" : "CAST(? AS " + cast.sqlType() + ")";
+  }
+
+  /**
+   * The boot-time probe SQL. Without declared casts it is exactly the probe of feature 049. With
+   * declared casts it also mirrors each cast comparison with a {@code NULL} parameter, so an
+   * unknown type or a column the cast cannot be compared with fails the boot instead of the first
+   * request (feature 076, ADR 0104).
+   */
+  private String probeSql(String selectCsv, String table) {
+    if (idColumnCasts.isEmpty()) {
+      return "SELECT " + selectCsv + " FROM " + table + " WHERE 1 = 0";
+    }
+    StringBuilder where = new StringBuilder();
+    for (String idColumn : idColumns) {
+      IdColumnCast cast = idColumnCasts.get(idColumn);
+      if (cast == null) {
+        continue;
+      }
+      if (where.length() > 0) {
+        where.append(" AND ");
+      }
+      where.append(idColumn).append(" = CAST(NULL AS ").append(cast.sqlType()).append(")");
+    }
+    return "SELECT " + selectCsv + " FROM " + table + " WHERE " + where + " AND 1 = 0";
+  }
+
+  /**
+   * The generated lookup SQL; package-private so the module's tests can pin the generated cast
+   * (feature 076, ADR 0104).
+   */
+  String selectSql() {
+    return selectSql;
+  }
+
+  /**
+   * The generated boot-time probe SQL; package-private so the module's tests can pin it (feature
+   * 076, ADR 0104).
+   */
+  String probeSql() {
+    return probeSql;
+  }
+
+  /**
    * Matches a resource IRI against the subject-template and returns the placeholder values in
    * order, or {@code null} when the IRI does not match. Each placeholder value runs up to the next
    * literal part; the first match wins, so a template whose literal parts repeat is ambiguous by
@@ -307,10 +478,21 @@ public class TrinoResourceRepository implements ResourceRepository, AutoCloseabl
     if (values == null) {
       return Optional.empty();
     }
+    // Feature 076 (ADR 0104): a placeholder value that cannot have the declared cast type matches
+    // no row, so the id is not found without querying — the same not-found as an IRI outside the
+    // template. Without a declared cast the value stays the string of feature 049.
+    Object[] parameters = new Object[values.size()];
+    for (int i = 0; i < values.size(); i++) {
+      IdColumnCast cast = idColumnCasts.get(idColumns.get(i));
+      parameters[i] = cast == null ? values.get(i) : parse(values.get(i), cast.baseType());
+      if (parameters[i] == null) {
+        return Optional.empty();
+      }
+    }
     try (Connection connection = pool.getConnection();
         PreparedStatement statement = connection.prepareStatement(selectSql)) {
-      for (int i = 0; i < values.size(); i++) {
-        statement.setString(i + 1, values.get(i));
+      for (int i = 0; i < parameters.length; i++) {
+        bind(statement, i + 1, parameters[i]);
       }
       try (ResultSet result = statement.executeQuery()) {
         Graph graph = rdf.createGraph();
@@ -353,5 +535,66 @@ public class TrinoResourceRepository implements ResourceRepository, AutoCloseabl
       return rdf.createLiteral(value, rdf.createIRI(mapping.datatype()));
     }
     return rdf.createLiteral(value);
+  }
+
+  /**
+   * Parses a placeholder value to the Java type of the declared cast (feature 076, ADR 0104), or
+   * answers {@code null} when the value cannot have that type — the caller then answers not found
+   * without querying. The database's own cast remains the final arbiter; this parse is the
+   * first-line filter that keeps a malformed id a 404 instead of a query failure.
+   */
+  private static Object parse(String value, String baseType) {
+    try {
+      return switch (baseType) {
+        case "tinyint" -> Byte.valueOf(value);
+        case "smallint" -> Short.valueOf(value);
+        case "integer" -> Integer.valueOf(value);
+        case "bigint" -> Long.valueOf(value);
+        case "real" -> finiteFloat(value);
+        case "double" -> finiteDouble(value);
+        case "decimal", "numeric" -> new BigDecimal(value);
+        default ->
+            throw new IllegalStateException("No binding for the declared cast type: " + baseType);
+      };
+    } catch (NumberFormatException exception) {
+      return null;
+    }
+  }
+
+  /** Parses a {@code real} value; a non-finite value (NaN, Infinity) has no row to match. */
+  private static Float finiteFloat(String value) {
+    float parsed = Float.parseFloat(value);
+    return Float.isFinite(parsed) ? parsed : null;
+  }
+
+  /** Parses a {@code double} value; a non-finite value (NaN, Infinity) has no row to match. */
+  private static Double finiteDouble(String value) {
+    double parsed = Double.parseDouble(value);
+    return Double.isFinite(parsed) ? parsed : null;
+  }
+
+  /**
+   * Binds one lookup parameter (feature 076, ADR 0104): the typed value of a declared cast with the
+   * matching JDBC setter, or the string with {@code setString} exactly as in feature 049.
+   */
+  private static void bind(PreparedStatement statement, int index, Object value)
+      throws SQLException {
+    if (value instanceof Long longValue) {
+      statement.setLong(index, longValue);
+    } else if (value instanceof Integer integerValue) {
+      statement.setInt(index, integerValue);
+    } else if (value instanceof Short shortValue) {
+      statement.setShort(index, shortValue);
+    } else if (value instanceof Byte byteValue) {
+      statement.setByte(index, byteValue);
+    } else if (value instanceof Float floatValue) {
+      statement.setFloat(index, floatValue);
+    } else if (value instanceof Double doubleValue) {
+      statement.setDouble(index, doubleValue);
+    } else if (value instanceof BigDecimal decimalValue) {
+      statement.setBigDecimal(index, decimalValue);
+    } else {
+      statement.setString(index, (String) value);
+    }
   }
 }
