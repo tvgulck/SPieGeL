@@ -14,7 +14,7 @@ class ConfigurationValidatorTest {
 
   private static final DataSourceProperties SPARQL_STORE =
       new DataSourceProperties(
-          "sparql", URI.create("https://example.org/sparql"), null, null, null);
+          "sparql", URI.create("https://example.org/sparql"), null, null, null, null);
 
   private static EndpointProperties redirect(String path, String location) {
     return new EndpointProperties(Kind.REDIRECT, path, location, 303, null, null, null, null, null);
@@ -137,7 +137,8 @@ class ConfigurationValidatorTest {
             URI.create("https://example.org/sparql"),
             null,
             null,
-            Map.of("NOT_A_LEVEL", "some-key"));
+            Map.of("NOT_A_LEVEL", "some-key"),
+            null);
     SpiegelProperties props =
         new SpiegelProperties(
             Map.of("store", storeWithBadLevel),
@@ -156,7 +157,8 @@ class ConfigurationValidatorTest {
             URI.create("https://example.org/sparql"),
             "default-key",
             null,
-            Map.of("INTERNAL", "internal-key"));
+            Map.of("INTERNAL", "internal-key"),
+            null);
     SpiegelProperties props =
         new SpiegelProperties(
             Map.of("store", storeWithLevel), Map.of("example", tenant(Map.of())), List.of(), null);
@@ -638,5 +640,73 @@ class ConfigurationValidatorTest {
     assertThat(tenant(Map.of()).imageProperties()).isEmpty();
     assertThat(tenant(Map.of()).imageHosts()).isEmpty();
     assertThat(tenant(Map.of()).imageUrlTemplate()).isNull();
+  }
+
+  private static SpiegelProperties propertiesWithDataSource(DataSourceProperties dataSource) {
+    return new SpiegelProperties(
+        Map.of("store", dataSource), Map.of("example", tenant(Map.of())), List.of(), null);
+  }
+
+  private static DataSourceProperties csvStore(DataSourceProperties.CsvMapping mapping) {
+    return new DataSourceProperties(
+        "csv", URI.create("classpath:/store.csv"), null, null, null, mapping);
+  }
+
+  @Test
+  void csvDataSourceWithAValidMappingIsAccepted() {
+    DataSourceProperties.CsvMapping mapping =
+        new DataSourceProperties.CsvMapping(
+            "https://example.org/id/{code}",
+            List.of(
+                new DataSourceProperties.ColumnMapping(
+                    "code", "https://example.org/ns/code", null, null),
+                new DataSourceProperties.ColumnMapping(
+                    "name", "http://www.w3.org/2000/01/rdf-schema#label", null, "nl"),
+                new DataSourceProperties.ColumnMapping(
+                    "population",
+                    "https://example.org/ns/population",
+                    "http://www.w3.org/2001/XMLSchema#integer",
+                    null)));
+    assertThat(ConfigurationValidator.validate(propertiesWithDataSource(csvStore(mapping))))
+        .isEmpty();
+  }
+
+  @Test
+  void csvDataSourceWithoutMappingIsRefused() {
+    assertThat(ConfigurationValidator.validate(propertiesWithDataSource(csvStore(null))))
+        .anyMatch(v -> v.contains("kind csv requires a mapping"));
+  }
+
+  @Test
+  void csvMappingWithoutColumnsIsRefused() {
+    DataSourceProperties.CsvMapping mapping =
+        new DataSourceProperties.CsvMapping("https://example.org/id/{code}", List.of());
+    assertThat(ConfigurationValidator.validate(propertiesWithDataSource(csvStore(mapping))))
+        .anyMatch(v -> v.contains("no column mappings"));
+  }
+
+  @Test
+  void csvColumnWithoutPredicateIsRefused() {
+    DataSourceProperties.CsvMapping mapping =
+        new DataSourceProperties.CsvMapping(
+            "https://example.org/id/{code}",
+            List.of(new DataSourceProperties.ColumnMapping("code", null, null, null)));
+    assertThat(ConfigurationValidator.validate(propertiesWithDataSource(csvStore(mapping))))
+        .anyMatch(v -> v.contains("has no predicate"));
+  }
+
+  @Test
+  void csvColumnWithBothDatatypeAndLanguageIsRefused() {
+    DataSourceProperties.CsvMapping mapping =
+        new DataSourceProperties.CsvMapping(
+            "https://example.org/id/{code}",
+            List.of(
+                new DataSourceProperties.ColumnMapping(
+                    "code",
+                    "https://example.org/ns/code",
+                    "http://www.w3.org/2001/XMLSchema#integer",
+                    "nl")));
+    assertThat(ConfigurationValidator.validate(propertiesWithDataSource(csvStore(mapping))))
+        .anyMatch(v -> v.contains("both datatype and language"));
   }
 }

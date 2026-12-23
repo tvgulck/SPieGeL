@@ -69,6 +69,25 @@ spiegel:
       # level-credential-keys:
       #   INTERNAL: store-internal
       #   CONFIDENTIAL: store-confidential
+    # CSV file as a read-only Linked Data source (feature 043, FR-DS-02, phase 1). The file is
+    # read into memory at boot; url is a file path or a classpath: location. The subject-template
+    # renders the subject IRI of every row — {column} placeholders hold the cell values — and each
+    # column mapping turns a non-empty cell into a literal triple, optionally with a datatype or a
+    # language tag (never both). Point a tenant's default-data-source at this source to publish it.
+    # csv-store:
+    #   kind: csv
+    #   url: classpath:/data/csv-store.csv
+    #   mapping:
+    #     subject-template: "https://example.org/id/{code}"
+    #     columns:
+    #       - column: code
+    #         predicate: "https://example.org/ns/code"
+    #       - column: name
+    #         predicate: "http://www.w3.org/2000/01/rdf-schema#label"
+    #         language: en
+    #       - column: population
+    #         predicate: "https://example.org/ns/population"
+    #         datatype: "http://www.w3.org/2001/XMLSchema#integer"
   tenants:
     omgeving:
       base: https://data.omgeving.vlaanderen.be

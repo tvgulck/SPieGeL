@@ -1,5 +1,6 @@
 package be.vlaanderen.omgeving.spiegel.health;
 
+import be.vlaanderen.omgeving.spiegel.adapter.out.csv.CsvTable;
 import be.vlaanderen.omgeving.spiegel.config.DataSourceProperties;
 import be.vlaanderen.omgeving.spiegel.config.SpiegelProperties;
 import java.net.http.HttpClient;
@@ -16,8 +17,9 @@ import org.springframework.boot.health.contributor.HealthIndicator;
 /**
  * A health indicator that really checks the configured data sources (NFR-OPS-04): for every data
  * source of kind {@code sparql} it sends an {@code ASK} query with a short time-out and reports the
- * source by name in the details. The overall status is {@code UP} when every source answers and
- * {@code DOWN} otherwise, so the platform's probes see a failing store.
+ * source by name in the details; for kind {@code csv} (feature 043, FR-DS-02) it reads the CSV
+ * file, like the repository does at boot. The overall status is {@code UP} when every source
+ * answers and {@code DOWN} otherwise, so the platform's probes see a failing store.
  */
 public class DataSourceHealthIndicator implements HealthIndicator {
 
@@ -43,6 +45,17 @@ public class DataSourceHealthIndicator implements HealthIndicator {
     for (Map.Entry<String, DataSourceProperties> entry : dataSources.entrySet()) {
       String name = entry.getKey();
       DataSourceProperties dataSource = entry.getValue();
+      if ("csv".equals(dataSource.kind())) {
+        try {
+          CsvTable.load(dataSource.url());
+          details.put(name, "UP");
+        } catch (Exception exception) {
+          up = false;
+          // The store's raw message stays out of the health response (FR-4, AC-4.2).
+          details.put(name, "DOWN");
+        }
+        continue;
+      }
       if (!"sparql".equals(dataSource.kind())) {
         details.put(name, "unsupported kind: " + dataSource.kind());
         up = false;

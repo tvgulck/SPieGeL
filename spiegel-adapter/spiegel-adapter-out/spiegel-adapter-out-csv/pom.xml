@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+
+    <parent>
+        <groupId>be.vlaanderen.omgeving.spiegel</groupId>
+        <artifactId>spiegel-adapter-out</artifactId>
+        <version>0.1.1-SNAPSHOT</version>
+    </parent>
+
+    <artifactId>spiegel-adapter-out-csv</artifactId>
+    <name>SPieGeL :: CSV adapter</name>
+    <description>ResourceRepository over a read-only CSV file with a declarative column-to-predicate mapping (FR-DS-02).</description>
+
+    <dependencies>
+        <dependency>
+            <groupId>be.vlaanderen.omgeving.spiegel</groupId>
+            <artifactId>spiegel-application</artifactId>
+            <version>${project.version}</version>
+        </dependency>
+
+        <!-- External: aligned with the commons-csv that Apache Jena 6.2 brings in transitively
+             (jena-base), so the enforcer's dependency convergence rule holds. commons-io is
+             excluded like the parent pom does for jena-arq, and pinned to the project's version. -->
+        <dependency>
+            <groupId>org.apache.commons</groupId>
+            <artifactId>commons-csv</artifactId>
+            <version>1.14.1</version>
+            <exclusions>
+                <exclusion>
+                    <groupId>commons-io</groupId>
+                    <artifactId>commons-io</artifactId>
+                </exclusion>
+            </exclusions>
+        </dependency>
+        <dependency>
+            <groupId>commons-io</groupId>
+            <artifactId>commons-io</artifactId>
+            <version>2.22.0</version>
+        </dependency>
+    </dependencies>
+
+</project>

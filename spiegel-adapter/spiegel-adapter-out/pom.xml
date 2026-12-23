@@ -17,5 +17,6 @@
     <module>spiegel-adapter-out-sparqlendpoint</module>
     <module>spiegel-adapter-out-virtuoso</module>
     <module>spiegel-adapter-out-elastic</module>
+    <module>spiegel-adapter-out-csv</module>
   </modules>
 </project>

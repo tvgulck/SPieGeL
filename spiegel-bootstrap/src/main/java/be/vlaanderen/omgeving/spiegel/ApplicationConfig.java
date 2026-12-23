@@ -4,6 +4,8 @@ import be.vlaanderen.omgeving.spiegel.adapter.in.rest.configuration.DeploymentIn
 import be.vlaanderen.omgeving.spiegel.adapter.in.rest.configuration.EndpointConfiguration;
 import be.vlaanderen.omgeving.spiegel.adapter.in.rest.configuration.TenantConfiguration;
 import be.vlaanderen.omgeving.spiegel.adapter.in.rest.configuration.WebAdapterConfiguration;
+import be.vlaanderen.omgeving.spiegel.adapter.out.csv.repository.CsvColumnMapping;
+import be.vlaanderen.omgeving.spiegel.adapter.out.csv.repository.CsvResourceRepository;
 import be.vlaanderen.omgeving.spiegel.adapter.out.sparqlendpoint.repository.SparqlEndpointRepository;
 import be.vlaanderen.omgeving.spiegel.adapter.out.sparqlendpoint.repository.SparqlQueryPort;
 import be.vlaanderen.omgeving.spiegel.adapter.out.sparqlendpoint.repository.SparqlSearchPort;
@@ -625,6 +627,9 @@ public class ApplicationConfig {
       QueryCatalog queryCatalog,
       be.vlaanderen.omgeving.spiegel.application.port.out.SecretStore secretStore) {
     DataSourceProperties dataSource = defaultDataSource();
+    if ("csv".equals(dataSource.kind())) {
+      return csvRepository(dataSource);
+    }
     return new SparqlEndpointRepository(
         dataSource.url(),
         null,
@@ -633,6 +638,29 @@ public class ApplicationConfig {
         dataSource.levelCredentialKeys(),
         dataSource.credentialKey(),
         secretStore);
+  }
+
+  /**
+   * Maps the YAML mapping of a {@code csv} data source (feature 043, FR-DS-02) to the CSV adapter's
+   * own configuration type (ADR 0028, decision 4) and builds its repository. The file is read into
+   * memory here, at boot: a missing or unreadable file fails the boot.
+   */
+  private static CsvResourceRepository csvRepository(DataSourceProperties dataSource) {
+    DataSourceProperties.CsvMapping mapping = dataSource.mapping();
+    String subjectTemplate = mapping != null ? mapping.subjectTemplate() : null;
+    List<CsvColumnMapping> columns =
+        mapping == null
+            ? List.of()
+            : mapping.columns().stream()
+                .map(
+                    column ->
+                        new CsvColumnMapping(
+                            column.column(),
+                            column.predicate(),
+                            column.datatype(),
+                            column.language()))
+                .toList();
+    return new CsvResourceRepository(dataSource.url(), subjectTemplate, columns);
   }
 
   /**

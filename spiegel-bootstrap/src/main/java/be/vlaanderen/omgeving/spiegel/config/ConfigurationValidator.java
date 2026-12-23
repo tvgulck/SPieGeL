@@ -89,13 +89,16 @@ public class ConfigurationValidator {
     }
     dataSources.forEach(
         (name, dataSource) -> {
-          if (!"sparql".equals(dataSource.kind())) {
+          if (!"sparql".equals(dataSource.kind()) && !"csv".equals(dataSource.kind())) {
             violations.add(
                 "data source '"
                     + name
                     + "' has unsupported kind '"
                     + dataSource.kind()
-                    + "': only 'sparql' is supported in feature 001");
+                    + "': only 'sparql' and 'csv' are supported");
+          }
+          if ("csv".equals(dataSource.kind())) {
+            validateCsvMapping(name, dataSource, violations);
           }
           if (dataSource.levelCredentialKeys() != null) {
             for (String level : dataSource.levelCredentialKeys().keySet()) {
@@ -119,6 +122,45 @@ public class ConfigurationValidator {
     tenants.forEach(
         (tenantName, tenant) -> validateTenant(tenantName, tenant, dataSources, violations));
     return violations;
+  }
+
+  /**
+   * Validates the column-to-predicate mapping of a {@code csv} data source (feature 043, FR-DS-02):
+   * a subject template and at least one column mapping, each with a column and a predicate, and a
+   * literal that is either typed or language-tagged, never both.
+   */
+  private static void validateCsvMapping(
+      String name, DataSourceProperties dataSource, List<String> violations) {
+    String prefix = "data source '" + name + "': ";
+    DataSourceProperties.CsvMapping mapping = dataSource.mapping();
+    if (mapping == null) {
+      violations.add(prefix + "kind csv requires a mapping (FR-DS-02)");
+      return;
+    }
+    if (mapping.subjectTemplate() == null || mapping.subjectTemplate().isBlank()) {
+      violations.add(prefix + "the csv mapping has no subject-template (FR-DS-02)");
+    }
+    if (mapping.columns().isEmpty()) {
+      violations.add(prefix + "the csv mapping has no column mappings (FR-DS-02)");
+    }
+    for (DataSourceProperties.ColumnMapping column : mapping.columns()) {
+      if (column.column() == null || column.column().isBlank()) {
+        violations.add(prefix + "a csv column mapping has no column (FR-DS-02)");
+      }
+      if (column.predicate() == null || column.predicate().isBlank()) {
+        violations.add(prefix + "csv column '" + column.column() + "' has no predicate (FR-DS-02)");
+      }
+      if (column.datatype() != null
+          && !column.datatype().isBlank()
+          && column.language() != null
+          && !column.language().isBlank()) {
+        violations.add(
+            prefix
+                + "csv column '"
+                + column.column()
+                + "' has both datatype and language (FR-DS-02)");
+      }
+    }
   }
 
   private static String prefix0(String prefix, String tenantName) {
