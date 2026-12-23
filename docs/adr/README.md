@@ -93,6 +93,6 @@ Use [`template.md`](template.md) for new records.
 | [0085](0085-xml-source.md) | An XML file is published as Linked Data through a declarative XPath-to-predicate mapping | Accepted |
 | [0086](0086-maps-geometries-crs.md) | All geometry types and coordinate reference systems on the map island | Accepted |
 | [0087](0087-front-page-refresh.md) | Cache refresh phase 3: background refresh of the front-page blocks and the portal discovery | Accepted |
-| [0088](0088-withdrawn-resources.md) | A withdrawn or ended resource keeps its description, with a status banner and a successor link | Accepted |
+| [0088](0088-withdrawn-resources.md) | A withdrawn or ended resource keeps its description, with a status banner and a successor link | Accepted (amends [0038](0038-moves-and-removals-are-data-on-the-resource-answered-with-301-and-410.md)) |
 | [0089](0089-hash-uri-fragments.md) | Hash URIs phase 2 — a document with all its fragments, found by the start of their URI | Accepted |
 | [0090](0090-async-event-publisher.md) | Asynchronous event delivery with bounded retry, phase 2 of the event publisher | Accepted |
