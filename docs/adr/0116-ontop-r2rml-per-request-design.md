@@ -1,0 +1,126 @@
+# 0116. An Ontop source is a SPARQL data source like any other; the per-request route is verified, not rebuilt
+
+- **Status:** Proposed
+- **Date:** 2026-12-23
+
+## Context
+
+[ADR 0009](0009-ontop-for-relational-sources.md) decided that a relational source that must be
+current is translated per request by Ontop with R2RML mappings, that Ontop runs as a **separate
+service with its own SPARQL endpoint**, and that SPieGeL configures it as a named data source
+(FR-DS-01) and reads it through its SPARQL adapter, like a triple store. [ADR
+0080](0080-direct-file-and-jdbc-sources-in-spiegel.md) amended ADR 0009 without reversing it: the
+direct file and JDBC sources (kinds `csv`, `json`, `postgresql`, `trino`, `xml`) serve resource
+descriptions and the application's own lookups only, and a tenant that needs full SPARQL over
+relational data still needs Ontop or materialisation. FR-DS-02 (priority C, phase "later") carries
+the requirement; [open question 28](../analysis/06-open-questions.md#architecture-and-operations)
+is answered by both ADRs except for which sources need currentness to the second.
+
+None of the Ontop route has been realised. No configuration, deployment descriptor or test in the
+repository mentions Ontop; the routes that exist in code are the SPARQL stores and the direct
+sources of ADR 0080. ADR 0009 also left three points explicitly open that a feature must settle
+before a tenant can depend on the route:
+
+- **The prototype.** ADR 0009's consequences require confirming, before a tenant depends on it, how
+  far Ontop supports named graphs (from `rr:graphMap`), property paths for hierarchies (FR-HTML-05)
+  and `DESCRIBE`. Where it does not, the tenant materialises instead.
+- **Access levels.** ADR 0009, decision 4 puts one named data source per access level, each with its
+  own database account. An Ontop endpoint holds one JDBC account, so each level needs its own Ontop
+  endpoint. The current wiring, however, routes per endpoint, not per level:
+  `DataSourceProperties.levelCredentialKeys` varies the credentials on one source URL (FR-AC-03),
+  and the routing repository selects a repository by `tenant:endpointPath` only (ADR 0029, feature
+  073). Nothing today selects a data source by the caller's access level.
+- **The graph-permissions declaration.** [ADR 0011](0011-query-policy.md), decisions 6 and 7 let
+  each data source declare whether it enforces graph permissions and refuse a source without them
+  that serves several levels. That declaration is not implemented in `DataSourceProperties` or in
+  the validator; the rule exists only as ADR text.
+
+Forces that shape the design:
+
+- ADR 0009's consequences state that the core and the data source port do not change and that a
+  relational source is a configuration matter: an Ontop service, a mapping and a named data source.
+  Every place that switches on the data source kind today (`ConfigurationValidator`,
+  `ApplicationConfig.repositoryOf`, the `/sparql` bindings, the search ports, the dataset metadata
+  access point, the health indicator) already treats `kind: sparql` as "a SPARQL 1.1 Protocol
+  endpoint", which is exactly what an Ontop endpoint is.
+- A distinct kind `ontop` would touch every one of those switches, invite drift between them, and
+  contradict "like a triple store" without adding behaviour the `sparql` kind does not already give.
+- Every SPARQL query against an Ontop source becomes SQL against the source database (ADR 0009).
+  The bounds that protect the database are the per-data-source timeout and result ceiling (ADR 0011,
+  decision 9; NFR-OPS-02) and the description cache (NFR-OPS-03). Unlike the direct JDBC sources
+  ([ADR 0091](0091-postgres-connection-pooling.md), [ADR
+  0092](0092-trino-connection-pooling.md)) there is no SPieGeL-side connection pool to configure:
+  the pooling lives in the Ontop service.
+- Keyword search (FR-SRCH-01) uses the store's full-text index; an Ontop source has none (ADR 0009,
+  consequences).
+
+## Decision
+
+1. **An Ontop source is declared as an ordinary data source of kind `sparql`.** Its `url` is the
+   SPARQL endpoint of the Ontop service; `credential-key`, `level-credential-keys` and `timeout`
+   have exactly the meaning they have for a store. There is no kind `ontop`, no
+   `spiegel-adapter-out-ontop` module and no change to the `ResourceRepository` port, to
+   `DataSourceProperties` or to the validator's kind list. The R2RML mapping, the JDBC connection
+   and the database account are configuration of the Ontop service, outside SPieGeL; SPieGeL never
+   sees the mapping and never translates SPARQL into SQL itself. This realises ADR 0009, decision 1
+   and keeps its decision 3 intact for the translation route.
+2. **One Ontop endpoint per access level, one named data source per level; the first phase serves
+   one level per source.** Because an Ontop endpoint holds one JDBC account, the per-level
+   separation of ADR 0009, decision 4 is realised by deploying one Ontop endpoint per level — its
+   account reads only what that level may see, through views or row-level security — and declaring
+   each as its own named data source. An Ontop source enforces no graph permissions at the SPARQL
+   level, so under ADR 0011, decisions 6 and 7 it serves exactly one access level. Feature 088
+   therefore scopes to sources that serve a single level (typically `PUBLIC`); routing a caller's
+   level to that level's data source, which the current per-endpoint wiring does not do, is an
+   explicit later phase and not part of this feature.
+3. **The query policy of ADR 0011 applies unchanged.** A `/sparql` endpoint may name an Ontop data
+   source (ADR 0009, decision 5, as amended by [ADR 0031](0031-configure-endpoints-by-kind.md));
+   callers' queries are checked like on any store by the existing `QueryPolicy` of the web adapter
+   (allowed forms `SELECT`, `CONSTRUCT`, `ASK`, `DESCRIBE`; `SERVICE` and updates refused), and the
+   per-data-source timeout and result ceiling bound the SQL each query generates. Query templates
+   are not checked at runtime; they must stay within the SPARQL subset Ontop supports, and that is
+   guarded by tests, not by runtime checks. SPieGeL never rewrites a query (ADR 0011, decision 8);
+   the SPARQL-to-SQL rewriting happens inside the Ontop service.
+4. **The prototype ADR 0009 requires is part of the feature, not a predecessor.** Feature 088
+   includes an integration-test suite that runs against a real Ontop service (the pinned official
+   Docker image, over a small relational database with an example R2RML mapping) and executes
+   SPieGeL's shipped default queries and representative `/sparql` queries through the existing
+   `SparqlEndpointRepository` and `SparqlQueryPort`. The suite pins down named graphs (`rr:graphMap`),
+   property paths (FR-HTML-05), `DESCRIBE`, `CONSTRUCT` and `ASK`, and its results are recorded as a
+   compatibility matrix in the feature's spec. A tenant whose needs exceed the matrix materialises
+   instead (ADR 0009); the matrix, not optimism, decides.
+5. **Deployment and operator documentation complete the route.** The local development environment
+   gains an optional Ontop service with an example mapping and database (`compose.yaml`), the
+   commented `application.yml` gains an example data source that points at it, and a new operator
+   document describes how to deploy one Ontop service per access level, how to mount the R2RML
+   mapping and the database credentials, how to declare the data source in the YAML configuration,
+   and the limitations: no full-text search (FR-SRCH-01 needs a store), no federation with a store
+   (`SERVICE` is refused), the query subset of the compatibility matrix, and one service to deploy,
+   monitor and keep up to date per source per level (ADR 0009, consequences).
+
+## Consequences
+
+- The translation route costs SPieGeL no new code on the reading side: no module, no port, no
+  configuration record component. What the feature adds is verification (the integration suite and
+  the compatibility matrix), deployment support (compose, example configuration) and documentation.
+- Existing configurations are untouched: a deployment without an Ontop source behaves exactly as
+  before, and a `kind: sparql` source that happens to be an Ontop endpoint is indistinguishable from
+  a store in every kind switch.
+- The access-level rule of ADR 0009, decision 4 is honoured in deployment (one endpoint and one data
+  source per level) but not yet in routing: a tenant that needs several levels on relational data
+  cannot route per level today and must wait for the later phase named in decision 2, or
+  materialise.
+- The single-level rule currently rests on ADR text only: until the graph-permissions declaration of
+  ADR 0011, decisions 6 and 7 is implemented, nothing at boot validates that an Ontop source serves
+  one level. That validation is separate work; this ADR does not smuggle it in.
+- Every query on an Ontop source becomes SQL. The timeout, the result ceiling and the cache bound
+  the damage; the database's own capacity remains the operator's responsibility, and the Ontop
+  service needs its own monitoring and updates.
+- The compatibility matrix may show gaps in Ontop's SPARQL support (named graphs, property paths,
+  `DESCRIBE`). Each gap is a documented reason for a tenant to materialise instead; closing a gap
+  inside SPieGeL (for example by rewriting templates per source kind) would contradict ADR 0011,
+  decision 8 and is not proposed.
+- Keyword search over relational data still needs a materialised store or another search-oriented
+  source; an Ontop source adds no full-text index (FR-SRCH-01, ADR 0009 consequences).
+- Open question 28 remains open on which sources need currentness to the second; this feature
+  provides the translation route without settling that question.
