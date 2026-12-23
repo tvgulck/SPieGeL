@@ -47,6 +47,22 @@
             <version>2.3.232</version>
             <scope>test</scope>
         </dependency>
+
+        <!-- Test scope: opt-in integration test against a real PostgreSQL via Testcontainers.
+             Pinned explicitly; the test is skipped unless -Dspiegel.test.postgresql.testcontainers=true
+             is set and Docker is available, so the default build never starts a container. -->
+        <dependency>
+            <groupId>org.testcontainers</groupId>
+            <artifactId>testcontainers-postgresql</artifactId>
+            <version>2.0.5</version>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.testcontainers</groupId>
+            <artifactId>testcontainers-junit-jupiter</artifactId>
+            <version>2.0.5</version>
+            <scope>test</scope>
+        </dependency>
     </dependencies>
 
 </project>
