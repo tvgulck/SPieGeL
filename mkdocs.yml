@@ -87,6 +87,7 @@ nav:
           - Prez code review: analysis/04-landscape/prez-code-review.md
           - ELDA code review: analysis/04-landscape/elda-code-review.md
           - UniProt SPARQL service: analysis/04-landscape/uniprot-reference.md
+          - SPARQL editor library spike: analysis/04-landscape/sparql-editor-library-spike.md
       - Architecture:
           - Hexagonal design: analysis/05-architecture/hexagonal-design.md
           - Request flow: analysis/05-architecture/request-flow.md

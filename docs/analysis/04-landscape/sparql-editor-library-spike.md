@@ -1,6 +1,6 @@
 # SPARQL editor library spike (feature 096)
 
-This report records the isolated library spike that [ADR 0124](../adr/0124-sparql-editor-island-design.md), decision 4, and [spec 096](../specs/096-sparql-editor-island/spec.md) ("Library spike (gate)") require before any editor library may be pinned for the SPARQL editor island. It answers open question 37's library choice with measurements, not assumptions. The spike ran on **23 December 2026** against the post-089 mainline (`001-dereference-resource-as-rdf`, HEAD `a995f7b`, which includes feature 089, commit `d1962a9`).
+This report records the isolated library spike that [ADR 0124](../../adr/0124-sparql-editor-island-design.md), decision 4, and [spec 096](../../specs/096-sparql-editor-island/spec.md) ("Library spike (gate)") require before any editor library may be pinned for the SPARQL editor island. It answers open question 37's library choice with measurements, not assumptions. The spike ran on **23 December 2026** against the post-089 mainline (`001-dereference-resource-as-rdf`, HEAD `a995f7b`, which includes feature 089, commit `d1962a9`).
 
 **Summary recommendation: GO for CodeMirror 6, conditional on one of three measured CSP mitigations for its run-time style injection (shadow-root mounting preferred); NO-GO for pinned YASQE as the phase-1 library.** Details and evidence below; section 9 states the recommendation, section 10 the revalidation points, section 11 what remains *unverified*.
 
