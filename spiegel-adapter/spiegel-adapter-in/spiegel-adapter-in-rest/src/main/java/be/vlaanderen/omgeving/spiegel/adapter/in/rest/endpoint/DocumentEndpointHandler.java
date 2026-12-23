@@ -5,6 +5,7 @@ import be.vlaanderen.omgeving.spiegel.adapter.in.rest.configuration.EndpointConf
 import be.vlaanderen.omgeving.spiegel.adapter.in.rest.configuration.TenantConfiguration;
 import be.vlaanderen.omgeving.spiegel.adapter.in.rest.mapper.FramedJsonLdWriter;
 import be.vlaanderen.omgeving.spiegel.adapter.in.rest.mapper.RdfGraphToJenaMapper;
+import be.vlaanderen.omgeving.spiegel.adapter.in.rest.mapper.Skolemizer;
 import be.vlaanderen.omgeving.spiegel.adapter.in.rest.metrics.MetricsRecorder;
 import be.vlaanderen.omgeving.spiegel.adapter.in.rest.model.exception.HtmlErrorPages;
 import be.vlaanderen.omgeving.spiegel.adapter.in.rest.model.exception.InvalidRequestException;
@@ -192,6 +193,7 @@ public class DocumentEndpointHandler {
   private final ProfileNegotiator profileNegotiator = new ProfileNegotiator();
   private final LanguageNegotiator languageNegotiator = new LanguageNegotiator();
   private final RdfGraphToJenaMapper mapper = new RdfGraphToJenaMapper();
+  private final Skolemizer skolemizer;
   private final FramedJsonLdWriter framedJsonLd = new FramedJsonLdWriter();
   private final SpringTemplateEngine templateEngine;
   private final MetricsRecorder metrics;
@@ -214,6 +216,9 @@ public class DocumentEndpointHandler {
     this.entityTags = entityTags;
     this.templateEngine = templateEngine;
     this.metrics = metrics;
+    // FR-URI-04 (feature 040): blank nodes are published as the stable Skolem IRIs of the
+    // tenant's genid endpoint, when it configures one.
+    this.skolemizer = Skolemizer.of(tenant);
     // FR-HTML-11 (feature 027): the tenant's vocabulary extracts, parsed once and cached.
     this.vocabularyLabels = VocabularyLabels.load(tenant.labelSources());
     // Feature 030 (FR-HTML-05): the thesaurus hierarchy of concept scheme pages, on the tenant's
@@ -350,6 +355,10 @@ public class DocumentEndpointHandler {
       return goneResponse(request, spResource, removed, negotiation, profileSelection);
     }
     Model model = mapper.toJenaModel(graph);
+    // FR-URI-04 (feature 040): every blank node of the description is replaced by its stable
+    // Skolem IRI, in every format — the RDF serialisations and the HTML page rendered from the
+    // same model alike.
+    model = skolemizer.skolemize(model);
     if (model.contains(
         null,
         model.createProperty(GetResourceService.INCOMPLETE_PREDICATE),

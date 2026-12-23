@@ -271,8 +271,18 @@ spiegel:
           path: "/ns/{concept}"
           resource: "{base}/ns/{concept}"
           describes: document-and-fragments
-        # Skolem IRIs of published blank nodes are dereferenceable like any other resource
-        # (FR-URI-04).
+        # Skolem IRIs of published blank nodes (FR-URI-04, feature 040). This ordinary document
+        # endpoint does double duty, purely by configuration:
+        # - Its presence switches skolemization on: every blank node in the published RDF and
+        #   HTML of the document and collection endpoints is replaced by a stable Skolem IRI
+        #   of the form {base}/.well-known/genid/{id}, where id is the first 16 hex chars of
+        #   the SHA-256 of the blank node's triples within the result — so two identical
+        #   queries yield the same IRIs, whatever labels the store invents.
+        # - It makes those IRIs dereferenceable like any other resource: the id path variable
+        #   fills the resource template, so the endpoint's queries bind the full Skolem IRI
+        #   as ?resource (and the id as ?id). A store that holds the Skolem IRIs — published
+        #   by the loading chain — answers 200; an unknown id gets the 404 problem.
+        # Remove this endpoint and blank nodes are published as they are again.
         genid:
           kind: document
           path: "/.well-known/genid/{id}"
