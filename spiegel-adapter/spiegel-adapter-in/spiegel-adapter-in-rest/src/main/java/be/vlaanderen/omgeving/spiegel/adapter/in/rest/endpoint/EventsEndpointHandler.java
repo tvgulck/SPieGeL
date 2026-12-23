@@ -37,6 +37,13 @@ import org.thymeleaf.spring6.SpringTemplateEngine;
  * query, bounded by {@code max-events} and cached for the boot (NFR-OPS-03); a restart refreshes
  * the stream. Without a data source, or when the query fails, the stream reads as empty and the
  * HTML page says so. The page language is negotiated like any HTML page (feature 012).
+ *
+ * <p>Next to the {@code hydra:Collection} of feature 038, the RDF answer carries the LDES/TREE
+ * profile of feature 051 (ADR 0078), additively: the stream is also an {@code ldes:EventStream},
+ * its members are linked with {@code tree:member}, and a {@code tree:view} node reuses the Hydra
+ * page links as {@code tree:next}/{@code tree:previous}. The RDF stream is paged over the boot's
+ * cached events with {@code _page} (parsed like a query collection, feature 042) and the tenant's
+ * page size; the HTML page is unchanged and lists the boot's events whole.
  */
 public class EventsEndpointHandler {
 
@@ -101,7 +108,11 @@ public class EventsEndpointHandler {
       // among them the Content-Length of the GET body — and an empty body.
       return HeadContentLength.respond(response, request, html);
     }
-    Model model = eventsGraph(eventsUri);
+    // Feature 051 (ADR 0078): the RDF stream is paged over the boot's cached events — {@code
+    // _page=N} as on a query collection (feature 042), the tenant's page size — and carries the
+    // LDES/TREE profile. The HTML branch above is unchanged and ignores {@code _page}.
+    ListRequest list = ListRequest.ofPage(request);
+    Model model = eventsGraph(eventsUri, list);
     RdfFormat.Variant variant = negotiation.candidates().get(0);
     ResponseEntity.BodyBuilder response = ResponseEntity.ok().contentType(variant.mediaType());
     if (negotiation.byAccept()) {
@@ -207,24 +218,42 @@ public class EventsEndpointHandler {
   }
 
   /**
-   * The stream as RDF: a {@code hydra:Collection} at the endpoint's URI whose members are the
-   * events, each a {@code spiegel:Event} with its type ({@code spiegel:eventType}), its optional
-   * date ({@code dct:date}) and a link to the affected resource ({@code spiegel:about}). The event
-   * nodes are blank nodes: SPieGeL adds no triples about the affected resources themselves (ADR
-   * 0023, decision 3).
+   * One page of the stream as RDF: a {@code hydra:Collection} at the page's URI (the endpoint's URI
+   * plus the canonical {@code _page} parameter, the bare URI on the first page) whose members are
+   * the page's events, each a {@code spiegel:Event} with its type ({@code spiegel:eventType}), its
+   * optional date ({@code dct:date}) and a link to the affected resource ({@code spiegel:about}).
+   * The event nodes are blank nodes: SPieGeL adds no triples about the affected resources
+   * themselves (ADR 0023, decision 3). Next to the Hydra shape the page carries the LDES/TREE
+   * profile of feature 051 ({@link LdesTreePage}). The events are paged over the boot's cached list
+   * with the tenant's page size — the query itself still runs once per boot, bounded by {@code
+   * max-events}.
    */
-  private Model eventsGraph(String eventsUri) {
+  private Model eventsGraph(String eventsUri, ListRequest list) {
     Model model = ModelFactory.createDefaultModel();
     model.setNsPrefix("hydra", HydraListPage.NS);
     model.setNsPrefix("spiegel", SPIEGEL_NS);
     model.setNsPrefix("dct", DCTerms.getURI());
-    Resource collection = model.createResource(eventsUri);
+    model.setNsPrefix("ldes", LdesTreePage.LDES_NS);
+    model.setNsPrefix("tree", LdesTreePage.TREE_NS);
+    List<Map<String, String>> stream = eventsOf();
+    String collectionUri = list.uri(eventsUri);
+    Resource collection = model.createResource(collectionUri);
     model.add(collection, RDF.type, model.createResource(HydraListPage.NS + "Collection"));
+    // The page's slice of the boot's cached events, with the tenant's page size (feature 051); a
+    // page beyond the last event answers an empty page.
+    int pageSize = tenant.pageSize();
+    long from = (long) (list.page() - 1) * pageSize;
+    int to = (int) Math.min(from + pageSize, stream.size());
+    List<Map<String, String>> page =
+        from >= stream.size() ? List.of() : stream.subList((int) from, to);
+    boolean hasNext = to < stream.size();
     Property member = model.createProperty(HydraListPage.NS + "member");
     Property eventType = model.createProperty(SPIEGEL_NS + "eventType");
     Property about = model.createProperty(SPIEGEL_NS + "about");
-    for (Map<String, String> event : eventsOf()) {
+    List<Resource> members = new ArrayList<>();
+    for (Map<String, String> event : page) {
       Resource node = model.createResource();
+      members.add(node);
       model.add(collection, member, node);
       model.add(node, RDF.type, model.createResource(SPIEGEL_NS + "Event"));
       model.add(node, eventType, model.createLiteral(event.get("type")));
@@ -233,6 +262,11 @@ public class EventsEndpointHandler {
         model.add(node, DCTerms.date, model.createLiteral(event.get("date")));
       }
     }
+    boolean timestamped =
+        stream.stream()
+            .anyMatch(event -> event.get("date") != null && !event.get("date").isBlank());
+    LdesTreePage.render(
+        model, collectionUri, members, list, eventsUri, hasNext, !stream.isEmpty(), timestamped);
     return model;
   }
 }
