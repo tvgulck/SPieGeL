@@ -1,5 +1,6 @@
 package be.vlaanderen.omgeving.spiegel.adapter.out.json;
 
+import be.vlaanderen.omgeving.spiegel.filereader.SettingsResolution;
 import be.vlaanderen.omgeving.spiegel.model.exception.SourceException;
 
 /**
@@ -43,13 +44,12 @@ public record JsonReaderSettings(long streamThresholdBytes) {
    * Resolves the settings: the system property {@value #THRESHOLD_PROPERTY}, then the environment
    * variable {@value #THRESHOLD_ENV}, then the documented default. A value that is not a number of
    * bytes fails fast as a {@link SourceException}, like every other misconfiguration of a source.
+   * The property-then-environment chain is the shared {@link SettingsResolution} (feature 086, ADR
+   * 0114); the property names, the default and the parsing are this adapter's policy.
    */
   public static JsonReaderSettings resolve() {
-    String value = System.getProperty(THRESHOLD_PROPERTY);
-    if (value == null || value.isBlank()) {
-      value = System.getenv(THRESHOLD_ENV);
-    }
-    if (value == null || value.isBlank()) {
+    String value = SettingsResolution.resolve(THRESHOLD_PROPERTY, THRESHOLD_ENV);
+    if (value == null) {
       return defaults();
     }
     try {

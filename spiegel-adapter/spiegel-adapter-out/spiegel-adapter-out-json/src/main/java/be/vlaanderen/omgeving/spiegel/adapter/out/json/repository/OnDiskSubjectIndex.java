@@ -1,5 +1,7 @@
 package be.vlaanderen.omgeving.spiegel.adapter.out.json.repository;
 
+import be.vlaanderen.omgeving.spiegel.filereader.SettingsResolution;
+import be.vlaanderen.omgeving.spiegel.filereader.TempFiles;
 import be.vlaanderen.omgeving.spiegel.model.exception.SourceException;
 import java.io.DataInputStream;
 import java.io.IOException;
@@ -54,6 +56,10 @@ import java.util.UUID;
  * {@value #DEFAULT_INDEX_DIR_NAME} inside the system temporary directory. An unwritable directory
  * fails the boot of a streaming source as a {@link SourceException}; sources read in memory never
  * touch the index directory.
+ *
+ * <p>Feature 086 (ADR 0114) moves the settings-resolution chain to the shared {@link
+ * SettingsResolution} and the temporary-file hygiene to the shared {@link TempFiles}; the index
+ * format, the header pinning and the directory policy stay this class's own.
  */
 final class OnDiskSubjectIndex implements AutoCloseable {
 
@@ -186,7 +192,7 @@ final class OnDiskSubjectIndex implements AutoCloseable {
           adopted = adopt(candidate, header);
         } else if (!isLive(candidate)) {
           // A stale, corrupt or duplicate leftover that no live index of this JVM holds.
-          deleteQuietly(candidate);
+          TempFiles.deleteQuietly(candidate);
         }
       }
     } catch (IOException e) {
@@ -207,7 +213,7 @@ final class OnDiskSubjectIndex implements AutoCloseable {
     try {
       FileChannel channel = FileChannel.open(candidate, StandardOpenOption.READ);
       register(candidate);
-      candidate.toFile().deleteOnExit();
+      TempFiles.deleteOnExit(candidate);
       return new OnDiskSubjectIndex(
           candidate, channel, header.heads(), header.headerLength(), header.totalLength(), true);
     } catch (IOException e) {
@@ -246,7 +252,7 @@ final class OnDiskSubjectIndex implements AutoCloseable {
             headerLength,
             emptyHeads());
         register(path);
-        path.toFile().deleteOnExit();
+        TempFiles.deleteOnExit(path);
         OnDiskSubjectIndex index =
             new OnDiskSubjectIndex(path, channel, emptyHeads(), headerLength, headerLength, false);
         index.build =
@@ -415,11 +421,10 @@ final class OnDiskSubjectIndex implements AutoCloseable {
 
   /** The index directory: the system property, then the environment variable, then the default. */
   static Path indexDirectory() {
-    String configured = System.getProperty(INDEX_DIR_PROPERTY);
-    if (configured == null || configured.isBlank()) {
-      configured = System.getenv(INDEX_DIR_ENV);
-    }
-    if (configured == null || configured.isBlank()) {
+    // The property-then-environment chain is the shared SettingsResolution (feature 086, ADR
+    // 0114); the property names and the default directory are this index's policy.
+    String configured = SettingsResolution.resolve(INDEX_DIR_PROPERTY, INDEX_DIR_ENV);
+    if (configured == null) {
       return Path.of(System.getProperty("java.io.tmpdir"), DEFAULT_INDEX_DIR_NAME)
           .toAbsolutePath()
           .normalize();
@@ -584,14 +589,6 @@ final class OnDiskSubjectIndex implements AutoCloseable {
       return;
     }
     LIVE.remove(path);
-    deleteQuietly(path);
-  }
-
-  private static void deleteQuietly(Path path) {
-    try {
-      Files.deleteIfExists(path);
-    } catch (IOException e) {
-      // Ignored: the file is registered delete-on-exit.
-    }
+    TempFiles.deleteQuietly(path);
   }
 }

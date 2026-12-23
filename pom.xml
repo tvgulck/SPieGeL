@@ -40,6 +40,7 @@
   <modules>
     <module>spiegel-model</module>
     <module>spiegel-application</module>
+    <module>spiegel-filereader</module>
     <module>spiegel-adapter</module>
     <module>spiegel-bootstrap</module>
   </modules>

@@ -3,23 +3,20 @@ package be.vlaanderen.omgeving.spiegel.adapter.out.csv.repository;
 import be.vlaanderen.omgeving.spiegel.adapter.out.csv.CsvReader;
 import be.vlaanderen.omgeving.spiegel.adapter.out.csv.CsvTable;
 import be.vlaanderen.omgeving.spiegel.application.port.out.ResourceRepository;
+import be.vlaanderen.omgeving.spiegel.filereader.SourceReload;
+import be.vlaanderen.omgeving.spiegel.filereader.SourceValidation;
+import be.vlaanderen.omgeving.spiegel.filereader.SubjectTemplates;
 import be.vlaanderen.omgeving.spiegel.model.Profile;
 import be.vlaanderen.omgeving.spiegel.model.SpResource;
 import be.vlaanderen.omgeving.spiegel.model.UserContext;
 import be.vlaanderen.omgeving.spiegel.model.exception.SourceException;
-import java.io.IOException;
 import java.net.URI;
-import java.net.URISyntaxException;
-import java.nio.file.Files;
-import java.nio.file.Path;
 import java.nio.file.attribute.FileTime;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 import org.apache.commons.rdf.api.Graph;
 import org.apache.commons.rdf.api.IRI;
 import org.apache.commons.rdf.api.Literal;
@@ -56,17 +53,20 @@ import org.apache.commons.rdf.simple.SimpleRDF;
  * reload configured fails fast at boot. The reload machinery serves the in-memory index only: a
  * streamed source re-reads the file on every query anyway, so its content is always current and
  * {@code reloadSeconds} does not throttle it.
+ *
+ * <p>Feature 086 (ADR 0114) extracts the mechanism this class shared with the JSON mirror into the
+ * {@code spiegel-filereader} module: the reload policy lives in {@link SourceReload}, the IRI
+ * validation in {@link SourceValidation} and the subject-template rendering in {@link
+ * SubjectTemplates}. The CSV policies stay here: the row-count threshold, the re-streaming query
+ * mechanism and the module-local settings.
  */
 public class CsvResourceRepository implements ResourceRepository {
-
-  private static final Pattern PLACEHOLDER = Pattern.compile("\\{([^}]+)\\}");
 
   private final List<CsvColumnMapping> columns;
   private final URI url;
   private final String subjectTemplate;
-  private final Integer reloadSeconds;
   private final int maxInMemoryRows;
-  private final Path reloadPath;
+  private final SourceReload reload;
   private final RDF rdf = new SimpleRDF();
 
   /**
@@ -74,9 +74,6 @@ public class CsvResourceRepository implements ResourceRepository {
    * #maxInMemoryRows} and queries stream it (feature 065).
    */
   private volatile Map<String, List<Map<String, String>>> rowsBySubject;
-
-  private volatile FileTime lastModified;
-  private volatile long lastCheckNanos;
 
   /**
    * Loads the CSV file once and indexes its rows by rendered subject IRI; no reload (phase 1
@@ -137,21 +134,18 @@ public class CsvResourceRepository implements ResourceRepository {
       int maxInMemoryRows) {
     this.columns = columns != null ? List.copyOf(columns) : List.of();
     checkMappingIris(this.columns);
-    if (reloadSeconds != null && reloadSeconds < 0) {
-      throw new SourceException("The CSV data source has a negative reload-seconds.", null);
-    }
+    // Early, before the load, where the negative value was always refused.
+    SourceReload.checkReloadSeconds(reloadSeconds, "CSV");
     this.url = url;
     this.subjectTemplate = subjectTemplate;
-    this.reloadSeconds = reloadSeconds;
     this.maxInMemoryRows = maxInMemoryRows;
     // The load fails fast on a missing or unreadable file, before the template check below.
     CsvTable table = CsvTable.load(url, maxInMemoryRows);
     validateSubjectTemplate(table.header(), subjectTemplate);
     // Feature 065: a file above the threshold is not materialised; queries stream it (null index).
     this.rowsBySubject = table.materialised() ? indexRows(table, subjectTemplate) : null;
-    this.reloadPath = reloadSeconds != null ? reloadPath(url) : null;
-    this.lastModified = reloadPath != null ? stat(reloadPath) : null;
-    this.lastCheckNanos = System.nanoTime();
+    // Late, after the load, where the reload path was always resolved and statted.
+    this.reload = new SourceReload(url, reloadSeconds, "CSV");
   }
 
   /**
@@ -160,45 +154,8 @@ public class CsvResourceRepository implements ResourceRepository {
    */
   private static void checkMappingIris(List<CsvColumnMapping> columns) {
     for (CsvColumnMapping mapping : columns) {
-      checkIri(mapping.predicate(), "A CSV column mapping predicate");
-      checkIri(mapping.datatype(), "A CSV column mapping datatype");
-    }
-  }
-
-  private static void checkIri(String value, String what) {
-    if (value == null || value.isBlank()) {
-      return;
-    }
-    URI uri;
-    try {
-      uri = new URI(value);
-    } catch (URISyntaxException e) {
-      throw new SourceException(what + " '" + value + "' is not a valid IRI.", e);
-    }
-    if (!uri.isAbsolute()) {
-      throw new SourceException(what + " '" + value + "' is not an absolute IRI.", null);
-    }
-  }
-
-  /** The file to stat for the reload check; refuses a {@code classpath:} location (feature 050). */
-  private static Path reloadPath(URI url) {
-    try {
-      Path path = CsvTable.filePath(url);
-      if (path == null) {
-        throw new SourceException(
-            "Reload is not supported for a classpath: CSV data source; use a file path.", null);
-      }
-      return path;
-    } catch (IOException e) {
-      throw new SourceException("The CSV data source has an unsupported url scheme.", e);
-    }
-  }
-
-  private static FileTime stat(Path path) {
-    try {
-      return Files.getLastModifiedTime(path);
-    } catch (IOException e) {
-      throw new SourceException("The CSV data source could not be inspected.", e);
+      SourceValidation.checkIri(mapping.predicate(), "A CSV column mapping predicate");
+      SourceValidation.checkIri(mapping.datatype(), "A CSV column mapping datatype");
     }
   }
 
@@ -210,9 +167,7 @@ public class CsvResourceRepository implements ResourceRepository {
     if (subjectTemplate == null || subjectTemplate.isBlank()) {
       throw new SourceException("The CSV data source has no subject-template.", null);
     }
-    Matcher placeholders = PLACEHOLDER.matcher(subjectTemplate);
-    while (placeholders.find()) {
-      String name = placeholders.group(1);
+    for (String name : SubjectTemplates.placeholders(subjectTemplate)) {
       if (!header.contains(name)) {
         throw new SourceException(
             "The subject-template refers to unknown column {" + name + "}.", null);
@@ -230,16 +185,18 @@ public class CsvResourceRepository implements ResourceRepository {
     return index;
   }
 
-  /** Replaces every {@code {column}} placeholder of the template by the row's cell value. */
+  /**
+   * Replaces every {@code {column}} placeholder of the template by the row's cell value; an absent
+   * cell renders as the empty string. The rendering skeleton is the shared {@link SubjectTemplates}
+   * (feature 086, ADR 0114); the cell-value policy is CSV's own.
+   */
   static String render(String subjectTemplate, Map<String, String> row) {
-    Matcher matcher = PLACEHOLDER.matcher(subjectTemplate);
-    StringBuilder subject = new StringBuilder();
-    while (matcher.find()) {
-      String value = row.get(matcher.group(1));
-      matcher.appendReplacement(subject, Matcher.quoteReplacement(value != null ? value : ""));
-    }
-    matcher.appendTail(subject);
-    return subject.toString();
+    return SubjectTemplates.render(
+        subjectTemplate,
+        name -> {
+          String value = row.get(name);
+          return value != null ? value : "";
+        });
   }
 
   /**
@@ -247,22 +204,23 @@ public class CsvResourceRepository implements ResourceRepository {
    * when the file's modification time changed since the last check (feature 050); {@code null} when
    * the file is streamed per query (feature 065), in which case the reload machinery does not apply
    * — a streamed query reads the current file anyway. A failed reload propagates as a {@link
-   * SourceException} and is retried on the next check.
+   * SourceException} and is retried on the next check. The modification check itself is the shared
+   * {@link SourceReload} policy (feature 086, ADR 0114).
    */
   private Map<String, List<Map<String, String>>> currentIndex() {
     if (rowsBySubject == null) {
       return null;
     }
-    if (reloadSeconds == null) {
+    if (!reload.isEnabled()) {
       return rowsBySubject;
     }
     long now = System.nanoTime();
-    if (now - lastCheckNanos < reloadSeconds * 1_000_000_000L) {
+    if (!reload.isDue(now)) {
       return rowsBySubject;
     }
-    lastCheckNanos = now;
-    FileTime modified = stat(reloadPath);
-    if (modified.equals(lastModified)) {
+    reload.markChecked(now);
+    FileTime modified = reload.stat();
+    if (reload.isUnmodified(modified)) {
       return rowsBySubject;
     }
     CsvTable table = CsvTable.load(url, maxInMemoryRows);
@@ -271,7 +229,7 @@ public class CsvResourceRepository implements ResourceRepository {
     Map<String, List<Map<String, String>>> reloaded =
         table.materialised() ? indexRows(table, subjectTemplate) : null;
     rowsBySubject = reloaded;
-    lastModified = modified;
+    reload.updateLastModified(modified);
     return reloaded;
   }
 

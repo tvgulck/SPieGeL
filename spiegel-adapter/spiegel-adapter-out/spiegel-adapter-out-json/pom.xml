@@ -21,6 +21,15 @@
             <version>${project.version}</version>
         </dependency>
 
+        <!-- Shared reading semantics: source locations and classpath handling, the classpath
+             spool, the reload policy, the error contract, subject-template rendering and the
+             settings-resolution chain (feature 086, ADR 0114). -->
+        <dependency>
+            <groupId>be.vlaanderen.omgeving.spiegel</groupId>
+            <artifactId>spiegel-filereader</artifactId>
+            <version>${project.version}</version>
+        </dependency>
+
         <!-- External: Jackson 3 (tools.jackson), the version managed by the Spring Boot BOM that
              the parent pom inherits; the same Jackson the web adapter already uses. -->
         <dependency>

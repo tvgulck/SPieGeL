@@ -3,14 +3,16 @@ package be.vlaanderen.omgeving.spiegel.adapter.out.json.repository;
 import be.vlaanderen.omgeving.spiegel.adapter.out.json.JsonReaderSettings;
 import be.vlaanderen.omgeving.spiegel.adapter.out.json.JsonTable;
 import be.vlaanderen.omgeving.spiegel.application.port.out.ResourceRepository;
+import be.vlaanderen.omgeving.spiegel.filereader.SourceReload;
+import be.vlaanderen.omgeving.spiegel.filereader.SourceValidation;
+import be.vlaanderen.omgeving.spiegel.filereader.SubjectTemplates;
+import be.vlaanderen.omgeving.spiegel.filereader.TempFiles;
 import be.vlaanderen.omgeving.spiegel.model.Profile;
 import be.vlaanderen.omgeving.spiegel.model.SpResource;
 import be.vlaanderen.omgeving.spiegel.model.UserContext;
 import be.vlaanderen.omgeving.spiegel.model.exception.SourceException;
 import java.io.IOException;
 import java.net.URI;
-import java.net.URISyntaxException;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.FileTime;
 import java.util.ArrayList;
@@ -20,8 +22,6 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.locks.Lock;
 import java.util.concurrent.locks.ReentrantReadWriteLock;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 import org.apache.commons.rdf.api.Graph;
 import org.apache.commons.rdf.api.IRI;
 import org.apache.commons.rdf.api.Literal;
@@ -81,17 +81,21 @@ import tools.jackson.databind.JsonNode;
  * subject) instead of serving wrong triples silently. A pointer that holds an object or an array
  * yields no triple, and several records that render the same subject merge their triples into one
  * description.
+ *
+ * <p>Feature 086 (ADR 0114) extracts the mechanism this class shared with the CSV mirror into the
+ * {@code spiegel-filereader} module: the reload policy lives in {@link SourceReload}, the IRI
+ * validation in {@link SourceValidation}, the subject-template rendering in {@link
+ * SubjectTemplates} and the temporary-file hygiene in {@link TempFiles}. The JSON policies stay
+ * here: the byte threshold, the byte-offset seeks through the on-disk subject index, the spooling
+ * classpath mechanism and the settings resolution.
  */
 public class JsonResourceRepository implements ResourceRepository, AutoCloseable {
-
-  private static final Pattern PLACEHOLDER = Pattern.compile("\\{([^}]+)\\}");
 
   private final List<JsonPointerMapping> mappings;
   private final URI url;
   private final String rowsPointer;
   private final String subjectTemplate;
-  private final Integer reloadSeconds;
-  private final Path reloadPath;
+  private final SourceReload reload;
   private final JsonReaderSettings settings;
 
   /** Where the boot and reload streams read: the url, or the spool of a classpath: resource. */
@@ -118,8 +122,6 @@ public class JsonResourceRepository implements ResourceRepository, AutoCloseable
   private volatile Path indexPath;
 
   private volatile RecordStore store;
-  private volatile FileTime lastModified;
-  private volatile long lastCheckNanos;
   private volatile boolean closed;
 
   /**
@@ -204,13 +206,11 @@ public class JsonResourceRepository implements ResourceRepository, AutoCloseable
       checkPointer(mapping.pointer(), "A pointer mapping");
     }
     checkMappingIris(this.mappings);
-    if (reloadSeconds != null && reloadSeconds < 0) {
-      throw new SourceException("The JSON data source has a negative reload-seconds.", null);
-    }
+    // Early, before the load, where the negative value was always refused.
+    SourceReload.checkReloadSeconds(reloadSeconds, "JSON");
     this.url = url;
     this.rowsPointer = rowsPointer;
     this.subjectTemplate = subjectTemplate;
-    this.reloadSeconds = reloadSeconds;
     this.settings = JsonReaderSettings.orResolve(settings);
     // Feature 075 (ADR 0103): the decision and the file to read are resolved together — a
     // classpath: resource above the threshold is spooled to a temporary file and streamed from the
@@ -223,9 +223,8 @@ public class JsonResourceRepository implements ResourceRepository, AutoCloseable
     this.streamUrl = source.spooled() ? source.path().toUri() : url;
     // The load fails fast on a missing or unreadable file, before the reload check below.
     this.store = buildStore();
-    this.reloadPath = reloadSeconds != null ? reloadPath(url) : null;
-    this.lastModified = reloadPath != null ? stat(reloadPath) : null;
-    this.lastCheckNanos = System.nanoTime();
+    // Late, after the load, where the reload path was always resolved and statted.
+    this.reload = new SourceReload(url, reloadSeconds, "JSON");
   }
 
   /**
@@ -361,45 +360,8 @@ public class JsonResourceRepository implements ResourceRepository, AutoCloseable
    */
   private static void checkMappingIris(List<JsonPointerMapping> mappings) {
     for (JsonPointerMapping mapping : mappings) {
-      checkIri(mapping.predicate(), "A JSON pointer mapping predicate");
-      checkIri(mapping.datatype(), "A JSON pointer mapping datatype");
-    }
-  }
-
-  private static void checkIri(String value, String what) {
-    if (value == null || value.isBlank()) {
-      return;
-    }
-    URI uri;
-    try {
-      uri = new URI(value);
-    } catch (URISyntaxException e) {
-      throw new SourceException(what + " '" + value + "' is not a valid IRI.", e);
-    }
-    if (!uri.isAbsolute()) {
-      throw new SourceException(what + " '" + value + "' is not an absolute IRI.", null);
-    }
-  }
-
-  /** The file to stat for the reload check; refuses a {@code classpath:} location (feature 050). */
-  private static Path reloadPath(URI url) {
-    try {
-      Path path = JsonTable.filePath(url);
-      if (path == null) {
-        throw new SourceException(
-            "Reload is not supported for a classpath: JSON data source; use a file path.", null);
-      }
-      return path;
-    } catch (IOException e) {
-      throw new SourceException("The JSON data source has an unsupported url scheme.", e);
-    }
-  }
-
-  private static FileTime stat(Path path) {
-    try {
-      return Files.getLastModifiedTime(path);
-    } catch (IOException e) {
-      throw new SourceException("The JSON data source could not be inspected.", e);
+      SourceValidation.checkIri(mapping.predicate(), "A JSON pointer mapping predicate");
+      SourceValidation.checkIri(mapping.datatype(), "A JSON pointer mapping datatype");
     }
   }
 
@@ -408,9 +370,8 @@ public class JsonResourceRepository implements ResourceRepository, AutoCloseable
     if (subjectTemplate == null || subjectTemplate.isBlank()) {
       throw new SourceException("The JSON data source has no subject-template.", null);
     }
-    Matcher placeholders = PLACEHOLDER.matcher(subjectTemplate);
-    while (placeholders.find()) {
-      checkPointer(placeholders.group(1), "The subject-template placeholder");
+    for (String pointer : SubjectTemplates.placeholders(subjectTemplate)) {
+      checkPointer(pointer, "The subject-template placeholder");
     }
   }
 
@@ -440,21 +401,21 @@ public class JsonResourceRepository implements ResourceRepository, AutoCloseable
    * pointer; a missing or null value renders as the empty string, like an absent CSV cell.
    */
   static String render(String subjectTemplate, JsonNode row) {
-    Matcher matcher = PLACEHOLDER.matcher(subjectTemplate);
-    StringBuilder subject = new StringBuilder();
-    while (matcher.find()) {
-      JsonNode value = row.at(matcher.group(1));
-      if (value.isContainer()) {
-        throw new SourceException(
-            "The subject-template pointer {"
-                + matcher.group(1)
-                + "} holds an object or array, not a value.",
-            null);
-      }
-      matcher.appendReplacement(subject, Matcher.quoteReplacement(text(value)));
-    }
-    matcher.appendTail(subject);
-    return subject.toString();
+    // The rendering skeleton is the shared SubjectTemplates (feature 086, ADR 0114); resolving a
+    // placeholder as a JSONPointer and refusing a container value is the JSON policy.
+    return SubjectTemplates.render(
+        subjectTemplate,
+        pointer -> {
+          JsonNode value = row.at(pointer);
+          if (value.isContainer()) {
+            throw new SourceException(
+                "The subject-template pointer {"
+                    + pointer
+                    + "} holds an object or array, not a value.",
+                null);
+          }
+          return text(value);
+        });
   }
 
   /**
@@ -465,31 +426,32 @@ public class JsonResourceRepository implements ResourceRepository, AutoCloseable
    * deleted after the swap. A failed reload propagates as a {@link SourceException}, leaves the
    * previous store serving, and is retried on the next check. The swap runs under the write lock,
    * so one rebuild happens instead of concurrent duplicate ones, and no query is still reading the
-   * previous store when it is closed.
+   * previous store when it is closed. The modification check itself is the shared {@link
+   * SourceReload} policy (feature 086, ADR 0114).
    */
   private void reloadIfModified() {
-    if (reloadSeconds == null) {
+    if (!reload.isEnabled()) {
       return;
     }
     long now = System.nanoTime();
-    if (now - lastCheckNanos < reloadSeconds * 1_000_000_000L) {
+    if (!reload.isDue(now)) {
       return;
     }
-    FileTime modified = stat(reloadPath);
-    if (modified.equals(lastModified)) {
-      lastCheckNanos = now;
+    FileTime modified = reload.stat();
+    if (reload.isUnmodified(modified)) {
+      reload.markChecked(now);
       return;
     }
     writeLock.lock();
     try {
       // Re-checked under the write lock: another query may have reloaded in between.
       long inside = System.nanoTime();
-      if (inside - lastCheckNanos < reloadSeconds * 1_000_000_000L) {
+      if (!reload.isDue(inside)) {
         return;
       }
-      lastCheckNanos = inside;
-      FileTime current = stat(reloadPath);
-      if (current.equals(lastModified)) {
+      reload.markChecked(inside);
+      FileTime current = reload.stat();
+      if (reload.isUnmodified(current)) {
         return;
       }
       if (!streaming && JsonTable.useStreaming(url, settings)) {
@@ -503,7 +465,7 @@ public class JsonResourceRepository implements ResourceRepository, AutoCloseable
       RecordStore reloaded = buildStore();
       RecordStore previous = store;
       store = reloaded;
-      lastModified = current;
+      reload.updateLastModified(current);
       previous.close();
     } finally {
       writeLock.unlock();
@@ -574,19 +536,10 @@ public class JsonResourceRepository implements ResourceRepository, AutoCloseable
         current.close();
       }
       if (spooled && sourcePath != null) {
-        deleteQuietly(sourcePath);
+        TempFiles.deleteQuietly(sourcePath);
       }
     } finally {
       writeLock.unlock();
-    }
-  }
-
-  /** Deletes a temporary spool, ignoring a failure — the file is registered delete-on-exit. */
-  private static void deleteQuietly(Path path) {
-    try {
-      Files.deleteIfExists(path);
-    } catch (IOException e) {
-      // Ignored: delete-on-exit still applies.
     }
   }
 

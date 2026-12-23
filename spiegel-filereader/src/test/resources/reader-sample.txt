@@ -1,0 +1,2 @@
+The shared file reader sample resource.
+Second line, for a known byte count.

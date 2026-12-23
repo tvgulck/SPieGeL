@@ -1,16 +1,16 @@
 package be.vlaanderen.omgeving.spiegel.adapter.out.json;
 
+import be.vlaanderen.omgeving.spiegel.filereader.ClasspathSpool;
+import be.vlaanderen.omgeving.spiegel.filereader.SourceLocations;
+import be.vlaanderen.omgeving.spiegel.filereader.TempFiles;
 import be.vlaanderen.omgeving.spiegel.model.exception.SourceException;
-import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
-import java.io.OutputStream;
 import java.net.URI;
 import java.nio.channels.Channels;
 import java.nio.channels.FileChannel;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.Paths;
 import java.nio.file.StandardOpenOption;
 import java.util.ArrayList;
 import java.util.List;
@@ -41,6 +41,13 @@ import tools.jackson.databind.ObjectMapper;
  *
  * <p>Feature 050 (phase 2) adds an opt-in reload: the repository re-reads the file through this
  * class when its modification time changed.
+ *
+ * <p>Feature 086 (ADR 0114) moves the mechanism this class shared with the CSV mirror into the
+ * {@code spiegel-filereader} module: the scheme resolution and {@code classpath:} handling of
+ * {@link #open(java.net.URI)} and {@link #filePath(java.net.URI)} ({@link SourceLocations}), the
+ * spool of a large {@code classpath:} resource ({@link ClasspathSpool}) and the temporary-file
+ * hygiene ({@link TempFiles}). The byte threshold, the streaming read and the offset seeks stay
+ * JSON's own policy.
  */
 public final class JsonTable {
 
@@ -72,7 +79,7 @@ public final class JsonTable {
     Source source = resolveSource(url, settings);
     if (source.spooled()) {
       // The decision only: the spool itself belongs to the caller of resolveSource.
-      deleteQuietly(source.path());
+      TempFiles.deleteQuietly(source.path());
     }
     return source.streaming();
   }
@@ -112,82 +119,17 @@ public final class JsonTable {
       boolean streaming = sizeOf(path) > resolved.streamThresholdBytes();
       return new Source(streaming, streaming ? path : null, false);
     }
-    Path spool = spool(url, resolved.streamThresholdBytes());
+    // Feature 086 (ADR 0114): the spool mechanism is the shared ClasspathSpool; spooling a large
+    // classpath: resource at all is the JSON adapter's documented policy (ADR 0103, difference 3).
+    Path spool =
+        ClasspathSpool.spoolAboveThreshold(
+            url,
+            "JSON",
+            JsonTable.class.getClassLoader(),
+            resolved.streamThresholdBytes(),
+            "spiegel-json-spool-",
+            ".json");
     return spool != null ? new Source(true, spool, true) : new Source(false, null, false);
-  }
-
-  /**
-   * Spools a {@code classpath:} resource to a temporary file when it exceeds the threshold, so the
-   * streaming strategy has a seekable file to work on (feature 075, ADR 0103 — the later phase ADR
-   * 0094 named). Returns {@code null} when the resource is at or below the threshold: the in-memory
-   * read then applies and the caller reads the location itself. The decision holds at most the
-   * threshold of raw bytes in memory — the same bound the in-memory read works with — and a
-   * resource beyond it is copied whole to the temporary file, which is registered delete-on-exit.
-   *
-   * @param url a {@code classpath:} location
-   * @param thresholdBytes the stream threshold in bytes
-   * @return the temporary file holding the whole resource, or {@code null} when the resource is at
-   *     or below the threshold
-   * @throws SourceException when the url is missing, is not a {@code classpath:} location, or names
-   *     a missing or unreadable resource
-   */
-  private static Path spool(URI url, long thresholdBytes) {
-    if (url == null) {
-      throw new SourceException("The JSON data source has no url.", null);
-    }
-    try {
-      if (filePath(url) != null) {
-        throw new SourceException(
-            "A file-based JSON data source is already seekable and needs no spool.", null);
-      }
-    } catch (IOException e) {
-      throw new SourceException("The JSON data source could not be read.", e);
-    }
-    try (InputStream in = open(url)) {
-      ByteArrayOutputStream head = new ByteArrayOutputStream();
-      byte[] chunk = new byte[8192];
-      long total = 0;
-      int read;
-      // Buffer the resource while it may still be at or below the threshold.
-      while (total <= thresholdBytes && (read = in.read(chunk)) != -1) {
-        head.write(chunk, 0, read);
-        total += read;
-      }
-      if (total <= thresholdBytes) {
-        // The resource ended within the threshold: no spool, the in-memory read applies.
-        return null;
-      }
-      // Above the threshold: spool what was buffered plus the rest to a temporary file.
-      Path temp = Files.createTempFile("spiegel-json-spool-", ".json");
-      boolean keep = false;
-      try (OutputStream out = Files.newOutputStream(temp)) {
-        head.writeTo(out);
-        while ((read = in.read(chunk)) != -1) {
-          out.write(chunk, 0, read);
-        }
-        keep = true;
-      } finally {
-        if (!keep) {
-          Files.deleteIfExists(temp);
-        }
-      }
-      temp.toFile().deleteOnExit();
-      return temp;
-    } catch (IOException e) {
-      throw new SourceException("The JSON data source could not be read.", e);
-    }
-  }
-
-  /**
-   * Deletes a temporary spool, ignoring a failure — the file is registered delete-on-exit, so
-   * nothing lasting leaks.
-   */
-  private static void deleteQuietly(Path path) {
-    try {
-      Files.deleteIfExists(path);
-    } catch (IOException e) {
-      // Ignored: delete-on-exit still applies.
-    }
   }
 
   private static Path pathOf(URI url) {
@@ -256,7 +198,7 @@ public final class JsonTable {
       if (source.spooled()) {
         // The load validates and counts; it keeps no spool. A repository that seeks spools the
         // location itself through resolveSource and keeps its spool.
-        deleteQuietly(source.path());
+        TempFiles.deleteQuietly(source.path());
       }
     }
   }
@@ -482,38 +424,20 @@ public final class JsonTable {
    * Opens the JSON file behind the location; see {@link #load(URI, String)} for the schemes.
    *
    * <p>Delegates the file-based schemes to {@link #filePath(URI)} so the reload check of feature
-   * 050 stats exactly the file this method reads.
+   * 050 stats exactly the file this method reads. The resolution itself is the shared {@link
+   * SourceLocations} of feature 086 (ADR 0114), against this class's class loader as before.
    */
   static InputStream open(URI url) throws IOException {
-    Path path = filePath(url);
-    if (path != null) {
-      return Files.newInputStream(path);
-    }
-    String part = url.getSchemeSpecificPart();
-    String resource = part.startsWith("/") ? part.substring(1) : part;
-    InputStream in = JsonTable.class.getClassLoader().getResourceAsStream(resource);
-    if (in == null) {
-      throw new IOException("classpath resource not found: " + resource);
-    }
-    return in;
+    return SourceLocations.open(url, "JSON", JsonTable.class.getClassLoader());
   }
 
   /**
    * The file system path of a file-based location — a plain path or a {@code file:} URL — or {@code
    * null} for a {@code classpath:} location, which has no file to stat (feature 050). Any other
-   * scheme is refused.
+   * scheme is refused. Delegates to the shared {@link SourceLocations} (feature 086, ADR 0114).
    */
   public static Path filePath(URI url) throws IOException {
-    if (url.getScheme() == null) {
-      return Paths.get(url.getPath());
-    }
-    if ("file".equals(url.getScheme())) {
-      return Paths.get(url);
-    }
-    if ("classpath".equals(url.getScheme())) {
-      return null;
-    }
-    throw new IOException("unsupported scheme for a JSON data source: " + url.getScheme());
+    return SourceLocations.filePath(url, "JSON");
   }
 
   /** Whether this table was read with the streaming strategy (feature 066). */

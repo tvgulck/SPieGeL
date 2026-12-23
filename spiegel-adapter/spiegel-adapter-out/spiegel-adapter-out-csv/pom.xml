@@ -21,6 +21,14 @@
             <version>${project.version}</version>
         </dependency>
 
+        <!-- Shared reading semantics: source locations and classpath handling, the reload policy,
+             the error contract and subject-template rendering (feature 086, ADR 0114). -->
+        <dependency>
+            <groupId>be.vlaanderen.omgeving.spiegel</groupId>
+            <artifactId>spiegel-filereader</artifactId>
+            <version>${project.version}</version>
+        </dependency>
+
         <!-- External: aligned with the commons-csv that Apache Jena 6.2 brings in transitively
              (jena-base), so the enforcer's dependency convergence rule holds. commons-io is
              excluded like the parent pom does for jena-arq, and pinned to the project's version. -->

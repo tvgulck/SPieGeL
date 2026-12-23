@@ -1,12 +1,11 @@
 package be.vlaanderen.omgeving.spiegel.adapter.out.csv;
 
+import be.vlaanderen.omgeving.spiegel.filereader.SourceLocations;
 import be.vlaanderen.omgeving.spiegel.model.exception.SourceException;
 import java.io.IOException;
 import java.io.InputStream;
 import java.net.URI;
-import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.Paths;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -28,7 +27,10 @@ import java.util.Map;
  * Feature 075 (ADR 0103) converges the error contract with the JSON mirror module: {@link #rows()}
  * on a non-materialised table throws {@link IllegalStateException}, where it formerly returned an
  * empty list — a silent empty answer was a trap, and no caller is affected because the repository
- * guards on {@link #materialised()}.
+ * guards on {@link #materialised()}. Feature 086 (ADR 0114) moves the scheme resolution and {@code
+ * classpath:} handling of {@link #open(java.net.URI)} and {@link #filePath(java.net.URI)} into the
+ * shared {@code spiegel-filereader} module; the row-count threshold and the streaming read stay
+ * CSV's own policy.
  */
 public final class CsvTable {
 
@@ -92,38 +94,20 @@ public final class CsvTable {
    * Opens the CSV file behind the location; see {@link #load(URI)} for the supported schemes.
    *
    * <p>Delegates the file-based schemes to {@link #filePath(URI)} so the reload check of feature
-   * 050 stats exactly the file this method reads.
+   * 050 stats exactly the file this method reads. The resolution itself is the shared {@link
+   * SourceLocations} of feature 086 (ADR 0114), against this class's class loader as before.
    */
   static InputStream open(URI url) throws IOException {
-    Path path = filePath(url);
-    if (path != null) {
-      return Files.newInputStream(path);
-    }
-    String part = url.getSchemeSpecificPart();
-    String resource = part.startsWith("/") ? part.substring(1) : part;
-    InputStream in = CsvTable.class.getClassLoader().getResourceAsStream(resource);
-    if (in == null) {
-      throw new IOException("classpath resource not found: " + resource);
-    }
-    return in;
+    return SourceLocations.open(url, "CSV", CsvTable.class.getClassLoader());
   }
 
   /**
    * The file system path of a file-based location — a plain path or a {@code file:} URL — or {@code
    * null} for a {@code classpath:} location, which has no file to stat (feature 050). Any other
-   * scheme is refused.
+   * scheme is refused. Delegates to the shared {@link SourceLocations} (feature 086, ADR 0114).
    */
   public static Path filePath(URI url) throws IOException {
-    if (url.getScheme() == null) {
-      return Paths.get(url.getPath());
-    }
-    if ("file".equals(url.getScheme())) {
-      return Paths.get(url);
-    }
-    if ("classpath".equals(url.getScheme())) {
-      return null;
-    }
-    throw new IOException("unsupported scheme for a CSV data source: " + url.getScheme());
+    return SourceLocations.filePath(url, "CSV");
   }
 
   /** The column names of the header record, in file order. */
