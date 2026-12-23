@@ -11,13 +11,15 @@ import org.junit.jupiter.api.Test;
  * Feature 091 (FR-HTML-07, second half, ADR 0119): the CRS-tagged coordinate-pair lexical form — a
  * mandatory GeoSPARQL-style CRS prefix {@code <IRI>} followed by exactly two whitespace-separated
  * JSON numbers and nothing else — is parsed into a GeoJSON {@code Point} for the interactive map
- * island. WGS84 ({@code CRS84}, {@code EPSG:4326}) passes the coordinates through verbatim as
- * longitude/latitude as written, Belgian Lambert 1972 ({@code EPSG:31370}) is converted to WGS84
- * with the documented EPSG:15929 transformation (stated accuracy 1 m, Belgium onshore; verified
- * here against PROJ reference points within 0.000001° ≈ 0.1 mm), and every ambiguous or invalid
- * form — a bare pair without prefix, a blank or unsupported CRS, a wrong arity, non-numeric tokens,
- * {@code EMPTY}, a comma separator, a non-finite Lambert position — degrades to {@code null}, so
- * the page falls back to the map viewer link of feature 032 only — never a wrong map.
+ * island. WGS84 ({@code CRS84}, {@code EPSG:4326}) passes finite coordinates through verbatim as
+ * longitude/latitude as written — a valid JSON number that overflows to a non-finite double (e.g.
+ * {@code 1e999}) degrades, so no Infinity ever reaches the GeoJSON and Leaflet — Belgian Lambert
+ * 1972 ({@code EPSG:31370}) is converted to WGS84 with the documented EPSG:15929 transformation
+ * (stated accuracy 1 m, Belgium onshore; verified here against PROJ reference points within
+ * 0.000001° ≈ 0.1 mm), and every ambiguous or invalid form — a bare pair without prefix, a blank or
+ * unsupported CRS, a wrong arity, non-numeric tokens, {@code EMPTY}, a comma separator, a
+ * non-finite number in either mode — degrades to {@code null}, so the page falls back to the map
+ * viewer link of feature 032 only — never a wrong map.
  */
 class CoordinatePairGeoJsonTest {
 
@@ -180,6 +182,45 @@ class CoordinatePairGeoJsonTest {
     // A number that overflows to a non-finite double must not produce a wrong map.
     assertThat(CoordinatePairGeoJson.toGeoJson(LAMBERT72 + "1e999 170699.688")).isNull();
     assertThat(CoordinatePairGeoJson.toGeoJson(LAMBERT72 + "148799.082 1e999")).isNull();
+  }
+
+  @Test
+  void aNonFiniteWgs84NumberDegradesToNull() {
+    // A valid JSON number can still overflow to a non-finite double: emitted verbatim it would
+    // reach the GeoJSON and Leaflet as Infinity — a silent wrong map — so it degrades, in both
+    // WGS84 prefix forms and for either coordinate.
+    assertThat(CoordinatePairGeoJson.toGeoJson(CRS84 + "1e999 50.8503")).isNull();
+    assertThat(CoordinatePairGeoJson.toGeoJson(CRS84 + "4.3517 -1e999")).isNull();
+    assertThat(CoordinatePairGeoJson.toGeoJson(EPSG4326 + "1e999 50.8503")).isNull();
+    assertThat(CoordinatePairGeoJson.toGeoJson(EPSG4326 + "-1e999 -1e999")).isNull();
+    // Just past Double.MAX_VALUE (≈ 1.7976931348623157e308).
+    assertThat(CoordinatePairGeoJson.toGeoJson(CRS84 + "1e309 50.8503")).isNull();
+    assertThat(CoordinatePairGeoJson.toGeoJson("<urn:ogc:def:crs:OGC:1.3:CRS84> 1e999 50.8503"))
+        .isNull();
+  }
+
+  @Test
+  void nanAndInfinityTokensDegradeToNull() {
+    // The JSON-number grammar admits no literal NaN/Infinity tokens — they are non-numeric and
+    // degrade like any other invalid token; pinned here so that edge of the guard stays explicit.
+    assertThat(CoordinatePairGeoJson.toGeoJson(CRS84 + "NaN 50.8503")).isNull();
+    assertThat(CoordinatePairGeoJson.toGeoJson(CRS84 + "4.3517 NaN")).isNull();
+    assertThat(CoordinatePairGeoJson.toGeoJson(CRS84 + "Infinity 50.8503")).isNull();
+    assertThat(CoordinatePairGeoJson.toGeoJson(CRS84 + "-Infinity 50.8503")).isNull();
+    assertThat(CoordinatePairGeoJson.toGeoJson(EPSG4326 + "4.3517 Infinity")).isNull();
+  }
+
+  @Test
+  void finiteBoundaryNumbersStillPassThroughVerbatim() {
+    // The boundary of the guard: Double.MAX_VALUE stays finite and an underflowing exponent
+    // underflows to 0.0, also finite — both pass through verbatim like any other valid JSON
+    // number; only non-finite doubles degrade.
+    assertThat(CoordinatePairGeoJson.toGeoJson(CRS84 + "1.7976931348623157e308 50.8503"))
+        .isEqualTo("{\"type\":\"Point\",\"coordinates\":[1.7976931348623157e308,50.8503]}");
+    assertThat(CoordinatePairGeoJson.toGeoJson(CRS84 + "1e-999 50.8503"))
+        .isEqualTo("{\"type\":\"Point\",\"coordinates\":[1e-999,50.8503]}");
+    assertThat(CoordinatePairGeoJson.toGeoJson(EPSG4326 + "-1.7976931348623157e308 -1e-999"))
+        .isEqualTo("{\"type\":\"Point\",\"coordinates\":[-1.7976931348623157e308,-1e-999]}");
   }
 
   @Test

@@ -13,15 +13,17 @@ package be.vlaanderen.omgeving.spiegel.adapter.in.rest.endpoint;
  * guess — no magnitude heuristics, no axis-order coin flip, no appeal to the GeoSPARQL default CRS.
  * The CRS is interpreted exactly as in {@link WktGeoJson} (ADR 0086), recognised by the last
  * segment of its IRI: {@code CRS84} or {@code EPSG/0/4326} pass the coordinates through verbatim as
- * longitude/latitude as written, {@code EPSG/0/31370} converts easting/northing with {@link
+ * longitude/latitude as written — but only while both are finite doubles, because a valid JSON
+ * number can overflow (e.g. {@code 1e999}) and would otherwise reach the GeoJSON and Leaflet as
+ * Infinity, a silent wrong map — {@code EPSG/0/31370} converts easting/northing with {@link
  * BelgianLambert72} (EPSG:15929, stated accuracy 1 m, Belgium onshore), and any other CRS returns
  * {@code null}.
  *
  * <p>Every ambiguous or invalid form returns {@code null} — no prefix, a missing closing {@code >},
  * a blank {@code <>} prefix, an unsupported CRS, one or three numbers, non-numeric tokens, {@code
- * EMPTY}, a comma-separated form, or a Lambert position that does not convert to a finite
- * coordinate — so the page degrades to the existing map viewer link only, never a wrong map, and
- * never fails.
+ * EMPTY}, a comma-separated form, a number that is not a finite double, or a Lambert position that
+ * does not convert to a finite coordinate — so the page degrades to the existing map viewer link
+ * only, never a wrong map, and never fails.
  *
  * <p>The pair form and the WKT grammar are disjoint lexical shapes (WKT requires a geometry
  * keyword, the pair form requires two bare numbers), so a valid WKT literal never takes the pair
@@ -36,7 +38,7 @@ final class CoordinatePairGeoJson {
    * The GeoJSON {@code Point} geometry object of a coordinate-pair lexical form, e.g. {@code
    * <http://www.opengis.net/def/crs/OGC/1.3/CRS84> 4.3517 50.8503} becomes {@code
    * {"type":"Point","coordinates":[4.3517,50.8503]}}; {@code null} when the form is ambiguous,
-   * malformed or its CRS is not supported.
+   * malformed, its CRS is not supported or a number is not a finite double.
    */
   static String toGeoJson(String lexicalForm) {
     if (lexicalForm == null) {
@@ -78,7 +80,15 @@ final class CoordinatePairGeoJson {
       return null;
     }
     if (!lambert) {
-      // WGS84: longitude/latitude as written, emitted verbatim, as in WktGeoJson.
+      // WGS84: longitude/latitude as written, emitted verbatim, as in WktGeoJson — but only while
+      // both numbers are finite doubles. A valid JSON number can overflow (e.g. 1e999) and would
+      // otherwise reach the GeoJSON and Leaflet as Infinity, a silent wrong map, so it degrades
+      // like any other invalid pair. (The grammar admits no literal NaN/Infinity tokens; overflow
+      // is the only way a valid token becomes non-finite.)
+      if (!Double.isFinite(Double.parseDouble(tokens[0]))
+          || !Double.isFinite(Double.parseDouble(tokens[1]))) {
+        return null;
+      }
       return "{\"type\":\"Point\",\"coordinates\":[" + tokens[0] + "," + tokens[1] + "]}";
     }
     double[] lonLat =

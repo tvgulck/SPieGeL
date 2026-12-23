@@ -65,10 +65,11 @@ import org.apache.jena.vocabulary.SKOS;
  * <p>Feature 091 (FR-HTML-07, second half, ADR 0119): the island pre-pass also recognises the
  * CRS-tagged coordinate-pair form of {@link CoordinatePairGeoJson} — a mandatory GeoSPARQL-style
  * CRS prefix {@code <IRI>} followed by exactly two whitespace-separated numbers — when the WKT
- * grammar does not parse the value. WGS84 pairs pass through verbatim, Belgian Lambert 1972 pairs
- * are converted, and a bare pair, an unsupported CRS or a malformed pair degrades to the map viewer
- * link only, never a wrong map; recognition stays gated by {@code isGeometry} and the row pass, the
- * map-link construction and the template are untouched.
+ * grammar does not parse the value. WGS84 pairs pass finite coordinates through verbatim, Belgian
+ * Lambert 1972 pairs are converted, and a bare pair, an unsupported CRS, a malformed pair or a
+ * non-finite number degrades to the map viewer link only, never a wrong map; recognition stays
+ * gated by {@code isGeometry} and the row pass, the map-link construction and the template are
+ * untouched.
  *
  * <p>Feature 036 (FR-HTML-13): the 'Also available as' section holds the matches of the tenant's
  * distribution rules ({@link DistributionLinks}); the document handler puts them in the view, this

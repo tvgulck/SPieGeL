@@ -62,9 +62,12 @@ import org.springframework.test.web.servlet.request.RequestPostProcessor;
  *
  * <p>Feature 091 (FR-HTML-07, second half, ADR 0119) adds the CRS-tagged coordinate-pair form on
  * the same geometry paths: a mandatory GeoSPARQL-style CRS prefix {@code <IRI>} followed by exactly
- * two whitespace-separated numbers maps to a GeoJSON {@code Point} — WGS84 passes the coordinates
- * through verbatim, Belgian Lambert 1972 is converted — while a bare pair without a prefix, an
- * unsupported CRS or a malformed pair degrades to the map viewer link only, never a wrong map.
+ * two whitespace-separated numbers maps to a GeoJSON {@code Point} — WGS84 passes finite
+ * coordinates through verbatim (a number that overflows to a non-finite double degrades), Belgian
+ * Lambert 1972 is converted — while a bare pair without a prefix, an unsupported CRS or a malformed
+ * pair degrades to the map viewer link only, never a wrong map. The mixed-resource cases pin that
+ * an unparseable value never blocks a parseable one: the first parseable geometry value, WKT or
+ * pair, becomes the map target.
  */
 @SpringBootTest(
     classes = InteractiveMapsIntegrationTest.TestApp.class,
@@ -92,6 +95,8 @@ class InteractiveMapsIntegrationTest {
   private static final String BARE_PAIR_DOCUMENT = "/doc/organisatie/52";
   private static final String UNSUPPORTED_CRS_PAIR_DOCUMENT = "/doc/organisatie/53";
   private static final String NON_GEOMETRY_PAIR_DOCUMENT = "/doc/organisatie/54";
+  private static final String MIXED_BARE_PAIR_AND_WKT_DOCUMENT = "/doc/organisatie/55";
+  private static final String MIXED_MALFORMED_WKT_AND_PAIR_DOCUMENT = "/doc/organisatie/56";
   private static final String POINT = "POINT(1 2)";
   private static final String POLYGON = "POLYGON((1 2, 3 4, 5 6, 1 2))";
   private static final String LINESTRING = "LINESTRING(1 2, 3 4)";
@@ -350,6 +355,21 @@ class InteractiveMapsIntegrationTest {
             // datatype: not a geometry, so no island and no map viewer link.
             graph.add(
                 root, rdf.createIRI("http://example.org/note"), rdf.createLiteral(CRS84_PAIR));
+          }
+          case "55" -> {
+            graph.add(root, label, rdf.createLiteral("Organisatie 55"));
+            // A mixed resource: an unparseable bare pair next to a valid WKT point. Exactly one
+            // value parses, so the island target is deterministic whatever the iteration order.
+            graph.add(root, asWkt, rdf.createLiteral(BARE_PAIR, wktLiteral));
+            graph.add(root, asWkt, rdf.createLiteral(POINT, wktLiteral));
+          }
+          case "56" -> {
+            graph.add(root, label, rdf.createLiteral("Organisatie 56"));
+            // The reverse mix: a malformed WKT next to a valid CRS84 pair on the tenant's
+            // geometry predicate. Again exactly one value parses.
+            graph.add(root, asWkt, rdf.createLiteral(MALFORMED, wktLiteral));
+            graph.add(
+                root, rdf.createIRI("http://example.org/geometry"), rdf.createLiteral(CRS84_PAIR));
           }
           case "7" -> graph.add(root, label, rdf.createLiteral("Organisatie 7"));
           default -> throw new ResourceNotFoundException(spResource);
@@ -776,5 +796,62 @@ class InteractiveMapsIntegrationTest {
         .doesNotContain("map-geojson")
         .doesNotContain("data-tiles")
         .doesNotContain(LIBRARY_URL);
+  }
+
+  @Test
+  void anUnparseableBarePairNeverBlocksAParseableWktValue() throws Exception {
+    MvcResult result =
+        mockMvc
+            .perform(
+                get(MIXED_BARE_PAIR_AND_WKT_DOCUMENT)
+                    .with(serverName("maps.example.org"))
+                    .header("Accept", "text/html"))
+            .andExpect(status().isOk())
+            .andExpect(
+                header()
+                    .string(
+                        "Content-Security-Policy",
+                        "default-src 'self'; script-src 'unsafe-inline' https://unpkg.com;"
+                            + " img-src 'self' "
+                            + TILE_HOST))
+            .andReturn();
+    String body = bodyOf(result);
+    // Mixed pair/WKT resource: the first parseable geometry value becomes the map target. The
+    // bare pair degrades to its own link but never blocks the valid WKT point — exactly one
+    // value parses, so the outcome holds whatever order the values are iterated in.
+    assertThat(body)
+        .contains("id=\"map\"")
+        .contains("\"type\":\"Point\"")
+        .contains("\"coordinates\":[1,2]")
+        .contains("wkt=" + encoded(BARE_PAIR))
+        .contains("wkt=" + encoded(POINT));
+  }
+
+  @Test
+  void anUnparseableWktNeverBlocksAParseablePairValue() throws Exception {
+    MvcResult result =
+        mockMvc
+            .perform(
+                get(MIXED_MALFORMED_WKT_AND_PAIR_DOCUMENT)
+                    .with(serverName("maps.example.org"))
+                    .header("Accept", "text/html"))
+            .andExpect(status().isOk())
+            .andExpect(
+                header()
+                    .string(
+                        "Content-Security-Policy",
+                        "default-src 'self'; script-src 'unsafe-inline' https://unpkg.com;"
+                            + " img-src 'self' "
+                            + TILE_HOST))
+            .andReturn();
+    String body = bodyOf(result);
+    // The reverse mix: the malformed WKT degrades to its link; the valid CRS84 pair on the
+    // geometry predicate becomes the map target, its coordinates verbatim.
+    assertThat(body)
+        .contains("id=\"map\"")
+        .contains("\"type\":\"Point\"")
+        .contains("\"coordinates\":[4.3517,50.8503]")
+        .contains("wkt=" + encoded(MALFORMED))
+        .contains("wkt=" + encoded(CRS84_PAIR));
   }
 }
