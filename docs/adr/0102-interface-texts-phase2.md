@@ -46,6 +46,9 @@ Four forces shape the decision, all of them already weighed in ADR 0100 and unch
    (`Licence:`). The base bundle holds the words the templates showed before this feature; `fr` and
    `de` translate them. No `nl` bundle ships and the default language does not change: translating
    it would change the default-language pages on purpose, which remains a separate product decision.
+   *(Update (feature 078, [ADR 0106](0106-dutch-interface-texts.md)): the product owner took that
+   decision — `interface-texts_nl.properties` ships and the default-language pages render Dutch on
+   purpose.)*
 2. **The fallback rules are exactly ADR 0100's, unchanged**: a language without its own bundle falls
    back to the base bundle as a whole; a key missing from a language bundle falls back to the base
    bundle's value for that key; a regional tag falls back through its base language (`fr-BE` finds
@@ -61,6 +64,8 @@ Four forces shape the decision, all of them already weighed in ADR 0100 and unch
    negotiated language, and the dataset description and SPARQL result pages — hardcoding `"nl"` —
    resolve to the base bundle and keep the current words. No public signature changes, no
    configuration record changes; `DocumentEndpointHandler` and `DataDrivenRendering` are untouched.
+   *(Update (feature 078, [ADR 0106](0106-dutch-interface-texts.md)): with the `nl` bundle shipped,
+   those hardcoded `"nl"` pages resolve the `nl` bundle and render Dutch on purpose.)*
 4. **The templates render each label through `<th:block th:text="${texts…}">`, inline where the fixed
    word stood.** Thymeleaf strips `th:block` without a trace, and the edits add or remove no line —
    an added line would keep its indentation and newline in the rendered output, prototype-only
@@ -82,9 +87,14 @@ Four forces shape the decision, all of them already weighed in ADR 0100 and unch
   bundle — the default language among them — pinned by new tests on the exact byte sequences of
   every localised block (both layouts, the list page, the hash-URI documents) and by the
   pre-existing suite staying green; the byte-identity of the template edits was also verified
-  directly by rendering the templates before and after the change and diffing the output.
+  directly by rendering the templates before and after the change and diffing the output. *(Update
+  (feature 078, [ADR 0106](0106-dutch-interface-texts.md)): the default language no longer resolves
+  to the base bundle — it renders Dutch on purpose; every other language without a bundle still
+  does, byte-identical.)*
 - The dataset description and the SPARQL result pages carry the new labels automatically and keep
-  the current words, because their hardcoded `"nl"` resolves to the base bundle.
+  the current words, because their hardcoded `"nl"` resolves to the base bundle. *(Update (feature
+  078, [ADR 0106](0106-dutch-interface-texts.md)): they now resolve the `nl` bundle and render the
+  Dutch words on purpose.)*
 - Adding a language means dropping in one properties file; a partial translation degrades per key to
   the current words, so an incomplete bundle never breaks a page. Translations may hold non-ASCII
   words (é, ä): the bundles are UTF-8 and the pages declare `<meta charset="utf-8">`, so browsers
@@ -95,6 +105,8 @@ Four forces shape the decision, all of them already weighed in ADR 0100 and unch
 - **Drawbacks accepted:** the fixed texts of the other templates remain untranslated until their
   handlers are wired in later phases, and the default language keeps the current (English) words,
   as in ADR 0100 — the byte-identical constraint forbids changing those pages in this phase.
+  *(Update (feature 078, [ADR 0106](0106-dutch-interface-texts.md)): the second drawback is lifted
+  by the product owner's decision — the default language renders Dutch on purpose.)*
 
 *Extends the interface-texts decision of [ADR 0100](0100-multilingual-interface-texts.md) to the
 remaining labels of the description templates, on the page-language negotiation of
