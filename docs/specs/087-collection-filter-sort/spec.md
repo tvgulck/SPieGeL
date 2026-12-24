@@ -56,7 +56,7 @@ It is written against the mainline (features 022, 041 and 042 integrated); featu
 - [ ] **AC-2.1** Given sort `date` (`variable: date`, `direction: desc`), when `GET /collection/emissions?_sort=date`, then the query runs with its `ORDER BY ?sort` placeholder substituted as `DESC(?date)`
 - [ ] **AC-2.2** When `_sort=-date`, then the configured direction is reversed (`ASC(?date)`)
 - [ ] **AC-2.3** When `_sort` is absent, then the configured `default-sort` applies; on an endpoint without `sorts`, no `sort` variable is passed and the query's own order stands
-- [ ] **AC-2.4** The HTML page and the JSON-LD member array show the members in the order the query emitted them (`HydraListPage.render` preserves emission order); which members fall on which page follows the query's `ORDER BY` window
+- [ ] **AC-2.4** On a verified data source with `emission-order: true`, the HTML page and the JSON-LD member array show the members in the order the query emitted them through the explicit `ListPageGraph.memberOrder` carrier; which members fall on which page follows the query's `ORDER BY` window. Unverified sources retain the previous fallback (amended by feature 099, ADR 0127 / spec 099)
 - [ ] **AC-2.5** The sort clause is assembled only from the validated configuration and a closed direction keyword; a crafted `_sort` value never reaches query text (unknown name → 400, AC-4.1)
 
 ### Story 3: Combine filter, sort, search and page in one request
@@ -405,19 +405,17 @@ other deliberate 087 deviations are unchanged.
   fail at query parsing as a 500), and the document handler's own document URI is not
   `URI.create`-parsed there.
 
-**Open cell — AC-2.4 (emission order) is not implemented.** The criterion asks `HydraListPage.render`
-and the HTML `collectionView` to show members in the order the query emitted them, on the assumption
-that the shipped templates emit IRI order so their answers would not change. That assumption does
-not hold in this stack: the page graph reaches the handler through the description cache's
-`HashSet`-backed Commons RDF `Graph`, and Jena's default model does not iterate in insertion order
-either (verified empirically on the pinned Jena 6.2.0 / commons-rdf 0.5.0). The emission order is
-not available at render time, and removing the IRI sort would replace the deterministic IRI order
-with hash order — changing the shipped templates' answers and the document endpoint's paged lists,
-which the Goals hold unchanged. `render` and `collectionView` therefore keep their IRI/URI sort
-(status quo); the sort is visible in the paged sequence (which members fall on which page follows
-the query's `ORDER BY` window), which is the half of AC-2.4 that is implemented. True emission-order
-rendering needs an order-preserving graph through the repository, cache and mapper chain, outside
-this feature's ownership — a candidate follow-up. See ADR 0115's implementation note.
+**Amended implementation — AC-2.4 (emission order) is implemented only for a verified, opted-in
+source (feature 099, ADR 0127 / spec 099).** The original criterion assumed that emission order
+would survive the repository/cache/mapper chain. It does not survive the hash-backed graph and Jena
+model implicitly, so feature 099 carries it explicitly in `ListPageGraph.memberOrder`. A verified
+SPARQL source with `emission-order: true` captures named member IRIs once; the query-collection
+handler intersects them with actual named page members and applies the prefix to HTML and framed
+JSON-LD. Unlisted members keep their existing suffix order, and absent, empty or over-ceiling
+carriers retain the previous fallback. The default remains `false`, there is no best-effort mode,
+and document lists, subject-bound collections, other RDF formats and embedded islands are unchanged.
+The original unconditional AC-2.4 wording is amended accordingly; it is not claimed for unverified
+sources. See ADR 0115's implementation note and ADR 0127 for the evidence and its limits.
 
 **Deliberate readings documented here so they are not silent:**
 
@@ -464,3 +462,5 @@ this feature's ownership — a candidate follow-up. See ADR 0115's implementatio
   parameterized substitution, so the tenant writes the optionality into the query's shape.
 
 **Amended by feature 098 (ADR 0126 / spec 098).** The HTML filter/sort form (open point 1) is implemented; `_search` on a query collection now requires `search-enabled: true` (open point 4 reversed) — the AC-5.3 deviation (i) documented above no longer holds: a query collection without an enabled search refuses a present keyword with 400 instead of binding it. AC-4.2 grows a repeated-`_sort` refusal. Invalid list parameters answer browsers with a friendly translated 400 HTML page; the machine problem+json contract is unchanged.
+
+**Amended by feature 099 (ADR 0127 / spec 099).** AC-2.4 is implemented for a verified SPARQL source with `emission-order: true`: named member order is captured once in `ListPageGraph.memberOrder`, preserved by the cache, intersected with actual named page members and applied only to query-collection HTML and framed JSON-LD. Unlisted members keep their existing suffix order; absent, empty and over-ceiling carriers use the previous fallback. The default is false, no best-effort mode exists, and document lists, subject-bound collections, other RDF formats and embedded islands are unchanged. The QLever 0.7.0 evidence applies only to the tested version/dataset/query family; the auxiliary proxy transport remains unverified and no real source is enabled by this specification.
