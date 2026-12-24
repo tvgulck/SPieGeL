@@ -241,6 +241,7 @@ public final class InterfaceTexts {
 
   /** The key of the friendly error of a keyword on an endpoint without an enabled search. */
   public static final String LIST_ERROR_SEARCH_NOT_ENABLED = "listError.searchNotEnabled";
+
   // Feature 096, phase 1 (ADR 0124, decisions 5 and 8; spec 096 AC-4.3, AC-5.1, RP-4, RP-12): the
   // editor island's chrome texts. New keys, coordinated with feature 089's keys above; fr/de fall
   // back per key until translated.
