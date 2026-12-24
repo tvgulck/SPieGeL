@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import be.vlaanderen.omgeving.spiegel.adapter.out.sparqlendpoint.service.ListQueries;
 import be.vlaanderen.omgeving.spiegel.adapter.out.sparqlendpoint.service.QueryCatalog;
+import be.vlaanderen.omgeving.spiegel.model.ListPageGraph;
 import be.vlaanderen.omgeving.spiegel.model.Profile;
 import be.vlaanderen.omgeving.spiegel.model.SpResource;
 import be.vlaanderen.omgeving.spiegel.model.UserContext;
@@ -13,15 +14,23 @@ import be.vlaanderen.omgeving.spiegel.model.exception.SourceException;
 import be.vlaanderen.omgeving.spiegel.model.exception.SourceTimeoutException;
 import com.sun.net.httpserver.HttpServer;
 import java.io.IOException;
+import java.lang.reflect.Field;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.ServerSocket;
 import java.net.URI;
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicInteger;
+import org.apache.commons.rdf.api.Graph;
 import org.apache.jena.datatypes.TypeMapper;
+import org.apache.jena.graph.Triple;
 import org.apache.jena.query.Dataset;
 import org.apache.jena.query.DatasetFactory;
 import org.apache.jena.query.ParameterizedSparqlString;
@@ -49,14 +58,43 @@ import org.junit.jupiter.api.Test;
 class SparqlEndpointRepositoryTest {
 
   private static final String CONSTRUCT_QUERY = "CONSTRUCT { ?s ?p ?o } WHERE { ?s ?p ?o }";
+  private static final String EX = "https://data.example.org/ns#";
+  private static final String COLLECTION = "https://data.example.org/collection/emissions";
+  private static final String ORDERED_TURTLE_RESPONSE =
+      """
+      @prefix hydra: <http://www.w3.org/ns/hydra/core#> .
+      @prefix ex: <https://data.example.org/ns#> .
+      @prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+      <https://data.example.org/collection/emissions> hydra:member ex:c .
+      ex:c rdfs:label "Gamma"@nl .
+      <https://data.example.org/collection/emissions> hydra:member ex:a .
+      <https://data.example.org/collection/emissions> hydra:member ex:b .
+      <https://data.example.org/collection/emissions> hydra:member ex:b .
+      <https://data.example.org/other> hydra:member ex:b .
+      <https://data.example.org/collection/emissions> hydra:member _:blank .
+      <https://data.example.org/collection/emissions> hydra:member "literal" .
+      <https://data.example.org/other> hydra:member ex:a .
+      """;
+  private static final String SECOND_TURTLE_RESPONSE =
+      """
+      @prefix hydra: <http://www.w3.org/ns/hydra/core#> .
+      @prefix ex: <https://data.example.org/ns#> .
+      <https://data.example.org/collection/emissions> hydra:member ex:d .
+      <https://data.example.org/collection/emissions> hydra:member ex:c .
+      """;
 
   private HttpServer hangingServer;
+  private HttpServer emissionOrderServer;
 
   @AfterEach
-  void stopHangingServer() {
+  void stopServers() {
     if (hangingServer != null) {
       hangingServer.stop(0);
       hangingServer = null;
+    }
+    if (emissionOrderServer != null) {
+      emissionOrderServer.stop(0);
+      emissionOrderServer = null;
     }
   }
 
@@ -66,6 +104,57 @@ class SparqlEndpointRepositoryTest {
 
   private static SparqlEndpointRepository repository(URI endpoint, Duration timeout) {
     return new SparqlEndpointRepository(endpoint, null, catalogReturningConstructQuery(), timeout);
+  }
+
+  private static SparqlEndpointRepository emissionOrderRepository(
+      URI endpoint, QueryCatalog catalog, boolean enabled) {
+    return new SparqlEndpointRepository(
+        endpoint, null, catalog, Duration.ofSeconds(5), Map.of(), null, null, enabled);
+  }
+
+  private URI startEmissionOrderServer(AtomicInteger requests, List<String> responses)
+      throws IOException {
+    emissionOrderServer = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+    emissionOrderServer.createContext(
+        "/sparql",
+        exchange -> {
+          int index = requests.getAndIncrement();
+          exchange.getRequestBody().readAllBytes();
+          byte[] body =
+              responses.get(Math.min(index, responses.size() - 1)).getBytes(StandardCharsets.UTF_8);
+          exchange.getResponseHeaders().set("Content-Type", "text/turtle; charset=utf-8");
+          exchange.sendResponseHeaders(200, body.length);
+          exchange.getResponseBody().write(body);
+          exchange.close();
+        });
+    emissionOrderServer.start();
+    return URI.create("http://127.0.0.1:" + emissionOrderServer.getAddress().getPort() + "/sparql");
+  }
+
+  private static Graph findGraph(
+      SparqlEndpointRepository repository, String resourceType, String profile) {
+    SpResource resource =
+        new SpResource(
+            "https://data.example.org",
+            "/collection",
+            "emissions",
+            resourceType,
+            Map.of("collection", COLLECTION),
+            "example:/collection");
+    return repository
+        .findByResource(UserContext.of("test", Set.of()), resource, new Profile(profile))
+        .orElseThrow();
+  }
+
+  private static void assertPlainSimpleRdfDelegate(ListPageGraph graph)
+      throws ReflectiveOperationException {
+    Field delegateField = ListPageGraph.class.getDeclaredField("delegate");
+    delegateField.setAccessible(true);
+    Object delegate = delegateField.get(graph);
+    assertThat(delegate.getClass().getName()).isEqualTo("org.apache.commons.rdf.simple.GraphImpl");
+    Field triplesField = delegate.getClass().getDeclaredField("triples");
+    triplesField.setAccessible(true);
+    assertThat(triplesField.get(delegate)).isInstanceOf(HashSet.class);
   }
 
   private static Query constructQuery() {
@@ -619,6 +708,139 @@ class SparqlEndpointRepositoryTest {
                     hasMore.createProperty("https://w3id.org/spiegel/ns/hasMore"),
                     (RDFNode) null))
         .isFalse();
+  }
+
+  @Test
+  void httpCapturePreservesDocumentOrderDeduplicatesAndExcludesNonNamedMembers() throws Exception {
+    AtomicInteger requests = new AtomicInteger();
+    URI endpoint = startEmissionOrderServer(requests, List.of(ORDERED_TURTLE_RESPONSE));
+    SparqlEndpointRepository repository =
+        emissionOrderRepository(endpoint, catalogReturningConstructQuery(), true);
+
+    Graph graph = findGraph(repository, "collection", ListQueries.LIST_PROFILE);
+
+    assertThat(graph).isInstanceOf(ListPageGraph.class);
+    ListPageGraph listPage = (ListPageGraph) graph;
+    assertThat(listPage.memberOrder()).containsExactly(EX + "c", EX + "a", EX + "b");
+    assertThat(listPage.size()).isEqualTo(8L);
+    assertPlainSimpleRdfDelegate(listPage);
+    // A normal production query collection contributes one query, executed exactly once.
+    assertThat(requests).hasValue(1);
+  }
+
+  @Test
+  void documentListStaysOnThePlainGraphPathWhenCaptureIsEnabled() throws IOException {
+    AtomicInteger requests = new AtomicInteger();
+    URI endpoint = startEmissionOrderServer(requests, List.of(ORDERED_TURTLE_RESPONSE));
+    SparqlEndpointRepository repository =
+        emissionOrderRepository(endpoint, catalogReturningConstructQuery(), true);
+
+    Graph graph = findGraph(repository, "document", ListQueries.LIST_PROFILE);
+
+    assertThat(graph).isNotInstanceOf(ListPageGraph.class);
+    assertThat(graph.size()).isEqualTo(8L);
+    assertThat(requests).hasValue(1);
+  }
+
+  @Test
+  void subjectBoundCollectionStaysOnThePlainGraphPathWhenCaptureIsEnabled() throws IOException {
+    AtomicInteger requests = new AtomicInteger();
+    URI endpoint = startEmissionOrderServer(requests, List.of(ORDERED_TURTLE_RESPONSE));
+    SparqlEndpointRepository repository =
+        emissionOrderRepository(endpoint, catalogReturningConstructQuery(), true);
+
+    Graph graph = findGraph(repository, "collection", "describe");
+
+    assertThat(graph).isNotInstanceOf(ListPageGraph.class);
+    assertThat(graph.size()).isEqualTo(8L);
+    assertThat(requests).hasValue(1);
+  }
+
+  @Test
+  void compatibilityConstructorsLeaveEmissionOrderDisabled() throws IOException {
+    AtomicInteger requests = new AtomicInteger();
+    URI endpoint = startEmissionOrderServer(requests, List.of(ORDERED_TURTLE_RESPONSE));
+    QueryCatalog catalog = catalogReturningConstructQuery();
+    List<SparqlEndpointRepository> repositories =
+        List.of(
+            new SparqlEndpointRepository(endpoint, null, catalog),
+            new SparqlEndpointRepository(endpoint, null, catalog, Duration.ofSeconds(5)),
+            new SparqlEndpointRepository(
+                endpoint, null, catalog, Duration.ofSeconds(5), Map.of(), null, null),
+            emissionOrderRepository(endpoint, catalog, false));
+
+    for (SparqlEndpointRepository repository : repositories) {
+      Graph graph = findGraph(repository, "collection", ListQueries.LIST_PROFILE);
+      assertThat(graph).isNotInstanceOf(ListPageGraph.class);
+      assertThat(graph.size()).isEqualTo(8L);
+    }
+    assertThat(requests).hasValue(repositories.size());
+  }
+
+  @Test
+  void configuredQueriesAreDrainedOnceEachInCatalogOrder() throws IOException {
+    AtomicInteger requests = new AtomicInteger();
+    URI endpoint =
+        startEmissionOrderServer(
+            requests, List.of(ORDERED_TURTLE_RESPONSE, SECOND_TURTLE_RESPONSE));
+    QueryCatalog twoQueries = (resource, profile) -> List.of(CONSTRUCT_QUERY, CONSTRUCT_QUERY);
+    SparqlEndpointRepository repository = emissionOrderRepository(endpoint, twoQueries, true);
+
+    Graph graph = findGraph(repository, "collection", ListQueries.LIST_PROFILE);
+
+    assertThat(graph).isInstanceOf(ListPageGraph.class);
+    assertThat(((ListPageGraph) graph).memberOrder())
+        .containsExactly(EX + "c", EX + "a", EX + "b", EX + "d");
+    assertThat(graph.size()).isEqualTo(9L);
+    assertThat(requests).hasValue(2);
+  }
+
+  @Test
+  void projectedSortKeyStreamsMembersInObservedProductionOrder() {
+    // PIN, not a specification guarantee: Jena ARQ 6.2.0 is observed to stream this projected-sort
+    // key shape in ORDER BY production order. Re-pin this observed behaviour on every Jena upgrade.
+    Dataset dataset = DatasetFactory.createTxnMem();
+    Model data = dataset.getDefaultModel();
+    String ex = "https://data.example.org/ns#";
+    addConcept(data, ex, "a", 2024, "2024-01-15");
+    addConcept(data, ex, "b", 2024, "2023-06-15");
+    addConcept(data, ex, "c", 2024, "2025-03-01");
+    SparqlEndpointRepository repository =
+        repository(URI.create("http://127.0.0.1:1/sparql"), Duration.ofSeconds(1));
+    QuerySolutionMap bindings =
+        repository.bindingsOf(
+            listResource(
+                Map.of(
+                    "collection", "https://data.example.org/collection/emissions",
+                    "page", "1",
+                    "pageSize", "100",
+                    "integer:year", "2024",
+                    "sort", "DESC(?date)")));
+    String projectedQuery =
+        COLLECTION_PAGE_QUERY.replace("SELECT ?member\n", "SELECT ?member ?date\n");
+    assertThat(projectedQuery).isNotEqualTo(COLLECTION_PAGE_QUERY);
+
+    assertThat(streamedMembersOf(projectedQuery, bindings, dataset))
+        .containsExactly(ex + "c", ex + "a", ex + "b");
+  }
+
+  private static List<String> streamedMembersOf(
+      String query, QuerySolutionMap bindings, Dataset dataset) {
+    String substituted = SparqlEndpointRepository.substituteBindings(query, bindings);
+    Query parsed = QueryFactory.create(substituted, Syntax.syntaxARQ);
+    try (QueryExecution execution = QueryExecution.create(parsed, dataset)) {
+      Iterator<Triple> triples = execution.execConstructTriples();
+      List<String> members = new ArrayList<>();
+      while (triples.hasNext()) {
+        Triple triple = triples.next();
+        if (triple.getPredicate().isURI()
+            && "http://www.w3.org/ns/hydra/core#member".equals(triple.getPredicate().getURI())
+            && triple.getObject().isURI()) {
+          members.add(triple.getObject().getURI());
+        }
+      }
+      return members;
+    }
   }
 
   private static void addConcept(Model data, String ns, String id, int year, String date) {

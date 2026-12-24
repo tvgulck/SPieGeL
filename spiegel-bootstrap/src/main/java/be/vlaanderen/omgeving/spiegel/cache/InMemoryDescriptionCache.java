@@ -1,7 +1,9 @@
 package be.vlaanderen.omgeving.spiegel.cache;
 
 import be.vlaanderen.omgeving.spiegel.application.port.out.DescriptionCache;
+import be.vlaanderen.omgeving.spiegel.model.ListPageGraph;
 import java.time.Clock;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
@@ -107,11 +109,17 @@ public class InMemoryDescriptionCache implements DescriptionCache {
     descriptions.remove(key);
   }
 
-  /** Copies a graph into a fresh graph; blank node identity is preserved within the copy. */
+  /**
+   * Copies a graph into a fresh graph; blank node identity is preserved within the copy. A list
+   * page also keeps its explicit member order, so cache hits and misses serve the same carrier.
+   */
   private static Graph copyOf(Graph description) {
     SimpleRDF rdf = new SimpleRDF();
     Graph copy = rdf.createGraph();
     description.iterate().forEach(copy::add);
+    if (description instanceof ListPageGraph listPage) {
+      return new ListPageGraph(copy, List.copyOf(listPage.memberOrder()));
+    }
     return copy;
   }
 

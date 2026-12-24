@@ -4,6 +4,7 @@ import be.vlaanderen.omgeving.spiegel.adapter.out.sparqlendpoint.mapper.JenaMode
 import be.vlaanderen.omgeving.spiegel.adapter.out.sparqlendpoint.service.ListQueries;
 import be.vlaanderen.omgeving.spiegel.adapter.out.sparqlendpoint.service.QueryCatalog;
 import be.vlaanderen.omgeving.spiegel.application.port.out.ResourceRepository;
+import be.vlaanderen.omgeving.spiegel.model.ListPageGraph;
 import be.vlaanderen.omgeving.spiegel.model.Profile;
 import be.vlaanderen.omgeving.spiegel.model.SpResource;
 import be.vlaanderen.omgeving.spiegel.model.UserContext;
@@ -14,13 +15,18 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpTimeoutException;
 import java.time.Duration;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import org.apache.commons.rdf.api.Graph;
 import org.apache.jena.datatypes.TypeMapper;
+import org.apache.jena.graph.Triple;
 import org.apache.jena.query.ParameterizedSparqlString;
 import org.apache.jena.query.Query;
 import org.apache.jena.query.QueryExecution;
@@ -52,6 +58,8 @@ public class SparqlEndpointRepository implements ResourceRepository {
   /** Time-out used by the compatibility constructor; matches the platform default (AC-5.5). */
   private static final Duration DEFAULT_TIMEOUT = Duration.ofSeconds(10);
 
+  private static final String HYDRA_MEMBER = "http://www.w3.org/ns/hydra/core#member";
+
   private final URI sparqlQueryEndpoint;
   private final HttpClient httpClient;
   private final QueryCatalog sparqlQueryCatalog;
@@ -60,6 +68,7 @@ public class SparqlEndpointRepository implements ResourceRepository {
   private final java.util.Map<String, String> credentialKeysByLevel;
   private final String defaultCredentialKey;
   private final be.vlaanderen.omgeving.spiegel.application.port.out.SecretStore secretStore;
+  private final boolean emissionOrderEnabled;
 
   public SparqlEndpointRepository(
       URI sparqlQueryEndpoint, HttpClient httpClient, QueryCatalog sparqlQueryCatalog) {
@@ -82,6 +91,8 @@ public class SparqlEndpointRepository implements ResourceRepository {
   }
 
   /**
+   * Compatibility constructor with emission-order capture disabled.
+   *
    * @param credentialKeysByLevel per-access-level credential keys (FR-AC-03), level name uppercase
    * @param defaultCredentialKey the fallback key (the data source's {@code credential-key})
    * @param secretStore resolves a key to a {@code username:password} secret
@@ -94,6 +105,33 @@ public class SparqlEndpointRepository implements ResourceRepository {
       java.util.Map<String, String> credentialKeysByLevel,
       String defaultCredentialKey,
       be.vlaanderen.omgeving.spiegel.application.port.out.SecretStore secretStore) {
+    this(
+        sparqlQueryEndpoint,
+        httpClient,
+        sparqlQueryCatalog,
+        timeout,
+        credentialKeysByLevel,
+        defaultCredentialKey,
+        secretStore,
+        false);
+  }
+
+  /**
+   * @param credentialKeysByLevel per-access-level credential keys (FR-AC-03), level name uppercase
+   * @param defaultCredentialKey the fallback key (the data source's {@code credential-key})
+   * @param secretStore resolves a key to a {@code username:password} secret
+   * @param emissionOrderEnabled whether this verified data source may capture explicit list-page
+   *     member order; every compatibility constructor defaults this to {@code false}
+   */
+  public SparqlEndpointRepository(
+      URI sparqlQueryEndpoint,
+      HttpClient httpClient,
+      QueryCatalog sparqlQueryCatalog,
+      Duration timeout,
+      java.util.Map<String, String> credentialKeysByLevel,
+      String defaultCredentialKey,
+      be.vlaanderen.omgeving.spiegel.application.port.out.SecretStore secretStore,
+      boolean emissionOrderEnabled) {
     this.sparqlQueryEndpoint = sparqlQueryEndpoint;
     this.httpClient = httpClient != null ? httpClient : defaultHttpClient(timeout);
     this.sparqlQueryCatalog = sparqlQueryCatalog;
@@ -102,6 +140,7 @@ public class SparqlEndpointRepository implements ResourceRepository {
         credentialKeysByLevel != null ? credentialKeysByLevel : java.util.Map.of();
     this.defaultCredentialKey = defaultCredentialKey;
     this.secretStore = secretStore;
+    this.emissionOrderEnabled = emissionOrderEnabled;
   }
 
   /**
@@ -139,8 +178,20 @@ public class SparqlEndpointRepository implements ResourceRepository {
     List<String> queries = sparqlQueryCatalog.lookupQueries(spResource, profile);
     QuerySolutionMap bindings = bindingsOf(spResource);
 
-    Model model = executeConstructQueries(queries, bindings, userContext.accessLevel());
-    Graph graph = mapper.toRdfGraph(model);
+    boolean capture =
+        emissionOrderEnabled
+            && ListQueries.LIST_PROFILE.equals(profile.name())
+            && "collection".equals(spResource.resourceType());
+    Graph graph;
+    if (capture) {
+      ConstructionCapture captured =
+          executeConstructQueriesCapturing(queries, bindings, userContext.accessLevel());
+      graph = new ListPageGraph(mapper.toRdfGraph(captured.model()), captured.memberOrder());
+    } else {
+      // Every ungated source and every out-of-scope profile/resource type keeps the existing path.
+      Model model = executeConstructQueries(queries, bindings, userContext.accessLevel());
+      graph = mapper.toRdfGraph(model);
+    }
     return graph.size() > 0 ? Optional.of(graph) : Optional.empty();
   }
 
@@ -297,6 +348,90 @@ public class SparqlEndpointRepository implements ResourceRepository {
     Model result = ModelFactory.createDefaultModel();
     queries.forEach(query -> result.add(executeConstructQuery(query, bindings, accessLevel)));
     return result;
+  }
+
+  /**
+   * Drains every configured query once, sequentially in catalogue order. A normal production query
+   * collection contributes one query; multiple queries arise only from a configured profile list.
+   */
+  private ConstructionCapture executeConstructQueriesCapturing(
+      List<String> queries, QuerySolutionMap bindings, String accessLevel) {
+    ConstructionCapture capture = new ConstructionCapture();
+    for (String query : queries) {
+      executeConstructQueryCapturing(query, bindings, accessLevel, capture);
+    }
+    return capture;
+  }
+
+  private void executeConstructQueryCapturing(
+      String query, QuerySolutionMap bindings, String accessLevel, ConstructionCapture capture) {
+    String substituted;
+    try {
+      substituted = substituteBindings(query, bindings);
+    } catch (ARQException e) {
+      throw new InvalidQueryBindingException(
+          "A value of the request could not be bound into the query.", e);
+    }
+    Query parsedQuery = QueryFactory.create(substituted, Syntax.syntaxARQ);
+    executeConstructTriplesQuery(parsedQuery, new QuerySolutionMap(), accessLevel, capture);
+  }
+
+  /** Executes one HTTP query and drains its triple iterator once into the capture. */
+  private void executeConstructTriplesQuery(
+      Query query, QuerySolutionMap bindings, String accessLevel, ConstructionCapture capture) {
+    query = buildQuery(query, bindings);
+    String sparqlEndpointUrl = sparqlQueryEndpoint.toString();
+
+    QueryExecutionHTTPBuilder service = QueryExecutionHTTP.service(sparqlEndpointUrl);
+    service.httpClient(httpClient);
+    service.timeout(timeout.toMillis(), TimeUnit.MILLISECONDS);
+    String authorization = authorizationFor(accessLevel);
+    if (authorization != null) {
+      service.httpHeader("Authorization", authorization);
+    }
+
+    try (QueryExecution queryExecution = service.query(query).build()) {
+      Iterator<Triple> triples = queryExecution.execConstructTriples();
+      while (triples.hasNext()) {
+        capture.add(triples.next());
+      }
+    } catch (SourceException | SourceTimeoutException e) {
+      throw e;
+    } catch (Exception e) {
+      throw translate(e);
+    }
+  }
+
+  /**
+   * The single-drain capture: triples enter a fresh default Jena model in arrival order, just as
+   * {@code execConstruct()} drains them, while named {@code hydra:member} objects are recorded
+   * separately, deduplicated keeping first occurrence. The remote response order remains
+   * data-source-dependent and must be verified before this capability is enabled.
+   */
+  private static final class ConstructionCapture {
+    private final Model model = ModelFactory.createDefaultModel();
+    private final List<String> memberOrder = new ArrayList<>();
+    private final Set<String> seenMembers = new HashSet<>();
+
+    private void add(Triple triple) {
+      model.getGraph().add(triple);
+      if (triple.getPredicate().isURI()
+          && HYDRA_MEMBER.equals(triple.getPredicate().getURI())
+          && triple.getObject().isURI()) {
+        String member = triple.getObject().getURI();
+        if (seenMembers.add(member)) {
+          memberOrder.add(member);
+        }
+      }
+    }
+
+    private Model model() {
+      return model;
+    }
+
+    private List<String> memberOrder() {
+      return List.copyOf(memberOrder);
+    }
   }
 
   private Model executeConstructQuery(String query, QuerySolutionMap bindings) {

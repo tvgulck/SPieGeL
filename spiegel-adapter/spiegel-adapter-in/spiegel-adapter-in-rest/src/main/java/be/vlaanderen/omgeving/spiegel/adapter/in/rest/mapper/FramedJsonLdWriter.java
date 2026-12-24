@@ -6,6 +6,7 @@ import jakarta.json.JsonObjectBuilder;
 import jakarta.json.JsonValue;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -37,6 +38,8 @@ import org.apache.jena.vocabulary.XSD;
  */
 public class FramedJsonLdWriter {
 
+  private static final String HYDRA_MEMBER = "http://www.w3.org/ns/hydra/core#member";
+
   /**
    * Writes the framed JSON-LD document of a description.
    *
@@ -47,13 +50,30 @@ public class FramedJsonLdWriter {
    * @return the framed JSON-LD document as a string
    */
   public String write(Model model, String resourceUri, String contextUri) {
+    return write(model, resourceUri, contextUri, List.of());
+  }
+
+  /**
+   * Writes the framed JSON-LD document with an explicit named-IRI order for {@code hydra:member}.
+   * Listed members form the prefix; every unlisted member, including a blank node, keeps its
+   * existing model-iteration position in the suffix. No new order is imposed on that suffix.
+   *
+   * @param model the description graph
+   * @param resourceUri the URI of the described resource, the first object of the {@code @graph}
+   * @param contextUri the tenant's context URI, or {@code null} when the tenant configures none
+   * @param memberOrder named member IRIs in emission order; empty retains the three-argument output
+   * @return the framed JSON-LD document as a string
+   */
+  public String write(
+      Model model, String resourceUri, String contextUri, List<String> memberOrder) {
+    List<String> order = List.copyOf(memberOrder);
     JsonObjectBuilder document = Json.createObjectBuilder();
     if (contextUri != null) {
       document.add("@context", contextUri);
     }
     Set<String> written = new HashSet<>();
     JsonArrayBuilder graph = Json.createArrayBuilder();
-    graph.add(node(model, model.createResource(resourceUri), written));
+    graph.add(node(model, model.createResource(resourceUri), written, order));
     List<Resource> subjects = new ArrayList<>();
     model.listSubjects().forEachRemaining(subjects::add);
     // Other subjects follow ordered by IRI; blank nodes, which have no IRI, come last.
@@ -61,7 +81,7 @@ public class FramedJsonLdWriter {
         Comparator.comparing((Resource subject) -> sortKey(subject), Comparator.naturalOrder()));
     for (Resource subject : subjects) {
       if (!written.contains(nodeId(subject))) {
-        graph.add(node(model, subject, written));
+        graph.add(node(model, subject, written, order));
       }
     }
     document.add("@graph", graph);
@@ -73,7 +93,8 @@ public class FramedJsonLdWriter {
    * values. A value that is a node with triples of its own and that was not written yet is nested
    * in place; any other node value holds only its {@code @id}.
    */
-  private static JsonObjectBuilder node(Model model, Resource node, Set<String> written) {
+  private static JsonObjectBuilder node(
+      Model model, Resource node, Set<String> written, List<String> memberOrder) {
     String id = nodeId(node);
     JsonObjectBuilder object = Json.createObjectBuilder();
     object.add("@id", id);
@@ -85,18 +106,42 @@ public class FramedJsonLdWriter {
             statement ->
                 properties
                     .computeIfAbsent(statement.getPredicate().getURI(), key -> new ArrayList<>())
-                    .add(value(model, statement.getObject(), written)));
+                    .add(value(model, statement.getObject(), written, memberOrder)));
     properties.forEach(
         (predicate, values) -> {
           JsonArrayBuilder array = Json.createArrayBuilder();
-          values.forEach(array::add);
+          orderedValues(predicate, values, memberOrder).forEach(array::add);
           object.add(predicate, array);
         });
     return object;
   }
 
+  /**
+   * Applies the explicit order to member values only. Values have already been built in model
+   * iteration order, so nesting and the {@code written} set keep their legacy behaviour. The stable
+   * sort gives listed values their prefix ranks and leaves every unlisted value in that same order.
+   */
+  private static List<JsonValue> orderedValues(
+      String predicate, List<JsonValue> values, List<String> memberOrder) {
+    if (!HYDRA_MEMBER.equals(predicate) || memberOrder.isEmpty()) {
+      return values;
+    }
+    Map<String, Integer> ranks = new HashMap<>();
+    for (int index = 0; index < memberOrder.size(); index++) {
+      ranks.putIfAbsent(memberOrder.get(index), index);
+    }
+    List<JsonValue> ordered = new ArrayList<>(values);
+    ordered.sort(
+        Comparator.comparingInt(
+            (JsonValue value) ->
+                ranks.getOrDefault(
+                    value.asJsonObject().getString("@id", null), Integer.MAX_VALUE)));
+    return ordered;
+  }
+
   /** Builds the expanded value of one object position: a literal value object, or a node. */
-  private static JsonValue value(Model model, RDFNode object, Set<String> written) {
+  private static JsonValue value(
+      Model model, RDFNode object, Set<String> written, List<String> memberOrder) {
     if (object.isLiteral()) {
       return literalValue(object.asLiteral());
     }
@@ -105,7 +150,7 @@ public class FramedJsonLdWriter {
     if (written.contains(id) || !model.listStatements(resource, null, (RDFNode) null).hasNext()) {
       return Json.createObjectBuilder().add("@id", id).build();
     }
-    return node(model, resource, written).build();
+    return node(model, resource, written, memberOrder).build();
   }
 
   /**

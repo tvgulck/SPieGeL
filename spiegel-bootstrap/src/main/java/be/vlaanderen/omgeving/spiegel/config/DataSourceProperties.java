@@ -74,6 +74,10 @@ import org.springframework.boot.context.properties.bind.ConstructorBinding;
  *     {@code json-stream-threshold-bytes}; {@code null} when not configured, in which case the
  *     settings resolve as before (system property, environment variable, documented default).
  *     Appended at the END of the record, per the insertion-position rule
+ * @param emissionOrder whether this verified SPARQL data source may capture explicit
+ *     query-collection member order; {@code null} and {@code false} mean unverified and keep the
+ *     existing behaviour. Only meaningful for {@code kind: sparql}. Appended at the END of the
+ *     record, per the insertion-position rule
  */
 public record DataSourceProperties(
     String kind,
@@ -90,8 +94,10 @@ public record DataSourceProperties(
     PostgresqlPoolProperties postgresqlPool,
     TrinoPoolProperties trinoPool,
     Integer csvMaxInMemoryRows,
-    Long jsonStreamThresholdBytes) {
+    Long jsonStreamThresholdBytes,
+    Boolean emissionOrder) {
 
+  @ConstructorBinding
   public DataSourceProperties {
     if (timeout == null) {
       timeout = Duration.ofSeconds(10);
@@ -99,6 +105,47 @@ public record DataSourceProperties(
     if (levelCredentialKeys == null) {
       levelCredentialKeys = Map.of();
     }
+    if (emissionOrder == null) {
+      emissionOrder = false;
+    }
+  }
+
+  /**
+   * Kept so existing callers compile unchanged: emission order is unverified and therefore false.
+   */
+  public DataSourceProperties(
+      String kind,
+      URI url,
+      String credentialKey,
+      Duration timeout,
+      Map<String, String> levelCredentialKeys,
+      CsvMapping mapping,
+      JsonMapping jsonMapping,
+      PostgresqlMapping postgresqlMapping,
+      Integer reloadSeconds,
+      TrinoMapping trinoMapping,
+      XmlMapping xmlMapping,
+      PostgresqlPoolProperties postgresqlPool,
+      TrinoPoolProperties trinoPool,
+      Integer csvMaxInMemoryRows,
+      Long jsonStreamThresholdBytes) {
+    this(
+        kind,
+        url,
+        credentialKey,
+        timeout,
+        levelCredentialKeys,
+        mapping,
+        jsonMapping,
+        postgresqlMapping,
+        reloadSeconds,
+        trinoMapping,
+        xmlMapping,
+        postgresqlPool,
+        trinoPool,
+        csvMaxInMemoryRows,
+        jsonStreamThresholdBytes,
+        null);
   }
 
   /**

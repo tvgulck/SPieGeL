@@ -107,6 +107,14 @@ public class ConfigurationValidator {
                     + dataSource.kind()
                     + "': only 'sparql', 'csv', 'json', 'postgresql', 'trino' and 'xml' are supported");
           }
+          if (Boolean.TRUE.equals(dataSource.emissionOrder())
+              && !"sparql".equals(dataSource.kind())) {
+            violations.add(
+                "data source '"
+                    + name
+                    + "': emission-order is only allowed for kind 'sparql' (opt-in per verified"
+                    + " data source)");
+          }
           if ("csv".equals(dataSource.kind())) {
             validateCsvMapping(name, dataSource, violations);
           }
@@ -619,6 +627,17 @@ public class ConfigurationValidator {
         violations.add(ep + "describes must be 'resource' or 'document-and-fragments'");
       }
       Map<String, ProfileProperties> profiles = endpoint.profiles();
+      if (endpoint.kind() == Kind.COLLECTION
+          && !queryCollection
+          && profiles != null
+          && profiles.containsKey("list")) {
+        // Otherwise the query catalog can fall back to the shipped list queries and satisfy the
+        // repository's collection+list capture gate on a subject-bound collection (review F-1).
+        violations.add(
+            ep
+                + "profile 'list' is only allowed on a collection endpoint with a non-blank query"
+                + " (FR-EP-06)");
+      }
       if (profiles != null && profiles.size() > 1) {
         if (endpoint.defaultProfile() == null) {
           violations.add(ep + "several profiles require a default-profile (AC-5.11)");

@@ -80,6 +80,10 @@ spiegel:
     store:
       kind: sparql
       url: https://data-ontwikkel.omgeving.vlaanderen.be/sparql
+      # Optional emission-order capture for query collections, only after verifying this SPARQL
+      # source's response-serialisation order. False (the default) means unverified and keeps the
+      # existing behaviour; there is no best-effort mode. Only valid for kind: sparql.
+      # emission-order: false
       # Read-only credentials per access level (feature 020, FR-AC-03): level name to a key in
       # the platform's secret store (resolved from SPIEGEL_SECRET_<KEY>); credential-key is the
       # fallback for the public level and levels without their own key.

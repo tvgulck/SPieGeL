@@ -3,6 +3,8 @@ package be.vlaanderen.omgeving.spiegel.cache;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import be.vlaanderen.omgeving.spiegel.application.port.out.DescriptionCache.CacheKey;
+import be.vlaanderen.omgeving.spiegel.model.ListPageGraph;
+import java.util.List;
 import java.util.function.Supplier;
 import org.apache.commons.rdf.api.Graph;
 import org.apache.commons.rdf.simple.SimpleRDF;
@@ -61,6 +63,33 @@ class InMemoryDescriptionCacheTest {
         rdf.createLiteral("later"));
 
     assertThat(cache.get(KEY)).hasValueSatisfying(g -> assertThat(g.size()).isEqualTo(1));
+  }
+
+  @Test
+  void cacheHitServesTheSameMemberOrderAsTheSourceGraph() {
+    Graph delegate = graph("value");
+    ListPageGraph original =
+        new ListPageGraph(
+            delegate,
+            List.of(
+                "https://example.org/c",
+                "https://example.org/a",
+                "https://example.org/c",
+                "https://example.org/b"));
+
+    cache.put(KEY, original);
+
+    assertThat(original.memberOrder())
+        .containsExactly("https://example.org/c", "https://example.org/a", "https://example.org/b");
+    assertThat(cache.get(KEY))
+        .hasValueSatisfying(
+            cached -> {
+              // RED first: the existing copyOf loop returns a plain graph and drops the carrier.
+              assertThat(cached).isInstanceOf(ListPageGraph.class);
+              assertThat(((ListPageGraph) cached).memberOrder())
+                  .containsExactlyElementsOf(original.memberOrder());
+              assertThat(cached.size()).isEqualTo(1L);
+            });
   }
 
   @Test
