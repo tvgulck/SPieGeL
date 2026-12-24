@@ -19,8 +19,9 @@
     <main id="main-content">
       <!--/* Feature 098 (ADR 0126): the filter/sort form of a query collection, rendered only when
            the endpoint configures a filter-sort group (filterSortForm is null otherwise — a
-           subject-bound collection or a query collection without the group renders byte-identical
-           to before). Plain GET, no JavaScript (NFR-UI-04); every control has an explicit label
+           subject-bound collection or a query collection without the group renders no form
+           section; their HTML differs from before only by this section's whitespace lines).
+           Plain GET, no JavaScript (NFR-UI-04); every control has an explicit label
            (NFR-UI-02); a submit carries no _page, so any change restarts at page 1. */-->
       <section th:if="${filterSortForm != null}" aria-labelledby="filter-sort-heading">
         <h2 id="filter-sort-heading" th:text="${filterSortForm.heading}">Filter and sort</h2>

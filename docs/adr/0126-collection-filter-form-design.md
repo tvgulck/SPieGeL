@@ -206,6 +206,15 @@ new record components or the new subtype are compile-level red on the pre-fix co
 construction, labelled honestly; the form-absence and machine-contract tests are pins that passed
 vacuously or genuinely pre-fix, labelled as such in spec 098.
 
+**Documentation accuracy (corrected during implementation).** The design report claimed that pages
+without the group render "byte-identical to before". Verified empirically during implementation:
+they render **no form section**, but their HTML differs from before feature 098 by the whitespace
+lines of the conditionally removed `th:if` section (two whitespace-only lines) — Thymeleaf removes
+the element node, not the sibling whitespace text nodes. No test pins exact page bytes (all
+assertions are substring/structure based), which is why the full build stays green. The code
+comments and this ADR state the accurate behaviour; the design report's stronger wording is
+corrected here rather than repeated.
+
 Verified with `mvn -s /tmp/maven-settings-central.xml -Dmaven.legacyLocalRepo=true verify` on Java
 21 — the full 17-module reactor: **1417 tests, 0 failures, 0 errors, 16 skipped** (REST adapter
 649, bootstrap 318, sparqlendpoint 63, Trino 76 (6 skipped), JSON 101, XML 50, CSV 46, PostgreSQL

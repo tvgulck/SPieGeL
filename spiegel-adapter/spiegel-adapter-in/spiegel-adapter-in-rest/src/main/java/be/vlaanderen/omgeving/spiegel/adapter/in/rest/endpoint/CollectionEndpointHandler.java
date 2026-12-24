@@ -771,10 +771,12 @@ public class CollectionEndpointHandler {
    *
    * <p>Feature 098 (ADR 0126): a query collection with a {@code filter-sort} group also carries the
    * {@code filterSortForm} model — {@code null} for a subject-bound collection ({@code list} is
-   * {@code null}) and for a query collection without the group, so those pages render
-   * byte-identical to before. The form makes no assumption about the within-page member order and
-   * adds no "sorted" labelling of the on-page list: the sort's effect is visible in the paged
-   * sequence (ADR 0115, AC-2.4 open cell; the parallel data-source-order track owns that).
+   * {@code null}) and for a query collection without the group, so those pages render no form
+   * section. Honest note: their rendered HTML differs from before feature 098 only by the
+   * whitespace lines of the conditionally removed section (verified empirically); no test pins
+   * exact page bytes. The form makes no assumption about the within-page member order and adds no
+   * "sorted" labelling of the on-page list: the sort's effect is visible in the paged sequence (ADR
+   * 0115, AC-2.4 open cell; the parallel data-source-order track owns that).
    */
   private Map<String, Object> collectionView(
       Model model,
