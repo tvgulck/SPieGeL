@@ -23,16 +23,34 @@ import be.vlaanderen.omgeving.spiegel.adapter.in.rest.tenant.TenantFilter;
 import be.vlaanderen.omgeving.spiegel.adapter.in.rest.tenant.TenantResolver;
 import be.vlaanderen.omgeving.spiegel.application.port.in.GetResourceUseCase;
 import be.vlaanderen.omgeving.spiegel.application.port.out.DescriptionCache;
+import be.vlaanderen.omgeving.spiegel.application.service.GetResourceService;
+import be.vlaanderen.omgeving.spiegel.model.ListPageGraph;
 import be.vlaanderen.omgeving.spiegel.model.Profile;
 import be.vlaanderen.omgeving.spiegel.model.SpResource;
 import be.vlaanderen.omgeving.spiegel.model.exception.ResourceNotFoundException;
+import jakarta.json.Json;
+import jakarta.json.JsonArrayBuilder;
+import jakarta.json.JsonObject;
+import jakarta.json.JsonObjectBuilder;
+import jakarta.json.JsonValue;
+import java.io.StringReader;
 import java.net.URI;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+import org.apache.commons.rdf.api.BlankNode;
 import org.apache.commons.rdf.api.Graph;
 import org.apache.commons.rdf.api.IRI;
+import org.apache.commons.rdf.api.RDFTerm;
+import org.apache.commons.rdf.api.Triple;
 import org.apache.commons.rdf.simple.SimpleRDF;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -74,9 +92,12 @@ class QueryCollectionFilterSortIntegrationTest {
   private static final String PLAIN_PATH = "/collection/plain";
   private static final String NOSEARCH_PATH = "/collection/nosearch";
   private static final String COLLECTION_URI = BASE + PATH;
+  private static final String EMISSION_COLLECTION_URI = COLLECTION_URI + "?_sort=date";
 
   private static final String MEMBER_A = BASE + "/id/skos/a";
   private static final String MEMBER_B = BASE + "/id/skos/b";
+  private static final String MEMBER_C = BASE + "/id/skos/c";
+  private static final String MEMBER_ABSENT = BASE + "/id/skos/absent";
   private static final String HYDRA = "http://www.w3.org/ns/hydra/core#";
   private static final String SKOS = "http://www.w3.org/2004/02/skos/core#";
   private static final String RDFS = "http://www.w3.org/2000/01/rdf-schema#";
@@ -120,6 +141,17 @@ class QueryCollectionFilterSortIntegrationTest {
 
   /** The in-memory cache the collection handler serves from. */
   private static final StubDescriptionCache cache = new StubDescriptionCache();
+
+  /**
+   * Optional graph fixtures for the new emission-order tests; null keeps every legacy test ungated.
+   */
+  private static final AtomicReference<Graph> queryGraphOverride = new AtomicReference<>();
+
+  private static final AtomicReference<Graph> subjectBoundGraphOverride = new AtomicReference<>();
+
+  /** Routes only the genuine ceiling test through the real application service. */
+  private static final AtomicReference<GetResourceUseCase> useCaseOverride =
+      new AtomicReference<>();
 
   @Autowired private MockMvc mockMvc;
 
@@ -248,17 +280,23 @@ class QueryCollectionFilterSortIntegrationTest {
         capturedResource.set(spResource);
         capturedProfile.set(profile);
         calls.incrementAndGet();
+        GetResourceUseCase override = useCaseOverride.get();
+        if (override != null) {
+          return override.getResourceDescription(userContext, spResource, profile);
+        }
         if (("example:" + PATH).equals(spResource.configid())
             || ("example:" + PLAIN_PATH).equals(spResource.configid())
             || ("example:" + NOSEARCH_PATH).equals(spResource.configid())) {
           if (!"list".equals(profile.name())) {
             throw new IllegalStateException("query collection must be served as profile list");
           }
-          return pageGraph(spResource);
+          Graph graph = queryGraphOverride.get();
+          return graph != null ? graph : pageGraph(spResource);
         }
         switch (spResource.localid()) {
           case "42" -> {
-            return collectionGraph();
+            Graph graph = subjectBoundGraphOverride.get();
+            return graph != null ? graph : collectionGraph();
           }
           default -> throw new ResourceNotFoundException(spResource);
         }
@@ -303,6 +341,9 @@ class QueryCollectionFilterSortIntegrationTest {
     capturedResource.set(null);
     capturedProfile.set(null);
     calls.set(0);
+    queryGraphOverride.set(null);
+    subjectBoundGraphOverride.set(null);
+    useCaseOverride.set(null);
     cache.clear();
   }
 
@@ -998,5 +1039,315 @@ class QueryCollectionFilterSortIntegrationTest {
                 .accept("text/turtle"))
         .andExpect(status().isBadRequest())
         .andExpect(content().contentTypeCompatibleWith("application/problem+json"));
+  }
+
+  // ---------------------------------------------------------------------------------------------
+  // Feature 099 (ADR 0127): explicit emission order on query collections only.
+  // ---------------------------------------------------------------------------------------------
+
+  private static List<RDFTerm> namedMembers(String... iris) {
+    SimpleRDF rdf = new SimpleRDF();
+    List<RDFTerm> members = new ArrayList<>();
+    for (String iri : iris) {
+      members.add(rdf.createIRI(iri));
+    }
+    return members;
+  }
+
+  /** Builds a query-page delegate without relying on its hash iteration order. */
+  private static Graph emissionPageGraph(List<RDFTerm> members) {
+    SimpleRDF rdf = new SimpleRDF();
+    Graph graph = rdf.createGraph();
+    IRI collection = rdf.createIRI(EMISSION_COLLECTION_URI);
+    graph.add(collection, rdf.createIRI(RDFS + "label"), rdf.createLiteral("Emissies", "nl"));
+    for (RDFTerm member : members) {
+      graph.add(collection, rdf.createIRI(HYDRA + "member"), member);
+      if (member instanceof IRI iri) {
+        graph.add(
+            iri,
+            rdf.createIRI(SKOS + "prefLabel"),
+            rdf.createLiteral("Label " + iri.getIRIString(), "nl"));
+      }
+    }
+    return graph;
+  }
+
+  private static List<String> reversed(List<String> order) {
+    List<String> reversed = new ArrayList<>(order);
+    Collections.reverse(reversed);
+    return reversed;
+  }
+
+  private static final Pattern FRESH_BLANK_NODE = Pattern.compile("_:[0-9a-fA-F-]{36}");
+
+  /**
+   * Fresh view blank-node labels and top-level {@code @graph} subject order are not emission order
+   * and can differ between otherwise equal requests. Canonicalise only those two dimensions; the
+   * {@code hydra:member} arrays themselves are deliberately never sorted. More than one distinct
+   * blank-node label fails loudly rather than risking that different nodes are collapsed together.
+   */
+  private static String canonicaliseResponse(String body) {
+    Matcher matcher = FRESH_BLANK_NODE.matcher(body);
+    Set<String> distinctLabels = new HashSet<>();
+    while (matcher.find()) {
+      distinctLabels.add(matcher.group());
+    }
+    assertThat(distinctLabels.size())
+        .as("response canonicalisation supports at most one fresh blank-node label")
+        .isLessThanOrEqualTo(1);
+    String normalised = body.replaceAll(FRESH_BLANK_NODE.pattern(), "_:blank");
+    String script = "<script type=\"application/ld+json\">";
+    int start = normalised.indexOf(script);
+    if (start < 0) {
+      return normalised.trim().startsWith("{") ? canonicaliseJson(normalised) : normalised;
+    }
+    int contentStart = start + script.length();
+    int end = normalised.indexOf("</script>", contentStart);
+    if (end < 0) {
+      return normalised;
+    }
+    return normalised.substring(0, contentStart)
+        + canonicaliseJson(normalised.substring(contentStart, end))
+        + normalised.substring(end);
+  }
+
+  private static String canonicaliseJson(String json) {
+    JsonObject document = Json.createReader(new StringReader(json)).readObject();
+    if (!document.containsKey("@graph")) {
+      return json;
+    }
+    List<JsonValue> nodes =
+        new ArrayList<>(document.getJsonArray("@graph").getValuesAs(JsonValue.class));
+    nodes.sort(
+        (left, right) ->
+            left.asJsonObject()
+                .getString("@id", "")
+                .compareTo(right.asJsonObject().getString("@id", "")));
+    JsonArrayBuilder graph = Json.createArrayBuilder();
+    nodes.forEach(graph::add);
+    JsonObjectBuilder canonical = Json.createObjectBuilder();
+    document.forEach(
+        (key, value) -> canonical.add(key, "@graph".equals(key) ? graph.build() : value));
+    return canonical.build().toString();
+  }
+
+  private static List<String> htmlMemberUris(MvcResult result) {
+    return HtmlStructureAsserts.parse(result).select("main ul li a").eachAttr("href");
+  }
+
+  private static List<String> jsonLdMemberIds(MvcResult result) throws Exception {
+    JsonObject document =
+        Json.createReader(new StringReader(result.getResponse().getContentAsString())).readObject();
+    JsonObject collection =
+        document.getJsonArray("@graph").stream()
+            .map(value -> value.asJsonObject())
+            .filter(node -> node.containsKey(HYDRA + "member"))
+            .findFirst()
+            .orElseThrow();
+    return collection.getJsonArray(HYDRA + "member").stream()
+        .map(value -> value.asJsonObject().getString("@id"))
+        .toList();
+  }
+
+  private MvcResult getJsonLd(String url) throws Exception {
+    return mockMvc
+        .perform(get(url).with(serverName("data.example.org")).accept("application/ld+json"))
+        .andExpect(status().isOk())
+        .andExpect(content().contentTypeCompatibleWith("application/ld+json"))
+        .andReturn();
+  }
+
+  private static void useRealService(Graph graph, int ceiling) {
+    useCaseOverride.set(
+        new GetResourceService((userContext, resource, profile) -> Optional.of(graph), ceiling));
+  }
+
+  private static boolean lastTripleIsAMember(Graph graph) {
+    Triple last = null;
+    for (Triple triple : graph.iterate()) {
+      last = triple;
+    }
+    return last != null && (HYDRA + "member").equals(last.getPredicate().getIRIString());
+  }
+
+  /**
+   * Keeps every member triple below the real ceiling by making the dropped triple a non-member.
+   * This fixture depends on SimpleRDF iteration order and fails loudly if no suffix is found within
+   * 20 additions; re-pin it on every JDK/Jena upgrade rather than treating it as portable.
+   */
+  private static void ensureLastTripleIsNotAMember(Graph graph) {
+    SimpleRDF rdf = new SimpleRDF();
+    int extra = 0;
+    while (lastTripleIsAMember(graph)) {
+      graph.add(
+          rdf.createIRI(EMISSION_COLLECTION_URI),
+          rdf.createIRI(RDFS + "comment"),
+          rdf.createLiteral("extra-" + extra++));
+      assertThat(extra).as("a non-member suffix triple is found").isLessThan(20);
+    }
+  }
+
+  @Test
+  void theHtmlMembersFollowTheCapturedOrderAndIgnoreAnAbsentMember() throws Exception {
+    // Behavioural RED pre-fix: the handler always applies its existing URI sort. The absent entry
+    // also exercises the required actual-page-member intersection at the rendering seam.
+    Graph delegate = emissionPageGraph(namedMembers(MEMBER_A, MEMBER_B, MEMBER_C));
+    queryGraphOverride.set(delegate);
+    List<String> baseline = htmlMemberUris(getHtml(PATH));
+    assertThat(baseline).containsExactly(MEMBER_A, MEMBER_B, MEMBER_C);
+    List<String> expected = reversed(baseline);
+
+    cache.clear();
+    List<String> captured = new ArrayList<>();
+    captured.add(MEMBER_ABSENT);
+    captured.addAll(expected);
+    queryGraphOverride.set(new ListPageGraph(delegate, captured));
+
+    assertThat(htmlMemberUris(getHtml(PATH))).containsExactlyElementsOf(expected);
+  }
+
+  @Test
+  void theJsonLdMembersFollowTheCapturedOrder() throws Exception {
+    // Behavioural RED pre-fix: the three-argument writer retains model iteration order. Reversing
+    // the observed baseline makes the expected change independent of hash order.
+    Graph delegate = emissionPageGraph(namedMembers(MEMBER_A, MEMBER_B, MEMBER_C));
+    queryGraphOverride.set(delegate);
+    List<String> baseline = jsonLdMemberIds(getJsonLd(PATH));
+    assertThat(baseline).hasSize(3);
+    List<String> expected = reversed(baseline);
+
+    cache.clear();
+    queryGraphOverride.set(new ListPageGraph(delegate, expected));
+
+    assertThat(jsonLdMemberIds(getJsonLd(PATH))).containsExactlyElementsOf(expected);
+  }
+
+  @Test
+  void theJsonLdSuffixKeepsUnlistedAndBlankNodeMembersInTheirExistingOrder() throws Exception {
+    // Behavioural RED pre-fix: no carrier is read. The expected suffix is derived from the real
+    // three-argument baseline, not from a newly imposed sort.
+    SimpleRDF rdf = new SimpleRDF();
+    BlankNode blank = rdf.createBlankNode();
+    List<RDFTerm> members = new ArrayList<>(namedMembers(MEMBER_A, MEMBER_B, MEMBER_C));
+    members.add(1, blank);
+    Graph delegate = emissionPageGraph(members);
+    queryGraphOverride.set(delegate);
+    List<String> baseline = jsonLdMemberIds(getJsonLd(PATH));
+    assertThat(baseline).hasSize(4);
+    assertThat(baseline.stream().filter(id -> id.startsWith("_:"))).isNotEmpty();
+
+    String listed = null;
+    for (int index = 1; index < baseline.size(); index++) {
+      if (!baseline.get(index).startsWith("_:")) {
+        listed = baseline.get(index);
+        break;
+      }
+    }
+    assertThat(listed).as("a named member outside the baseline prefix").isNotNull();
+    List<String> expected = new ArrayList<>();
+    expected.add(listed);
+    for (String id : baseline) {
+      if (!id.equals(listed)) {
+        expected.add(id);
+      }
+    }
+
+    cache.clear();
+    queryGraphOverride.set(new ListPageGraph(delegate, List.of(listed)));
+
+    List<String> actual = jsonLdMemberIds(getJsonLd(PATH));
+    assertThat(actual).containsExactlyElementsOf(expected);
+    assertThat(actual.stream().filter(id -> id.startsWith("_:"))).isNotEmpty();
+  }
+
+  @Test
+  void theCapturedOrderIsIntersectedWithActualNamedPageMembers() {
+    // Compile-level RED pre-fix: the pure handler seam does not exist yet. This direct assertion
+    // pins removal of absent and blank-node entries, which final serialisations cannot observe.
+    Graph delegate = emissionPageGraph(namedMembers(MEMBER_A, MEMBER_B));
+    Graph carrier = new ListPageGraph(delegate, List.of(MEMBER_ABSENT, MEMBER_B, MEMBER_A));
+    org.apache.jena.rdf.model.Model model =
+        org.apache.jena.rdf.model.ModelFactory.createDefaultModel();
+    List<org.apache.jena.rdf.model.Resource> actual = new ArrayList<>();
+    actual.add(model.createResource(MEMBER_A));
+    actual.add(model.createResource());
+    actual.add(model.createResource(MEMBER_B));
+
+    assertThat(CollectionEndpointHandler.memberOrderOf(carrier, actual))
+        .containsExactly(MEMBER_B, MEMBER_A);
+    assertThat(CollectionEndpointHandler.memberOrderOf(delegate, actual)).isEmpty();
+  }
+
+  @Test
+  void anAbsentOrEmptyCarrierKeepsTheUngatedOutput() throws Exception {
+    // Preservation pin: passed pre-fix and must remain green. Plain and empty-carrier graphs are
+    // compared through both candidate formats modulo fresh view blank-node labels; HTML also pins
+    // the existing URI order.
+    Graph delegate = emissionPageGraph(namedMembers(MEMBER_A, MEMBER_B));
+    queryGraphOverride.set(delegate);
+    MvcResult plainHtml = getHtml(PATH);
+    MvcResult plainJson = getJsonLd(PATH);
+    assertThat(htmlMemberUris(plainHtml)).containsExactly(MEMBER_A, MEMBER_B);
+
+    cache.clear();
+    queryGraphOverride.set(new ListPageGraph(delegate, List.of()));
+    MvcResult emptyHtml = getHtml(PATH);
+    MvcResult emptyJson = getJsonLd(PATH);
+
+    assertThat(canonicaliseResponse(emptyHtml.getResponse().getContentAsString()))
+        .isEqualTo(canonicaliseResponse(plainHtml.getResponse().getContentAsString()));
+    assertThat(canonicaliseResponse(emptyJson.getResponse().getContentAsString()))
+        .isEqualTo(canonicaliseResponse(plainJson.getResponse().getContentAsString()));
+  }
+
+  @Test
+  void aRealOverCeilingServiceDropsTheCarrierAndFallsBack() throws Exception {
+    // The within-ceiling half is behavioural RED pre-fix. The over-ceiling comparisons are
+    // preservation pins and use the real GetResourceService.capAtCeiling, not a simulated graph.
+    Graph delegate = emissionPageGraph(namedMembers(MEMBER_A, MEMBER_B));
+    ensureLastTripleIsNotAMember(delegate);
+    int size = Math.toIntExact(delegate.size());
+    Graph carrier = new ListPageGraph(delegate, List.of(MEMBER_B, MEMBER_A));
+
+    useRealService(carrier, size - 1);
+    MvcResult overCarrierHtml = getHtml(PATH);
+    MvcResult overCarrierJson = getJsonLd(PATH);
+    assertThat(overCarrierHtml.getResponse().getContentAsString())
+        .contains(GetResourceService.INCOMPLETE_PREDICATE);
+    assertThat(htmlMemberUris(overCarrierHtml)).containsExactly(MEMBER_A, MEMBER_B);
+
+    cache.clear();
+    useRealService(delegate, size - 1);
+    MvcResult overPlainHtml = getHtml(PATH);
+    MvcResult overPlainJson = getJsonLd(PATH);
+    assertThat(canonicaliseResponse(overPlainHtml.getResponse().getContentAsString()))
+        .isEqualTo(canonicaliseResponse(overCarrierHtml.getResponse().getContentAsString()));
+    assertThat(canonicaliseResponse(overPlainJson.getResponse().getContentAsString()))
+        .isEqualTo(canonicaliseResponse(overCarrierJson.getResponse().getContentAsString()));
+
+    cache.clear();
+    useRealService(carrier, size);
+    assertThat(htmlMemberUris(getHtml(PATH))).containsExactly(MEMBER_B, MEMBER_A);
+  }
+
+  @Test
+  void aSubjectBoundCollectionIgnoresEvenAnEmissionOrderCarrier() throws Exception {
+    // Preservation pin: passed pre-fix and must remain green. Even a synthetic carrier on this
+    // out-of-scope path may not change either HTML or framed JSON-LD.
+    Graph delegate = TestApp.collectionGraph();
+    subjectBoundGraphOverride.set(delegate);
+    MvcResult plainHtml = getHtml("/collection/skos/42");
+    MvcResult plainJson = getJsonLd("/collection/skos/42");
+
+    cache.clear();
+    subjectBoundGraphOverride.set(new ListPageGraph(delegate, List.of(MEMBER_B, MEMBER_A)));
+    MvcResult carrierHtml = getHtml("/collection/skos/42");
+    MvcResult carrierJson = getJsonLd("/collection/skos/42");
+
+    assertThat(htmlMemberUris(carrierHtml)).containsExactly(MEMBER_A, MEMBER_B);
+    assertThat(canonicaliseResponse(carrierHtml.getResponse().getContentAsString()))
+        .isEqualTo(canonicaliseResponse(plainHtml.getResponse().getContentAsString()));
+    assertThat(canonicaliseResponse(carrierJson.getResponse().getContentAsString()))
+        .isEqualTo(canonicaliseResponse(plainJson.getResponse().getContentAsString()));
   }
 }

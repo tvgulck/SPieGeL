@@ -1037,8 +1037,9 @@ public class ApplicationConfig {
    * single-repository wiring did before feature 073: {@code csv}, {@code json}, {@code postgresql},
    * {@code trino} and {@code xml} to their own adapters, every other kind — {@code sparql} in
    * particular — to the SPARQL endpoint repository. The operator settings of feature 071 (ADR 0099)
-   * apply per source, exactly as they did for the default source. Package-private so the wiring
-   * tests can pin the per-kind construction directly.
+   * apply per source, exactly as they did for the default source. The verified emission-order flag
+   * is passed only to the SPARQL repository; other repository kinds never receive it.
+   * Package-private so the wiring tests can pin the per-kind construction directly.
    */
   static ResourceRepository repositoryOf(
       DataSourceProperties dataSource,
@@ -1067,7 +1068,8 @@ public class ApplicationConfig {
         dataSource.timeout(),
         dataSource.levelCredentialKeys(),
         dataSource.credentialKey(),
-        secretStore);
+        secretStore,
+        Boolean.TRUE.equals(dataSource.emissionOrder()));
   }
 
   /**

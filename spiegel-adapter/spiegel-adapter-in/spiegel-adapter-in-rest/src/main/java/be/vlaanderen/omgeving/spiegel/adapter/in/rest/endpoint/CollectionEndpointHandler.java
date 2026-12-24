@@ -20,6 +20,7 @@ import be.vlaanderen.omgeving.spiegel.application.port.in.GetResourceUseCase;
 import be.vlaanderen.omgeving.spiegel.application.port.out.DescriptionCache;
 import be.vlaanderen.omgeving.spiegel.application.service.GetResourceService;
 import be.vlaanderen.omgeving.spiegel.model.AccessLevel;
+import be.vlaanderen.omgeving.spiegel.model.ListPageGraph;
 import be.vlaanderen.omgeving.spiegel.model.Profile;
 import be.vlaanderen.omgeving.spiegel.model.SpResource;
 import be.vlaanderen.omgeving.spiegel.model.UserContext;
@@ -32,6 +33,7 @@ import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -431,6 +433,7 @@ public class CollectionEndpointHandler {
     // links the first, previous and next pages; the store's has-more marker is consumed here.
     HydraListPage.render(model, collectionUri, list, documentUri);
     List<Resource> members = hydraMembersOf(model, collectionUri);
+    List<String> memberOrder = memberOrderOf(graph, members);
     String listQuery = list.query();
 
     if (negotiation.html()) {
@@ -448,7 +451,8 @@ public class CollectionEndpointHandler {
           profileSelection,
           accessLevel,
           list,
-          documentUri);
+          documentUri,
+          memberOrder);
     }
     RdfFormat.Variant variant = chooseWritableFormat(negotiation, model);
     String contextUri = HydraListPage.isListPage(model) ? hydraContextUri() : contextUri();
@@ -485,7 +489,9 @@ public class CollectionEndpointHandler {
       return HeadContentLength.respond(
           response,
           request,
-          framedJsonLd.write(model, collectionUri, contextUri).getBytes(StandardCharsets.UTF_8));
+          framedJsonLd
+              .write(model, collectionUri, contextUri, memberOrder)
+              .getBytes(StandardCharsets.UTF_8));
     }
     return HeadContentLength.respond(response, request, model, variant.mediaType());
   }
@@ -675,6 +681,25 @@ public class CollectionEndpointHandler {
     return members;
   }
 
+  /**
+   * The captured order intersected with the actual named members of this page (feature 099, ADR
+   * 0127). Capture can contain members from other subjects or entries absent from this page, and
+   * blank nodes must not leak into this rendering. The current over-ceiling rebuild drops the whole
+   * carrier before this method; a plain graph or an empty carrier preserves the existing behaviour.
+   */
+  static List<String> memberOrderOf(Graph graph, List<Resource> actualMembers) {
+    if (!(graph instanceof ListPageGraph listPage) || listPage.memberOrder().isEmpty()) {
+      return List.of();
+    }
+    Set<String> actualNamedMembers = new HashSet<>();
+    for (Resource member : actualMembers) {
+      if (member.isURIResource()) {
+        actualNamedMembers.add(member.getURI());
+      }
+    }
+    return listPage.memberOrder().stream().filter(actualNamedMembers::contains).distinct().toList();
+  }
+
   /** The members of the collection: the objects of its {@code skos:member} triples. */
   private static List<Resource> membersOf(Model model, Resource collection) {
     List<Resource> members = new ArrayList<>();
@@ -695,7 +720,8 @@ public class CollectionEndpointHandler {
    * subject-bound collection. Feature 098 (ADR 0126): {@code list} is the parsed list request of a
    * query collection and {@code documentUri} its suffix-stripped document URI — together they feed
    * the filter/sort form model; both are {@code null} for a subject-bound collection, which renders
-   * no form.
+   * no form. Feature 099 (ADR 0127): the overload above delegates with an empty {@code memberOrder}
+   * for that subject-bound path; only the query-collection call supplies a captured order.
    */
   private ResponseEntity<?> htmlResponse(
       HttpServletRequest request,
@@ -709,11 +735,41 @@ public class CollectionEndpointHandler {
       String accessLevel,
       ListRequest list,
       String documentUri) {
+    // Subject-bound collections keep the original no-order path (feature 099 scope gate).
+    return htmlResponse(
+        request,
+        model,
+        resourceUri,
+        members,
+        cacheKey,
+        negotiation,
+        listQuery,
+        profileSelection,
+        accessLevel,
+        list,
+        documentUri,
+        List.of());
+  }
+
+  private ResponseEntity<?> htmlResponse(
+      HttpServletRequest request,
+      Model model,
+      String resourceUri,
+      List<Resource> members,
+      DescriptionCache.CacheKey cacheKey,
+      ContentNegotiator.Negotiation negotiation,
+      String listQuery,
+      ProfileNegotiator.Selection profileSelection,
+      String accessLevel,
+      ListRequest list,
+      String documentUri,
+      List<String> memberOrder) {
     // FR-HTML-12 (step 7a): the page language comes from ?lang=, then Accept-Language, then the
     // tenant's default; it affects rendering only, never the cache key.
     LanguageNegotiator.Selection language = languageNegotiator.negotiate(request, tenant);
     Map<String, Object> view =
-        collectionView(model, resourceUri, members, language.language(), list, documentUri);
+        collectionView(
+            model, resourceUri, members, language.language(), list, documentUri, memberOrder);
     // FR-HTML-04 (feature 017): the page carries its data — subject IRI, alternate links, JSON-LD.
     HtmlEmbed.enrich(view, model, request, resourceUri, tenant);
     String html = templateEngine.process("collection", new Context(Locale.ENGLISH, view));
@@ -775,8 +831,9 @@ public class CollectionEndpointHandler {
    * section. Honest note: their rendered HTML differs from before feature 098 only by the
    * whitespace lines of the conditionally removed section (verified empirically); no test pins
    * exact page bytes. The form makes no assumption about the within-page member order and adds no
-   * "sorted" labelling of the on-page list: the sort's effect is visible in the paged sequence (ADR
-   * 0115, AC-2.4 open cell; the parallel data-source-order track owns that).
+   * "sorted" labelling. Feature 099 (ADR 0127) supplies the optional {@code memberOrder} separately
+   * for a query collection; unlisted members keep the existing URI order and subject-bound
+   * collections pass no order.
    */
   private Map<String, Object> collectionView(
       Model model,
@@ -784,7 +841,8 @@ public class CollectionEndpointHandler {
       List<Resource> members,
       String pageLang,
       ListRequest list,
-      String documentUri) {
+      String documentUri,
+      List<String> memberOrder) {
     Map<String, Object> view = new LinkedHashMap<>();
     List<String> priority = tenant.languages();
     Resource collection = model.createResource(resourceUri);
@@ -815,7 +873,19 @@ public class CollectionEndpointHandler {
           "label", HtmlView.labelOf(model, member, priority, vocabularyLabels, tenant.prefixes()));
       memberViews.add(entry);
     }
+    // The existing URI order is the baseline and the suffix order. A non-empty carrier ranks only
+    // the listed prefix; List.sort is stable, so every unlisted member keeps that baseline order.
     memberViews.sort(Comparator.comparing(entry -> entry.get("uri")));
+    if (!memberOrder.isEmpty()) {
+      Map<String, Integer> ranks = new LinkedHashMap<>();
+      for (int index = 0; index < memberOrder.size(); index++) {
+        ranks.putIfAbsent(memberOrder.get(index), index);
+      }
+      memberViews.sort(
+          Comparator.comparingInt(
+              (Map<String, String> entry) ->
+                  ranks.getOrDefault(entry.get("uri"), Integer.MAX_VALUE)));
+    }
     view.put("members", memberViews);
     return view;
   }
