@@ -1,0 +1,69 @@
+SPieGeL editor island 1.0.0 — licence notice and pin record
+=============================================================
+
+This directory holds the vendored, version-pinned editor island bundle of SPieGeL feature 096,
+phase 1 (ADR 0124, spec 096): the self-built editor wiring on the pinned CodeMirror 6 library,
+served from SPieGeL's own host through the existing static endpoint machinery. No CDN is involved.
+
+Files
+-----
+- sparql-editor-island.js   the island bundle (313,482 bytes raw, 103,412 bytes gzip -9)
+- NOTICE.txt                this notice
+
+The island source SPieGeL owns lives in the repository at tools/editor-island/src/ (with the
+reproducible build in tools/editor-island/build.sh). The bundle was built with esbuild 0.28.2
+(--bundle --minify --format=iife --target=es2022 --charset=utf8) from that source and the pinned
+library versions below — the same versions the library spike measured
+(docs/analysis/04-landscape/sparql-editor-library-spike.md, section 4).
+
+Bundled libraries (all MIT)
+---------------------------
+- @codemirror/state 6.7.6
+- @codemirror/view 6.44.4
+- @codemirror/commands 6.11.2
+- @codemirror/language 6.13.1
+- @codemirror/legacy-modes 6.5.5 (the SPARQL mode)
+- @codemirror/streamparser 6.0.0
+- @lezer/common 1.5.7
+- @lezer/highlight 1.2.5
+- style-mod 4.1.5
+- w3c-keyname 2.2.8
+- crelt 1.0.7
+- @marijn/find-cluster-break 1.0.4
+
+Copyright notices of the bundled packages:
+- Copyright (C) 2018-2021 by Marijn Haverbeke <marijn@haverbeke.berlin> and others
+  (@codemirror/state, @codemirror/view, @codemirror/commands, @codemirror/language,
+  @codemirror/legacy-modes, @codemirror/streamparser)
+- Copyright (C) 2018 by Marijn Haverbeke <marijn@haverbeke.berlin> and others
+  (@lezer/common, @lezer/highlight, style-mod)
+- Copyright (C) 2016 by Marijn Haverbeke <marijn@haverbeke.berlin> and others (w3c-keyname)
+- Copyright (C) 2020 by Marijn Haverbeke <marijn@haverbeke.berlin> (crelt)
+- Copyright (C) 2024 by Marijn Haverbeke <marijn@haverbeke.berlin> (@marijn/find-cluster-break)
+
+MIT License (applies to every bundled package listed above)
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of this software and
+associated documentation files (the "Software"), to deal in the Software without restriction,
+including without limitation the rights to use, copy, modify, merge, publish, distribute,
+sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all copies or
+substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT
+NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND
+NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM,
+DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+The island wiring itself (tools/editor-island/src/sparql-editor-island.js) is SPieGeL project code,
+published under the repository's MIT licence (see the LICENSE file at the repository root).
+
+Updating the pin
+----------------
+Updating any bundled version invalidates the library spike's measurements (bundle size, style
+behaviour, keymap behaviour — its RP-10): re-run the spike probes and the browser evidence before
+merging an update, refresh this notice, and bump the version in the directory name and in
+EditorIsland.VERSION so the script URL changes (the files are served with immutable caching).

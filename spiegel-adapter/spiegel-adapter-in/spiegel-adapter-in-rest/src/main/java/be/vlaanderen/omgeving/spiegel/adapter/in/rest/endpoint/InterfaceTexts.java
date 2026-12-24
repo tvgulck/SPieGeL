@@ -241,6 +241,28 @@ public final class InterfaceTexts {
 
   /** The key of the friendly error of a keyword on an endpoint without an enabled search. */
   public static final String LIST_ERROR_SEARCH_NOT_ENABLED = "listError.searchNotEnabled";
+  // Feature 096, phase 1 (ADR 0124, decisions 5 and 8; spec 096 AC-4.3, AC-5.1, RP-4, RP-12): the
+  // editor island's chrome texts. New keys, coordinated with feature 089's keys above; fr/de fall
+  // back per key until translated.
+
+  /**
+   * The key of the query label of the {@code /sparql} editor island ("Query"). The key deliberately
+   * carries only the word the page already showed — the existing {@link #QUERY_LABEL} key carries
+   * fr/de translations that would change the visible word — so the visible label stays
+   * byte-identical in every language while the code editor's accessible name is sourced from the
+   * bundles and associated with that visible label (AC-5.1).
+   */
+  public static final String ISLAND_QUERY_LABEL = "island.queryLabel";
+
+  /**
+   * The key of the escape-hatch help text of the editor island ("Keyboard: press Escape, then Tab
+   * (or Shift+Tab) to move focus out of the editor."), documented next to the editor (AC-4.1) and
+   * associated to it as its accessible description.
+   */
+  public static final String ISLAND_ESCAPE_HINT = "island.escapeHint";
+
+  /** The key of the prefix-insertion control of the editor island ("Insert prefixes"). */
+  public static final String ISLAND_INSERT_PREFIXES = "island.insertPrefixes";
 
   /**
    * The lookup control that refuses the JVM-default-locale fallback: a language without a bundle

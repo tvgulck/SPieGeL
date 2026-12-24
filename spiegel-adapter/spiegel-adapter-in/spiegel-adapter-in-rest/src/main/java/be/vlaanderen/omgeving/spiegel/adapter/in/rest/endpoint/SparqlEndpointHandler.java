@@ -777,7 +777,12 @@ public class SparqlEndpointHandler {
                     + tenant.base()
                     + DatasetDescriptionHandler.PATH
                     + ">; rel=\"describedby\"; type=\"text/turtle\"")
-            .header("Content-Security-Policy", "default-src 'self'");
+            // Feature 096, phase 1 (ADR 0124, decision 7; spec 096 AC-3.1): the page gains the
+            // external island script from SPieGeL's own host, so the strict policy names
+            // script-src 'self' explicitly. No 'unsafe-inline' in any directive; the island
+            // mounts its editor inside a shadow root, the CSP mitigation the library spike
+            // measured, so no inline style is needed either.
+            .header("Content-Security-Policy", "default-src 'self'; script-src 'self'");
     if (language.byHeader()) {
       response.header(HttpHeaders.VARY, HttpHeaders.ACCEPT_LANGUAGE);
     }
@@ -789,7 +794,15 @@ public class SparqlEndpointHandler {
     return HeadContentLength.respond(response, request, html);
   }
 
-  /** The model of the editor page: endpoint, form, prefixes, example queries and results. */
+  /**
+   * The model of the editor page: endpoint, form, prefixes, example queries and results.
+   *
+   * <p>Feature 096, phase 1 (ADR 0124, decisions 5 and 6; spec 096 AC-2.1, AC-6.1): the model
+   * carries the island data — the pinned script URL on the tenant's own host, the prefixes and the
+   * example queries as inert JSON data blocks (the {@link JsonDataBlocks} escaping included), and
+   * the island chrome texts from the {@link InterfaceTexts} bundles of the negotiated language. The
+   * island reads all of it from the page; no extra browser→endpoint fetch exists in phase 1.
+   */
   private Map<String, Object> editorModel(
       String serviceUri, String query, QueryResult result, LanguageNegotiator.Selection language) {
     Map<String, Object> view = new LinkedHashMap<>();
@@ -802,7 +815,15 @@ public class SparqlEndpointHandler {
     InterfaceTexts texts = InterfaceTexts.of(language.language());
     Map<String, String> textLabels = new LinkedHashMap<>();
     textLabels.put("skipToContentLabel", texts.text(InterfaceTexts.SKIP_TO_CONTENT_LABEL));
+    // Feature 096, phase 1: the island chrome texts. islandQueryLabel deliberately resolves to
+    // the word the page already showed ("Query" in every bundle that carries the key, with the
+    // per-key fallback to the base bundle elsewhere), so the visible label stays byte-identical
+    // while the editor's accessible name is sourced from the bundles (AC-5.1, RP-12).
+    textLabels.put("islandQueryLabel", texts.text(InterfaceTexts.ISLAND_QUERY_LABEL));
+    textLabels.put("islandEscapeHint", texts.text(InterfaceTexts.ISLAND_ESCAPE_HINT));
+    textLabels.put("islandInsertPrefixes", texts.text(InterfaceTexts.ISLAND_INSERT_PREFIXES));
     view.put("texts", textLabels);
+    view.put("islandScriptUrl", EditorIsland.scriptUrl(tenant));
     List<TenantConfiguration.ExampleQuery> examples = tenant.examples();
     String defaultQuery =
         query != null
@@ -821,6 +842,11 @@ public class SparqlEndpointHandler {
               prefixes.add(prefix);
             });
     view.put("prefixes", prefixes);
+    // Feature 096, phase 1 (AC-6.1): the same prefixes as an inert JSON data block for the
+    // island's prefix-insertion control.
+    view.put(
+        "prefixesJson",
+        JsonDataBlocks.prefixesJson(prefixes.stream().map(prefix -> prefix.get("line")).toList()));
     List<Map<String, String>> exampleViews = new ArrayList<>();
     for (TenantConfiguration.ExampleQuery example : examples) {
       Map<String, String> exampleView = new LinkedHashMap<>();
@@ -830,6 +856,9 @@ public class SparqlEndpointHandler {
       exampleViews.add(exampleView);
     }
     view.put("examples", exampleViews);
+    // Feature 096, phase 1 (AC-6.1): the same examples as an inert JSON data block for the
+    // island's example filling, the feature 055 pattern.
+    view.put("examplesJson", JsonDataBlocks.examplesJson(examples));
     if (result != null) {
       if (result.form() == QueryResult.Form.ASK) {
         view.put("askResult", result.askResult());

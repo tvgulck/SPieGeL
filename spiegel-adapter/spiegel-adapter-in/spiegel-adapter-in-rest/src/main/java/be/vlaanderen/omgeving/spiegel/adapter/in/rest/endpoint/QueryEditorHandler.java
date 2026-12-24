@@ -40,6 +40,15 @@ import org.thymeleaf.spring6.SpringTemplateEngine;
  * fills the textarea with the chosen example's SPARQL. Without JavaScript the page remains usable
  * as a list of links — each link points back at {@code /editor?query=…}, which pre-fills the
  * textarea server-side.
+ *
+ * <p>Feature 096, phase 1 (ADR 0124, decision 7; spec 096 AC-3.2): that wiring script is no longer
+ * inline. It moved into the external, pinned island script ({@link EditorIsland}) that the page
+ * references, together with the {@code /sparql} page's editor upgrade, and the page's
+ * Content-Security-Policy lost its recorded {@code 'unsafe-inline'} deviation. The client-side
+ * behaviour is unchanged: example filling, the Comunica run and the results rendering into the
+ * existing {@code aria-live} region read the same inert JSON data blocks as before. The textarea
+ * itself stays a plain textarea in phase 1 — the CodeMirror upgrade of this page belongs to phase 2
+ * (ADR 0124, decision 10).
  */
 public class QueryEditorHandler {
 
@@ -120,14 +129,17 @@ public class QueryEditorHandler {
     TenantConfiguration.QueryEditor queryEditor = tenant.queryEditor();
     view.put("communicaUrl", queryEditor.comunicaScriptUrl());
     view.put("communicaVersion", queryEditor.comunicaVersion());
-    view.put("sourcesJson", sourcesJson());
+    view.put("sourcesJson", JsonDataBlocks.sourcesJson(sourceUrls()));
     view.put(
         "defaultQuery",
         queryParam != null && !queryParam.isBlank()
             ? queryParam
             : "SELECT * WHERE { ?s ?p ?o } LIMIT 10");
     view.put("examples", exampleViews());
-    view.put("examplesJson", examplesJson());
+    view.put("examplesJson", JsonDataBlocks.examplesJson(tenant.examples()));
+    // Feature 096, phase 1 (ADR 0124, decision 7; spec 096 AC-3.2): the page references the
+    // external, pinned island script instead of carrying an inline wiring script.
+    view.put("islandScriptUrl", EditorIsland.scriptUrl(tenant));
     return view;
   }
 
@@ -154,74 +166,37 @@ public class QueryEditorHandler {
   }
 
   /**
-   * The tenant's example queries as JSON, ready for the small client script that fills the textarea
-   * when a visitor chooses an example: one {@code {"name":…,"query":…}} object per example, in the
-   * same order as the server-rendered list.
+   * The URLs of the tenant's {@code sparql} endpoints, the source list Comunica federates over on
+   * the editor page. Document endpoints are URI templates, not queryable sources, so they are not
+   * included; federating over the sources of several domains (the portal of ADR 0025) is a later
+   * phase. The list is serialized as an inert JSON data block by {@link
+   * JsonDataBlocks#sourcesJson(List)} — feature 096, phase 1, shares that block building and its
+   * escaping with the {@code /sparql} page (ADR 0124, decision 5).
    */
-  private String examplesJson() {
-    StringBuilder json = new StringBuilder("[");
-    List<TenantConfiguration.ExampleQuery> examples = tenant.examples();
-    for (int i = 0; i < examples.size(); i++) {
-      if (i > 0) {
-        json.append(',');
-      }
-      json.append("{\"name\":\"")
-          .append(escapeJson(examples.get(i).name()))
-          .append("\",\"query\":\"")
-          .append(escapeJson(examples.get(i).query()))
-          .append("\"}");
-    }
-    return json.append(']').toString();
-  }
-
-  /**
-   * The tenant's source list as JSON, ready for Comunica: one {@code {"type":"sparql","value":…}}
-   * object per {@code sparql} endpoint of the tenant, its URL formed from the tenant's base and the
-   * endpoint's path. Document endpoints are URI templates, not queryable sources, so they are not
-   * serialized; federating over the sources of several domains (the portal of ADR 0025) is a later
-   * phase.
-   */
-  private String sourcesJson() {
-    StringBuilder json = new StringBuilder("[");
+  private List<String> sourceUrls() {
     List<String> sources = new ArrayList<>();
     for (EndpointConfiguration endpoint : tenant.endpoints()) {
       if (endpoint.kind() == EndpointConfiguration.Kind.SPARQL) {
         sources.add(tenant.base() + endpoint.path());
       }
     }
-    for (int i = 0; i < sources.size(); i++) {
-      if (i > 0) {
-        json.append(',');
-      }
-      json.append("{\"type\":\"sparql\",\"value\":\"")
-          .append(escapeJson(sources.get(i)))
-          .append("\"}");
-    }
-    return json.append(']').toString();
-  }
-
-  /** Escapes a string for embedding in a JSON data block inside a {@code <script>} element. */
-  private static String escapeJson(String value) {
-    return value
-        .replace("\\", "\\\\")
-        .replace("\"", "\\\"")
-        // keep the data block from breaking out of its <script> element
-        .replace("<", "\\u003C")
-        .replace(">", "\\u003E")
-        .replace("\n", "\\n")
-        .replace("\r", "\\r");
+    return sources;
   }
 
   /**
-   * The Content-Security-Policy of the editor page (NFR-UI-03): scripts from SPieGeL's own host,
-   * the inline wiring script and the Comunica build host — the pinned CDN host by default, or the
-   * host of the tenant's self-hosted {@code script-url} when it overrides the CDN URL (feature 055,
-   * phase 4); connections to SPieGeL's own host and to the https SPARQL endpoints Comunica
-   * federates over.
+   * The Content-Security-Policy of the editor page (NFR-UI-03): scripts from SPieGeL's own host —
+   * the external, pinned island script of feature 096 phase 1 — and the Comunica build host (the
+   * pinned CDN host by default, or the host of the tenant's self-hosted {@code script-url} when it
+   * overrides the CDN URL, feature 055 phase 4); connections to SPieGeL's own host and to the https
+   * SPARQL endpoints Comunica federates over.
+   *
+   * <p>Feature 096, phase 1 (ADR 0124, decision 7; spec 096 AC-3.2): the inline wiring script moved
+   * into the external island script, so {@code 'unsafe-inline'} leaves the policy — the recorded
+   * NFR-UI-03 deviation of features 052/055 is resolved for this page.
    */
   private String contentSecurityPolicy() {
     String communicaHost = URI.create(tenant.queryEditor().comunicaScriptUrl()).getHost();
-    return "default-src 'self'; script-src 'self' 'unsafe-inline' https://"
+    return "default-src 'self'; script-src 'self' https://"
         + communicaHost
         + "; connect-src 'self' https:; img-src 'self'";
   }

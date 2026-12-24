@@ -113,6 +113,9 @@ public class EndpointRouteRegistrar implements SmartInitializingSingleton {
       // Feature 052 (FR-HTML-08, ADR 0025, phase 3): the tenants that enable query-editor also
       // serve the federated query editor at /editor.
       registerQueryEditor(tenant);
+      // Feature 096, phase 1 (ADR 0124, decision 6): every tenant also serves the pinned editor
+      // island script from its own host, with no new configuration.
+      registerEditorIsland(tenant);
     }
     registerFallback();
   }
@@ -379,6 +382,29 @@ public class EndpointRouteRegistrar implements SmartInitializingSingleton {
         ReflectionUtils.findMethod(QueryEditorHandler.class, "serve", HttpServletRequest.class);
     RequestMappingInfo info =
         RequestMappingInfo.paths(QueryEditorHandler.PATH)
+            .methods(RequestMethod.GET, RequestMethod.HEAD)
+            .customCondition(new TenantRequestCondition(tenant))
+            .build();
+    handlerMapping.registerMapping(info, handler, method);
+  }
+
+  /**
+   * Registers the editor island's static route (feature 096, phase 1, ADR 0124 decision 6; spec 096
+   * AC-2.1): the vendored, version-pinned island script and its licence notice, served from
+   * SPieGeL's own host through the existing {@link StaticEndpointHandler} — classpath-first
+   * resolution, immutable caching, 404 for a missing file — at the fixed path of {@link
+   * EditorIsland#PATH_TEMPLATE}. Like the sitemap, robots.txt and {@code /editor} routes, it is
+   * registered per tenant outside the endpoint kinds, so no tenant configuration is needed and a
+   * tenant that never renders an editor page simply never references the file.
+   */
+  private void registerEditorIsland(TenantConfiguration tenant) {
+    StaticEndpointHandler handler =
+        new StaticEndpointHandler(tenant, EditorIsland.endpointConfiguration());
+    Method method =
+        ReflectionUtils.findMethod(
+            StaticEndpointHandler.class, "serve", Map.class, HttpServletRequest.class);
+    RequestMappingInfo info =
+        RequestMappingInfo.paths(EditorIsland.PATH_TEMPLATE)
             .methods(RequestMethod.GET, RequestMethod.HEAD)
             .customCondition(new TenantRequestCondition(tenant))
             .build();

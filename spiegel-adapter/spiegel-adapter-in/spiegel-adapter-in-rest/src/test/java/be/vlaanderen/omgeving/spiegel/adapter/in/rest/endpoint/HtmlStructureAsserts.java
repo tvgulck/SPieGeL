@@ -44,18 +44,20 @@ public final class HtmlStructureAsserts {
 
   /**
    * The documented exception list of inline executable {@code <script>} blocks (ADR 0117, decision
-   * 6; AC-4.3): the interactive map island of {@code description.html} (feature 053) and the
-   * Comunica wiring of {@code editor.html} (features 052/055). Both are known NFR-UI-03 violations
-   * whose extraction to external files is a scheduled follow-up feature; the guard lets exactly
-   * these through — recognised by a distinctive marker of their content — and fails if a <em>new
-   * </em> inline executable script appears on any checked page. The inert JSON-LD and JSON data
-   * islands ({@code type="application/ld+json"} / {@code type="application/json"}) are not
-   * executable and are never flagged.
+   * 6; AC-4.3): the interactive map island of {@code description.html} (feature 053). That is a
+   * known NFR-UI-03 violation whose extraction to an external file is a scheduled follow-up
+   * feature; the guard lets exactly this through — recognised by a distinctive marker of its
+   * content — and fails if a <em>new</em> inline executable script appears on any checked page. The
+   * inert JSON-LD and JSON data islands ({@code type="application/ld+json"} / {@code
+   * type="application/json"}) are not executable and are never flagged.
+   *
+   * <p>Feature 096 phase 1 (ADR 0124, decision 7; spec 096 AC-3.3) shrank this list: the {@code
+   * editor.html} Comunica wiring moved into the external, pinned island script and its {@code
+   * 'unsafe-inline'} CSP deviation left the policy, so its entry was removed in the same feature.
+   * The map island of {@code description.html} stays that follow-up feature's own scope.
    */
   private static final List<String> DOCUMENTED_INLINE_SCRIPT_EXCEPTIONS =
-      List.of(
-          "getElementById('map-geojson')", // description.html map island (feature 053)
-          "Comunica.QueryEngine"); // editor.html Comunica wiring (features 052/055)
+      List.of("getElementById('map-geojson')"); // description.html map island (feature 053)
 
   /** Parses the response body of a mock result as UTF-8 HTML. */
   public static Document parse(MvcResult result) {
