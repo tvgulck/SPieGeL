@@ -78,7 +78,7 @@ Today the `/sparql` page ([ADR 0041](../../adr/0041-the-sparql-editor-is-server-
 **Acceptance criteria:**
 
 - [ ] **AC-2.1** Given the `/sparql` page rendered as HTML, then it references exactly one external island script from SPieGeL's own host (a pinned, versioned URL), and no inline executable `<script>` block
-- [ ] **AC-2.2** Given the island script loaded, when the visitor edits the query, then the textarea is upgraded to a code editor with SPARQL syntax highlighting while the underlying form control keeps its value, so submission still works
+- [ ] **AC-2.2** Given the island script loaded, when the visitor edits the query, then the textarea is upgraded to a code editor with SPARQL syntax highlighting while the underlying form control keeps its value, so submission still works *(scope: the `/sparql` page; the `/editor` textarea stays a plain textarea in phase 1 — the decision-10 reading recorded in the implementation note)*
 - [ ] **AC-2.3** Given the tenant configures prefixes, when the visitor activates the prefix control, then the tenant's `PREFIX` lines (from the server-rendered model, AC-6.1) are inserted into the editor
 - [ ] **AC-2.4** Given the tenant configures example queries, when the visitor chooses one, then the editor fills with that example's SPARQL from the page's JSON data block without a page reload; the server-rendered links of AC-1.3 remain as the no-JavaScript path
 - [ ] **AC-2.5** Given the island script fails to load (offline, blocked), then the page degrades to the Story-1 behaviour with no broken controls
@@ -377,7 +377,8 @@ shapes). Focused run: 52 tests green. Full central verify on Java 21 with
   host markup.
 - **RP-9 Browser matrix.** Chrome 147.0.7727.138 and Firefox 162.0.2 measured. *Not measured
   (recorded honestly): Safari, older browsers, real screen readers; the Firefox AX-tree readout and
-  no-JavaScript baseline are WebDriver BiDi limitations.*
+  the Firefox no-JavaScript baseline are WebDriver BiDi limitations (the Chrome no-JavaScript
+  baseline was measured — see RP-11).*
 - **RP-10 Pin updates.** The pin is recorded in `NOTICE.txt` and `tools/editor-island/package.json`;
   any update invalidates the spike's measurements and must re-run them (documented in
   `tools/editor-island/README.md`).
