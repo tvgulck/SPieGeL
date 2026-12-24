@@ -1071,7 +1071,7 @@ public record TenantConfiguration(
       }
       return "https://rdf.js.org/comunica-browser/versions/v"
           + comunicaVersion
-          + "/engines/query-sparql-rdfjs/comunica-browser.js";
+          + "/engines/query-sparql/comunica-browser.js";
     }
   }
 

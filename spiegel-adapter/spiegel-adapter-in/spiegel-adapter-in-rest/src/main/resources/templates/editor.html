@@ -69,13 +69,13 @@
        query-editor.comunica-version (feature 052, phase 3). Without an override the editor needs
        network access to the CDN host and does not work offline; bundling the engine binary into
        the jar remains a later phase (ADR 0025, decision 6; ADR 0083). -->
-  <script th:attr="src=${communicaUrl}" src="https://rdf.js.org/comunica-browser/versions/v5.2.0/engines/query-sparql-rdfjs/comunica-browser.js"></script>
+  <script th:attr="src=${communicaUrl}" src="https://rdf.js.org/comunica-browser/versions/v5.2.0/engines/query-sparql/comunica-browser.js"></script>
   <!-- Feature 096, phase 1 (ADR 0124, decision 7; spec 096 AC-3.2): the wiring that used to be
        an inline script here — example filling, the Comunica run and the results rendering into
        the aria-live region — moved into the external, pinned island script served from SPieGeL's
        own host, referenced below. The inline onsubmit handler of the form moved with it, so the
        page's Content-Security-Policy no longer needs 'unsafe-inline'. The textarea stays a plain
        textarea in phase 1; its CodeMirror upgrade belongs to phase 2 (ADR 0124, decision 10). -->
-  <script th:attr="src=${islandScriptUrl}" src="/editor-island/1.0.0/sparql-editor-island.js"></script>
+  <script th:attr="src=${islandScriptUrl}" src="/editor-island/1.0.1/sparql-editor-island.js"></script>
 </body>
 </html>

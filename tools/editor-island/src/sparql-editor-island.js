@@ -35,6 +35,7 @@ import {
 import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands';
 import { StreamLanguage, syntaxHighlighting, defaultHighlightStyle } from '@codemirror/language';
 import { sparql } from '@codemirror/legacy-modes/mode/sparql';
+import { getBindingsStream, normalizeBinding } from './comunica-result.mjs';
 
 function readJsonBlock(id) {
   const el = document.getElementById(id);
@@ -155,9 +156,10 @@ function mountSparqlIsland() {
 
 // --- /editor: the extracted Comunica wiring ---------------------------------------------
 
-// The exact behaviour of the inline script of features 052/055, moved here unchanged (ADR 0112,
-// decision 4 keeps its strings fixed): example filling, the Comunica run and the results
-// rendering into the existing aria-live region.
+// The behaviour of the inline script of features 052/055, moved here (ADR 0112, decision 4 keeps
+// its strings fixed): example filling, the Comunica run and the results rendering into the existing
+// aria-live region. The small result adapter also supports the pinned Comunica 5 API and its RDF
+// Variable keys; the real-QLever verification that required this is recorded in ADR 0124.
 function wireEditorPage() {
   const form = document.getElementById('editor-form');
   const textarea = document.getElementById('query');
@@ -234,15 +236,16 @@ function wireEditorPage() {
       const engine = new Comunica.QueryEngine();
       engine
         .query(query, { sources: sources })
-        .then((result) => {
-          if (result.type !== 'bindings') {
+        .then(async (result) => {
+          const stream = await getBindingsStream(result);
+          if (!stream) {
             status.textContent = 'Only SELECT queries are shown in this phase.';
             return;
           }
           const bindings = [];
-          result.bindingsStream.on('data', (b) => bindings.push(b));
-          result.bindingsStream.on('end', () => renderBindings(bindings));
-          result.bindingsStream.on('error', (e) => {
+          stream.on('data', (b) => bindings.push(normalizeBinding(b)));
+          stream.on('end', () => renderBindings(bindings));
+          stream.on('error', (e) => {
             status.textContent = 'Error: ' + e.message;
           });
         })

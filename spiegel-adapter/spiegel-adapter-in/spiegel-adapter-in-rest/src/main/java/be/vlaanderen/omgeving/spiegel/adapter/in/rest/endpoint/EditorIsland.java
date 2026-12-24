@@ -29,7 +29,7 @@ public final class EditorIsland {
   private EditorIsland() {}
 
   /** The pin of the island bundle. Updating it is a deliberate change, like any dependency. */
-  public static final String VERSION = "1.0.0";
+  public static final String VERSION = "1.0.1";
 
   /** The path template of the fixed route that serves the vendored island files. */
   public static final String PATH_TEMPLATE = "/editor-island/{*file}";

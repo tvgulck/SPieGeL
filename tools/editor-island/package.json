@@ -1,8 +1,11 @@
 {
   "name": "spiegel-editor-island",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "private": true,
   "type": "commonjs",
+  "scripts": {
+    "test": "node --test test/*.test.mjs"
+  },
   "description": "Build tooling for the vendored SPARQL editor island bundle (feature 096, phase 1). Not part of the Maven build; see build.sh and README.md.",
   "license": "MIT",
   "dependencies": {

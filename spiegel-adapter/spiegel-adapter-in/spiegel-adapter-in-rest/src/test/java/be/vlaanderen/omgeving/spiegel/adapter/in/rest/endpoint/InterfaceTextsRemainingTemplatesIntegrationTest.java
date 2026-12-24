@@ -675,7 +675,7 @@ class InterfaceTextsRemainingTemplatesIntegrationTest {
     MvcResult island =
         mockMvc
             .perform(
-                get("/editor-island/1.0.0/sparql-editor-island.js")
+                get("/editor-island/1.0.1/sparql-editor-island.js")
                     .with(serverName("data.example.org")))
             .andExpect(status().isOk())
             .andReturn();

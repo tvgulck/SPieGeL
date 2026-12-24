@@ -9,7 +9,7 @@
 #   sh build.sh /path/to/output/directory
 #
 # The output directory receives sparql-editor-island.js; copy it to
-# spiegel-adapter/spiegel-adapter-in/spiegel-adapter-in-rest/src/main/resources/editor-island/1.0.0/
+# spiegel-adapter/spiegel-adapter-in/spiegel-adapter-in-rest/src/main/resources/editor-island/1.0.1/
 # together with an updated NOTICE.txt (see README.md), and bump EditorIsland.VERSION when the
 # bundle changes.
 set -e
@@ -26,7 +26,7 @@ npm install --no-audit --no-fund --ignore-scripts
 # characters in the vendored file; the runtime string values are identical either way.
 npx esbuild src/sparql-editor-island.js \
   --bundle --minify --format=iife --target=es2022 --charset=utf8 \
-  --banner:js="/* SPieGeL editor island 1.0.0 — CodeMirror 6 (MIT) and bundled dependencies; see NOTICE.txt next to this file. Built from tools/editor-island/src/sparql-editor-island.js. */" \
+  --banner:js="/* SPieGeL editor island 1.0.1 — CodeMirror 6 (MIT) and bundled dependencies; see NOTICE.txt next to this file. Built from tools/editor-island/src/sparql-editor-island.js. */" \
   --outfile="$OUT/sparql-editor-island.js"
 
 wc -c "$OUT/sparql-editor-island.js"

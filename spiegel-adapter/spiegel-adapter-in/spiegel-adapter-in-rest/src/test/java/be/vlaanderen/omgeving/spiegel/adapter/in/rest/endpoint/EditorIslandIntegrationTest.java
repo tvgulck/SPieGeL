@@ -71,9 +71,9 @@ class EditorIslandIntegrationTest {
   private static final String BASE = "https://data.example.org";
   private static final String FEDERATED_BASE = "https://federated.example.org";
   private static final String SPARQL = "/sparql";
-  private static final String ISLAND_PATH = "/editor-island/1.0.0/sparql-editor-island.js";
+  private static final String ISLAND_PATH = "/editor-island/1.0.1/sparql-editor-island.js";
   private static final String ISLAND_URL = BASE + ISLAND_PATH;
-  private static final String NOTICE_PATH = "/editor-island/1.0.0/NOTICE.txt";
+  private static final String NOTICE_PATH = "/editor-island/1.0.1/NOTICE.txt";
   private static final String EXAMPLE_QUERY = "SELECT ?s WHERE { ?s a ?type } LIMIT 10";
   private static final String NASTY_QUERY =
       "SELECT ?s WHERE { ?s <http://example.org/p> \"quoted\" }\nLIMIT 5";
@@ -283,13 +283,23 @@ class EditorIslandIntegrationTest {
             .perform(get(NOTICE_PATH).with(serverName("data.example.org")))
             .andExpect(status().isOk())
             .andReturn();
-    assertThat(bodyOf(result)).contains("MIT").contains("CodeMirror").contains("1.0.0");
+    assertThat(bodyOf(result)).contains("MIT").contains("CodeMirror").contains("1.0.1");
   }
 
   @Test
   void unknownIslandFileAnswers404() throws Exception {
     mockMvc
-        .perform(get("/editor-island/1.0.0/missing.js").with(serverName("data.example.org")))
+        .perform(get("/editor-island/1.0.1/missing.js").with(serverName("data.example.org")))
+        .andExpect(status().isNotFound());
+  }
+
+  @Test
+  void previousIslandPinIsNotServed() throws Exception {
+    // A clean artifact must not retain the superseded immutable bundle in target/classes.
+    mockMvc
+        .perform(
+            get("/editor-island/1.0.0/sparql-editor-island.js")
+                .with(serverName("data.example.org")))
         .andExpect(status().isNotFound());
   }
 
@@ -581,7 +591,7 @@ class EditorIslandIntegrationTest {
     assertThat(external).as("the Comunica build and the island script, both external").hasSize(2);
     assertThat(external.get(0).attr("src"))
         .isEqualTo(
-            "https://rdf.js.org/comunica-browser/versions/v5.2.0/engines/query-sparql-rdfjs/comunica-browser.js");
+            "https://rdf.js.org/comunica-browser/versions/v5.2.0/engines/query-sparql/comunica-browser.js");
     assertThat(external.get(1).attr("src")).isEqualTo(FEDERATED_BASE + ISLAND_PATH);
     // AC-3.3: no inline executable script remains; the guard's exception list no longer names
     // editor.html.

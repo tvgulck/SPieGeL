@@ -61,7 +61,7 @@ class EditorIslandPathPrefixIntegrationTest {
   private static final String BASE = "https://data.example.org";
   private static final String PREFIX = "/prefix";
   private static final String PREFIXED_BASE = BASE + PREFIX;
-  private static final String ISLAND_PATH = "/editor-island/1.0.0/sparql-editor-island.js";
+  private static final String ISLAND_PATH = "/editor-island/1.0.1/sparql-editor-island.js";
 
   @Autowired private MockMvc mockMvc;
 
@@ -246,7 +246,7 @@ class EditorIslandPathPrefixIntegrationTest {
     MvcResult notice =
         mockMvc
             .perform(
-                get(PREFIX + "/editor-island/1.0.0/NOTICE.txt")
+                get(PREFIX + "/editor-island/1.0.1/NOTICE.txt")
                     .with(serverName("data.example.org")))
             .andExpect(status().isOk())
             .andReturn();

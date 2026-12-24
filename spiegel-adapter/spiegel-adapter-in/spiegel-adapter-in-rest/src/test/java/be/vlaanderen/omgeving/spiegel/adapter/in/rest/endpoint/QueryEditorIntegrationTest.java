@@ -310,7 +310,7 @@ class QueryEditorIntegrationTest {
         .contains("id=\"results\"")
         // the pinned Comunica browser build, at the default pin of feature 052
         .contains(
-            "https://rdf.js.org/comunica-browser/versions/v5.2.0/engines/query-sparql-rdfjs/comunica-browser.js")
+            "https://rdf.js.org/comunica-browser/versions/v5.2.0/engines/query-sparql/comunica-browser.js")
         // the tenant's source list, serialized as JSON for the client script
         .contains("{\"type\":\"sparql\",\"value\":\"" + FEDERATED_BASE + "/sparql\"}");
     assertThat(result.getResponse().getHeader("Content-Security-Policy")).contains("rdf.js.org");
@@ -325,7 +325,7 @@ class QueryEditorIntegrationTest {
             .andReturn();
     assertThat(result.getResponse().getContentAsString())
         .contains(
-            "https://rdf.js.org/comunica-browser/versions/v4.1.0/engines/query-sparql-rdfjs/comunica-browser.js")
+            "https://rdf.js.org/comunica-browser/versions/v4.1.0/engines/query-sparql/comunica-browser.js")
         .contains("{\"type\":\"sparql\",\"value\":\"" + CUSTOM_BASE + "/sparql\"}");
   }
 

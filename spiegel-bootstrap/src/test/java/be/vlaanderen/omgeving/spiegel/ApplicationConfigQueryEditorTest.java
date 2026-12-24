@@ -92,7 +92,7 @@ class ApplicationConfigQueryEditorTest {
     assertThat(queryEditor.scriptUrl()).isNull();
     assertThat(queryEditor.comunicaScriptUrl())
         .isEqualTo(
-            "https://rdf.js.org/comunica-browser/versions/v4.1.0/engines/query-sparql-rdfjs/comunica-browser.js");
+            "https://rdf.js.org/comunica-browser/versions/v4.1.0/engines/query-sparql/comunica-browser.js");
   }
 
   @Test

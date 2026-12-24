@@ -1,4 +1,4 @@
-SPieGeL editor island 1.0.0 — licence notice and pin record
+SPieGeL editor island 1.0.1 — licence notice and pin record
 =============================================================
 
 This directory holds the vendored, version-pinned editor island bundle of SPieGeL feature 096,
@@ -7,8 +7,13 @@ served from SPieGeL's own host through the existing static endpoint machinery. N
 
 Files
 -----
-- sparql-editor-island.js   the island bundle (313,482 bytes raw, 103,412 bytes gzip -9)
+- sparql-editor-island.js   the island bundle (313,726 bytes raw, 103,519 bytes gzip -9;
+                            SHA-256 5e58ecccb57f5ddda7fa540a8706965b9dbd63b20b783c7229bfd1feb8242469)
 - NOTICE.txt                this notice
+
+Version 1.0.1 corrects the Comunica engine compatibility found by real-QLever browser verification;
+the CodeMirror library pins are unchanged. Two independent clean builds produced byte-identical
+output with the SHA-256 above.
 
 The island source SPieGeL owns lives in the repository at tools/editor-island/src/ (with the
 reproducible build in tools/editor-island/build.sh). The bundle was built with esbuild 0.28.2
