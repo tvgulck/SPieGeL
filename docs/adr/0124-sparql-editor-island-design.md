@@ -144,3 +144,26 @@ than silent: the `/editor` textarea is not upgraded in phase 1 (decision 10 read
 `island.queryLabel` deliberately carries only the word the page already showed so the visible label
 stays byte-identical in every language while the accessible name is bundle-sourced (AC-5.1
 reading).
+
+## Real-backend amendment — island 1.0.1 (2026-12-24)
+
+The phase-1 browser evidence used a same-origin `/editor` engine stub. Real QLever verification
+showed why that was insufficient: the pinned `query-sparql-rdfjs` build cannot query a remote
+SPARQL source, and the extracted wiring also expected an older Comunica result shape. An isolated
+real-browser matrix proved that `query-sparql` works with both the existing source object and a
+plain URL string. The engine path was corrected; the source object was retained, and replacing
+Comunica or moving federation server-side was rejected (see the ADR 0079 amendment for the measured
+error and alternatives).
+
+Island 1.0.1 adds a seven-test compatibility adapter for Comunica 5 `resultType` + `execute()`, the
+legacy `bindingsStream` shape and RDF Variable keys. The final real `/editor` verification passed in
+Chrome 147.0.7727.138 and Firefox 162.0.2 with two QLever organisations, stable `?s`/`?label`
+headers, clickable IRIs, a request through SPieGeL `/sparql`, no direct browser-to-QLever request,
+no inline executable script and zero CSP violations. This supersedes the stub limitation only for
+the tested Comunica 5.2.0/QLever 0.7.0 configuration; other backends and Safari remain unmeasured.
+
+Two independent clean builds produced byte-identical island 1.0.1 output (SHA-256
+`5e58ecccb57f5ddda7fa540a8706965b9dbd63b20b783c7229bfd1feb8242469`). An incremental-build check
+also exposed a stale 1.0.0 resource; a red-first 404 test and subsequent clean verify resolved it.
+Final verification: **1,479 Maven tests, 0 failures, 0 errors, 16 skipped**, plus seven Node tests.
+Full evidence and limitations are recorded in spec 096 and `/tmp/qlever-editor-verification.md`.

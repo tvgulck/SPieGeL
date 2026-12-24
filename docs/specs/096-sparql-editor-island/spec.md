@@ -280,14 +280,15 @@ report (`/tmp/sparql-editor-island-implementation.md`, not committed); the brows
 in `/tmp/sparql-editor-island-browser/` (not committed).
 
 **What landed.** The `/sparql` page gains the editor island: one external, pinned script
-(`tenant.base()` + `/editor-island/1.0.0/sparql-editor-island.js`, served per tenant through the
+(`tenant.base()` + `/editor-island/1.0.1/sparql-editor-island.js`, served per tenant through the
 existing `StaticEndpointHandler` at the fixed route `/editor-island/{*file}`, immutable caching,
 licence notice as `NOTICE.txt` next to it, no CDN) upgrades the textarea to a CodeMirror 6 editor
 inside a shadow root (the chosen CSP mitigation), inserts the tenant's `PREFIX` lines and fills
 examples from inert JSON data blocks; the no-JavaScript form stays byte-identical apart from the
 deliberate additions. The `/editor` page loses its inline wiring script, its inline `onsubmit`
 attribute and `'unsafe-inline'` from its CSP; the wiring (example filling, Comunica run, results
-rendering into the existing `aria-live` region) moved into the same external script, unchanged.
+rendering into the existing `aria-live` region) moved into the same external script, with the
+result-compatibility adapter recorded in the real-backend hotfix below.
 New `InterfaceTexts` keys `island.queryLabel`, `island.escapeHint`, `island.insertPrefixes` (base
 English, `nl` Dutch, `fr`/`de` fall back per key). New shared `JsonDataBlocks` helper carries the
 data-block escaping for both editor pages. The jsoup guard's inline-script exception list shrank
@@ -396,10 +397,43 @@ shapes). Focused run: 52 tests green. Full central verify on Java 21 with
 `docs/adr/README.md`, `docs/analysis/03-requirements/traceability.md` and
 `docs/analysis/06-open-questions.md` (landing updates per repository convention, at integration).
 
-**Remaining limitations.** Safari and real screen readers unmeasured; Firefox AX readout and
-no-JS baseline not runnable over BiDi; the `/editor` engine in the browser evidence was a
-same-origin stub implementing exactly the wiring's surface (the real Comunica build is loaded from
-the configured URL in production, as before); long editing sessions, IME composition and very large
-queries untested; browser-based axe automation in the build stays deferred (ADR 0117 decision 1) —
-the phase-1 axe runs are documented manual evidence. Phase 2 (Comunica engine on the island, VoID
-autocomplete) remains a separate feature with its own gates.
+**Real-backend hotfix (island 1.0.1, 2026-12-24).** The phase-1 `/editor` browser evidence used a
+same-origin stub and therefore could not detect two real Comunica incompatibilities. A real-browser
+matrix against QLever 0.7.0 through SPieGeL's actual `/sparql` route proved that both the configured
+source object and a plain URL string fail with `query-sparql-rdfjs` before any endpoint request,
+while both succeed with `query-sparql`. The default engine path and template fallback were corrected;
+the source-object contract was retained because changing it was unnecessary. The alternatives of
+replacing Comunica or moving federation server-side were rejected as disproportionate and contrary
+to ADR 0025 (ADR 0079 amendment).
+
+The same matrix proved that Comunica 5.2.0 returns `resultType` + `execute()` and RDF Variable keys,
+not the legacy `type` + `bindingsStream` and string keys expected by the extracted wiring. Island
+1.0.1 adds `tools/editor-island/src/comunica-result.mjs`: seven Node tests cover the new and legacy
+result shapes, non-SELECT results and stable variable names. The island pin moved from 1.0.0 to
+1.0.1 because the asset is immutable. Two independent clean npm builds were byte-identical
+(SHA-256 `5e58ecccb57f5ddda7fa540a8706965b9dbd63b20b783c7229bfd1feb8242469`; 313,726 bytes raw,
+103,519 bytes gzip-9).
+
+The final real `/editor` run **passed in Chrome 147.0.7727.138 and Firefox 162.0.2**: two invented
+QLever organisations, headers exactly `?s` and `?label`, clickable IRIs, the original source object,
+a real request through SPieGeL `/sparql`, no direct browser request to QLever, no inline executable
+script and zero CSP violations. Evidence is in `/tmp/qlever-editor-verification.md` and
+`/tmp/qlever-editor-verification/evidence/editor-comunica-{chrome,firefox}.json`; the pre-hotfix
+failure and engine matrix are preserved beside them.
+
+An incremental artifact initially retained the deleted 1.0.0 resource in `target/classes`. The new
+`previousIslandPinIsNotServed` test first failed red (200 instead of 404), after which a full clean
+verify passed: **1,479 tests, 0 failures, 0 errors, 16 skipped**, plus the seven Node tests. The clean
+artifact contains only island 1.0.1. This hotfix amends the phase-1 ownership list only for the
+Communica URL derivation/fallback, island source, bundle, pin and their tests/docs; it adds no
+configuration key and leaves the query policy and server-side `/sparql` contract unchanged.
+
+**Remaining limitations.** The legacy result shape and string-key branch are unit-tested with mocks,
+not with a real legacy-engine browser run; Safari, other triplestores and real screen readers are
+unmeasured;
+Firefox AX readout and no-JS baseline remain not runnable over BiDi; long editing sessions, IME
+composition and very large queries are untested; browser-based axe automation in the build stays
+deferred (ADR 0117 decision 1). The real-backend result is evidence for Comunica 5.2.0 with QLever
+0.7.0 and the tested query/source family, not a guarantee for every engine version or backend.
+Phase 2 (Comunica engine on the same CodeMirror island, VoID autocomplete) remains a separate
+feature with its own gates.
