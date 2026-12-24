@@ -656,9 +656,12 @@ class InterfaceTextsRemainingTemplatesIntegrationTest {
 
   @Test
   void theEditorPageKeepsItsFixedProseAndScriptStringsInEveryLanguage() throws Exception {
-    // ADR 0112, decision 4: the multi-line introduction paragraph, the sources-list item (its word
-    // holds an apostrophe, which th:text escapes) and the client-side script strings stay fixed in
-    // this phase — they read the same in every language.
+    // ADR 0112, decision 4: the multi-line introduction paragraph and the sources-list item (its
+    // word holds an apostrophe, which th:text escapes) stay fixed in this phase — they read the
+    // same in every language. Feature 096 phase 1 (ADR 0124, decision 7) moved the client-side
+    // wiring — and with it its script strings — out of the HTML into the external, pinned island
+    // script, so the strings no longer appear in the page; they are pinned on the served island
+    // file below, one static file that reads the same for every language.
     for (String language : new String[] {null, "fr", "de", "en"}) {
       String body = htmlOf("/editor", "data.example.org", language);
       assertThat(body)
@@ -666,9 +669,21 @@ class InterfaceTextsRemainingTemplatesIntegrationTest {
           .contains("This editor runs your query in your browser with")
           .contains("— this domain's SPARQL endpoint(s), see the JSON data block")
           .contains("id=\"results-status\"")
-          .contains("'Running…'")
-          .contains("' result(s).'");
+          .doesNotContain("Running…")
+          .doesNotContain(" result(s).");
     }
+    MvcResult island =
+        mockMvc
+            .perform(
+                get("/editor-island/1.0.1/sparql-editor-island.js")
+                    .with(serverName("data.example.org")))
+            .andExpect(status().isOk())
+            .andReturn();
+    assertThat(bodyOf(island))
+        .as("the extracted wiring strings live on in the pinned island script")
+        .contains("Running…")
+        .contains(" result(s).")
+        .contains("Only SELECT queries are shown in this phase.");
   }
 
   @Test

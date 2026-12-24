@@ -19,7 +19,7 @@
         queries on one store.
       </p>
 
-      <form id="editor-form" onsubmit="return false;">
+      <form id="editor-form">
         <label for="query"><th:block th:text="${texts.queryLabel}">Query</th:block></label>
         <textarea id="query" name="query" rows="12" cols="100" th:text="${defaultQuery}">SELECT * WHERE { ?s ?p ?o } LIMIT 10</textarea>
         <button id="run" type="button"><th:block th:text="${texts.runLabel}">Run</th:block></button>
@@ -28,7 +28,8 @@
       <!-- The tenant's example queries (feature 034, listed in the editor since feature 055,
            phase 4): a server-rendered list of links, usable without JavaScript — each link points
            back at /editor?query=… and pre-fills the textarea server-side. With JavaScript, the
-           small wiring script below fills the textarea from the JSON data block instead. -->
+           external island script referenced at the end of the body fills the textarea from the
+           JSON data block instead (feature 096, phase 1: the wiring moved out of this page). -->
       <section id="examples" th:if="${!examples.isEmpty()}">
         <h2><th:block th:text="${texts.exampleQueriesLabel}">Example queries</th:block></h2>
         <p><th:block th:text="${texts.editorChooseExample}">Choose an example to fill the query textarea:</th:block></p>
@@ -68,95 +69,13 @@
        query-editor.comunica-version (feature 052, phase 3). Without an override the editor needs
        network access to the CDN host and does not work offline; bundling the engine binary into
        the jar remains a later phase (ADR 0025, decision 6; ADR 0083). -->
-  <script th:attr="src=${communicaUrl}" src="https://rdf.js.org/comunica-browser/versions/v5.2.0/engines/query-sparql-rdfjs/comunica-browser.js"></script>
-  <script>
-    (function () {
-      var sources = JSON.parse(document.getElementById('sources').textContent);
-      var status = document.getElementById('results-status');
-      var table = document.getElementById('results-table');
-      var head = document.getElementById('results-head');
-      var body = document.getElementById('results-body');
-
-      // Feature 055 (phase 4): choosing an example query fills the textarea with its SPARQL.
-      // Without JavaScript the example links still work: they point back at /editor?query=…,
-      // which pre-fills the textarea server-side.
-      var exampleData = document.getElementById('example-queries');
-      if (exampleData) {
-        var examples = JSON.parse(exampleData.textContent);
-        var exampleLinks = document.querySelectorAll('#examples a[data-example]');
-        for (var i = 0; i < exampleLinks.length; i++) {
-          exampleLinks[i].addEventListener('click', function (event) {
-            event.preventDefault();
-            var example = examples[Number(this.getAttribute('data-example'))];
-            if (example) {
-              document.getElementById('query').value = example.query;
-            }
-          });
-        }
-      }
-
-      function renderBindings(bindings) {
-        var vars = [];
-        bindings.forEach(function (b) {
-          b.forEach(function (value, key) {
-            if (vars.indexOf(key) < 0) { vars.push(key); }
-          });
-        });
-        head.innerHTML = '';
-        vars.forEach(function (v) {
-          var th = document.createElement('th');
-          th.textContent = '?' + v;
-          head.appendChild(th);
-        });
-        body.innerHTML = '';
-        bindings.forEach(function (b) {
-          var tr = document.createElement('tr');
-          vars.forEach(function (v) {
-            var td = document.createElement('td');
-            var term = b.get(v);
-            if (term) {
-              if (term.termType === 'NamedNode') {
-                var a = document.createElement('a');
-                a.href = term.value;
-                a.textContent = term.value;
-                td.appendChild(a);
-              } else {
-                td.textContent = term.value;
-              }
-            }
-            tr.appendChild(td);
-          });
-          body.appendChild(tr);
-        });
-        table.hidden = false;
-        status.textContent = bindings.length + ' result(s).';
-      }
-
-      document.getElementById('run').addEventListener('click', function () {
-        var query = document.getElementById('query').value;
-        status.textContent = 'Running…';
-        table.hidden = true;
-        try {
-          var engine = new Comunica.QueryEngine();
-          engine.query(query, { sources: sources }).then(function (result) {
-            if (result.type !== 'bindings') {
-              status.textContent = 'Only SELECT queries are shown in this phase.';
-              return;
-            }
-            var bindings = [];
-            result.bindingsStream.on('data', function (b) { bindings.push(b); });
-            result.bindingsStream.on('end', function () { renderBindings(bindings); });
-            result.bindingsStream.on('error', function (e) {
-              status.textContent = 'Error: ' + e.message;
-            });
-          }).catch(function (e) {
-            status.textContent = 'Error: ' + e.message;
-          });
-        } catch (e) {
-          status.textContent = 'Error: ' + e.message;
-        }
-      });
-    })();
-  </script>
+  <script th:attr="src=${communicaUrl}" src="https://rdf.js.org/comunica-browser/versions/v5.2.0/engines/query-sparql/comunica-browser.js"></script>
+  <!-- Feature 096, phase 1 (ADR 0124, decision 7; spec 096 AC-3.2): the wiring that used to be
+       an inline script here — example filling, the Comunica run and the results rendering into
+       the aria-live region — moved into the external, pinned island script served from SPieGeL's
+       own host, referenced below. The inline onsubmit handler of the form moved with it, so the
+       page's Content-Security-Policy no longer needs 'unsafe-inline'. The textarea stays a plain
+       textarea in phase 1; its CodeMirror upgrade belongs to phase 2 (ADR 0124, decision 10). -->
+  <script th:attr="src=${islandScriptUrl}" src="/editor-island/1.0.1/sparql-editor-island.js"></script>
 </body>
 </html>

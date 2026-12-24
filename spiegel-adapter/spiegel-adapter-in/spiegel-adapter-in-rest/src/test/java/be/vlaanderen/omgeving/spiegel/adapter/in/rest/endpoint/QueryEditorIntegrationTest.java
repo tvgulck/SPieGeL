@@ -310,7 +310,7 @@ class QueryEditorIntegrationTest {
         .contains("id=\"results\"")
         // the pinned Comunica browser build, at the default pin of feature 052
         .contains(
-            "https://rdf.js.org/comunica-browser/versions/v5.2.0/engines/query-sparql-rdfjs/comunica-browser.js")
+            "https://rdf.js.org/comunica-browser/versions/v5.2.0/engines/query-sparql/comunica-browser.js")
         // the tenant's source list, serialized as JSON for the client script
         .contains("{\"type\":\"sparql\",\"value\":\"" + FEDERATED_BASE + "/sparql\"}");
     assertThat(result.getResponse().getHeader("Content-Security-Policy")).contains("rdf.js.org");
@@ -325,7 +325,7 @@ class QueryEditorIntegrationTest {
             .andReturn();
     assertThat(result.getResponse().getContentAsString())
         .contains(
-            "https://rdf.js.org/comunica-browser/versions/v4.1.0/engines/query-sparql-rdfjs/comunica-browser.js")
+            "https://rdf.js.org/comunica-browser/versions/v4.1.0/engines/query-sparql/comunica-browser.js")
         .contains("{\"type\":\"sparql\",\"value\":\"" + CUSTOM_BASE + "/sparql\"}");
   }
 
@@ -404,17 +404,24 @@ class QueryEditorIntegrationTest {
   }
 
   @Test
-  void theEditorPageCarriesItsStructuralAccessibilityWithItsDocumentedInlineScript()
-      throws Exception {
-    // Feature 089 (ADR 0117, decision 1/6; AC-2.1, AC-4.1, AC-4.3): the Comunica editor page offers
-    // a skip link and declares a language equal to Content-Language. Its inline Comunica wiring
-    // script is on the documented exception list of HtmlStructureAsserts, so the inline-script
-    // guard lets exactly this known script through — and would fail on any new one.
+  void theEditorPageCarriesItsStructuralAccessibilityWithoutAnyInlineScript() throws Exception {
+    // Feature 089 (ADR 0117, decision 1/4; AC-2.1, AC-4.1) and feature 096 phase 1 (ADR 0124,
+    // decision 7; spec 096 AC-3.2/AC-3.3): the Comunica editor page offers a skip link and
+    // declares a language equal to Content-Language. Its inline Comunica wiring script moved into
+    // the external, pinned island script in feature 096 phase 1, so the inline-script guard —
+    // whose documented exception list shrank by the editor.html entry in the same feature — now
+    // lets nothing through on this page, and the CSP no longer carries 'unsafe-inline'.
     MvcResult result =
         mockMvc
             .perform(get("/editor").with(serverName("federated.example.org")).accept("text/html"))
             .andExpect(status().isOk())
             .andReturn();
     HtmlStructureAsserts.assertAccessiblePage(result);
+    assertThat(result.getResponse().getHeader("Content-Security-Policy"))
+        .doesNotContain("unsafe-inline");
+    org.jsoup.nodes.Document document = HtmlStructureAsserts.parse(result);
+    assertThat(document.select("script:not([src])"))
+        .as("only inert JSON data islands remain on the editor page")
+        .allMatch(script -> script.attr("type").equals("application/json"));
   }
 }

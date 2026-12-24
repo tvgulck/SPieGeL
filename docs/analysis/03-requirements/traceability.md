@@ -24,7 +24,7 @@ This matrix links every function of the predecessor, and every requirement of th
 | Dataset description per domain (DCAT, VoID) | no | — | FR-META-01 | S | 1 | `spiegel-application`, `spiegel-adapter-in-rest`, `spiegel-bootstrap` |
 | Licence findable in data, headers and pages | no | — | FR-META-02 | M | 1 | `spiegel-bootstrap`, `spiegel-adapter-in-rest` |
 | SPARQL Service Description | no | — | FR-META-03 | S | 2 | `spiegel-adapter-in-rest` |
-| Example queries as `.rq` files, tested against the store | example queries in the editor component | — | FR-SPARQL-04 | S | 2 | `spiegel-adapter-in-rest`, tenant configuration |
+| Example queries as `.rq` files, tested against the store; phase 1 fills the island from page-model examples, while the complete file/store-build coverage remains open | example queries in the editor component | — | FR-SPARQL-04 | S | 2 | `spiegel-adapter-in-rest`, tenant configuration; phase-1 island: [spec 096](../../specs/096-sparql-editor-island/spec.md), [ADR 0124](../../adr/0124-sparql-editor-island-design.md) |
 | `id` → `doc` 303 | at the reverse proxy | — | FR-URI-02 | M | 1 | `spiegel-adapter-in-rest` by default, or the proxy ([ADR 0031](../../adr/0031-configure-endpoints-by-kind.md)) |
 | `ns` vocabulary pages | yes | — | FR-URI-03, FR-RA-05 | M | 2 | `spiegel-application` |
 | Skolem IRIs | **missing** | — | FR-URI-04 | M | 2 | `spiegel-application` |
@@ -33,7 +33,7 @@ This matrix links every function of the predecessor, and every requirement of th
 | Profile-dependent queries | intended, **not in effect** | extended (C) | FR-RA-03, FR-CN-03 | M | 2 | `spiegel-application` |
 | Context-specific HTML | partly, per domain | extended (C) | FR-HTML-03 | S | 2 | `spiegel-adapter-in-rest` |
 | Authentication and access levels | yes, five levels | extended (C) | FR-AC-01 to 03, NFR-SEC-02 | M | 2 | `spiegel-adapter-in-rest`, `spiegel-application` |
-| Public `/sparql` | yes | — | FR-SPARQL-01 to 04 | M | 2 | `spiegel-adapter-in-rest`, `spiegel-adapter-out-virtuoso` |
+| Public `/sparql`; phase 1 adds the editor island, while federation and VoID autocomplete remain phase 2 | yes | — | FR-SPARQL-01 to 04 | M | 2 | `spiegel-adapter-in-rest`, `spiegel-adapter-out-virtuoso`; phase-1 island: [spec 096](../../specs/096-sparql-editor-island/spec.md), [ADR 0124](../../adr/0124-sparql-editor-island-design.md) |
 | Properties, values and types as links to their IRIs | yes (XSLT `set-label`, `set-content`) | — | FR-HTML-10 | M | 1 | `spiegel-adapter-in-rest` |
 | Labels for terms of external vocabularies | only if the vocabulary is in the domain's store | — | FR-HTML-11 | S | 1 | `spiegel-adapter-in-rest`, `spiegel-bootstrap` (extracts in the configuration, [ADR 0021](../../adr/0021-labels-of-external-vocabularies.md)) |
 | Multilingual HTML (data labels and interface texts) | no; fixed label order, Dutch interface texts in the XSLT | — | FR-HTML-12 | S | 2 | `spiegel-adapter-in-rest` |
@@ -42,8 +42,8 @@ This matrix links every function of the predecessor, and every requirement of th
 | Browsing relations, trees, collections | in the browser | — | FR-HTML-05 | M | 2 | to be decided |
 | Data-dependent presentation blocks | XSLT rules by type and predicate | — | FR-HTML-06 | S | 2 | `spiegel-adapter-in-rest` |
 | Map for resources with a geometry — WKT and CRS-tagged coordinate-pair points implemented; other geometry forms remain follow-ups | one point (`ld-map`) | — | FR-HTML-07 | S | 2 | `spiegel-adapter-in-rest` ([ADR 0086](../../adr/0086-maps-geometries-crs.md), [ADR 0119](../../adr/0119-coordinate-pair-geometry-design.md)) |
-| Departmental design system | no (`omgeving-ld`, Vue 2) | — | NFR-UI-01, NFR-UI-04 | M | 1 | `spiegel-adapter-in-rest` |
-| Accessibility and CSP | not assessed | — | NFR-UI-02, NFR-UI-03 | M | 1 | `spiegel-adapter-in-rest` |
+| Departmental design system and content without JavaScript; the phase-1 editor island preserves the server-rendered no-JavaScript form | no (`omgeving-ld`, Vue 2) | — | NFR-UI-01, NFR-UI-04 | M | 1 | `spiegel-adapter-in-rest`; editor island evidence: [spec 096](../../specs/096-sparql-editor-island/spec.md) |
+| Accessibility and CSP; the phase-1 island uses strict CSP, a shadow root and a keyboard hatch, with zero axe violations in Chrome/Firefox and Safari/real screen readers still unmeasured | not assessed | — | NFR-UI-02, NFR-UI-03 | M | 1 | `spiegel-adapter-in-rest`; editor island evidence: [spec 096](../../specs/096-sparql-editor-island/spec.md) |
 | Keyword search | yes (`bif:contains`) | — | FR-SRCH-01 | S | 2 | `spiegel-adapter-out-virtuoso` |
 | Non-RDF sources through mappings (RML, R2RML) | no | extended (C) | FR-DS-02 | C | later | `spiegel-adapter-out-virtuoso` (Ontop endpoint); none if materialised ([ADR 0009](../../adr/0009-ontop-for-relational-sources.md)) |
 | Full-text search across sources | no | won't (W) | FR-SRCH-02 | C | later | `spiegel-application`, search adapter |

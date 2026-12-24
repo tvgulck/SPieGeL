@@ -16,27 +16,39 @@
       <h1>SPARQL endpoint</h1>
       <p><code th:text="${endpointUri}">/sparql</code></p>
 
+      <!--/* Feature 096, phase 1 (ADR 0124, decisions 2 and 5; spec 096 Stories 1-2): the editor
+           island. The form below is the no-JavaScript baseline and stays byte-identical apart from
+           the deliberate additions: the label id, the hidden escape-hatch help, the hidden
+           prefix-insertion control, the data-example indices, the inert JSON data blocks and the
+           external script reference at the end of the body. The island script upgrades the
+           textarea to a CodeMirror 6 editor inside a shadow root (the CSP mitigation the library
+           spike measured), inserts the tenant's PREFIX lines and fills examples from the data
+           blocks; without JavaScript nothing changes. */-->
       <form method="get" th:attr="action=${endpointUri}">
-        <label for="query">Query</label>
+        <label id="query-label" for="query" th:text="${texts.islandQueryLabel}">Query</label>
         <textarea id="query" name="query" rows="12" cols="100" th:text="${query}">SELECT * WHERE { ?s ?p ?o } LIMIT 10</textarea>
         <button type="submit">Run</button>
       </form>
+      <p id="editor-help" hidden><th:block th:text="${texts.islandEscapeHint}">Keyboard: press Escape, then Tab (or Shift+Tab) to move focus out of the editor.</th:block></p>
 
       <section th:if="${!prefixes.isEmpty()}">
         <h2>Prefixes</h2>
         <ul>
           <li th:each="prefix : ${prefixes}"><code th:text="${prefix.line}">PREFIX …</code></li>
         </ul>
+        <button type="button" id="insert-prefixes" hidden><th:block th:text="${texts.islandInsertPrefixes}">Insert prefixes</th:block></button>
+        <script type="application/json" id="prefixes-data" th:utext="${prefixesJson}">[]</script>
       </section>
 
-      <section th:if="${!examples.isEmpty()}">
+      <section id="examples" th:if="${!examples.isEmpty()}">
         <h2>Example queries</h2>
         <ul>
-          <li th:each="example : ${examples}">
-            <a th:href="${example.url}" th:text="${example.name}">example</a>
+          <li th:each="example, iter : ${examples}">
+            <a th:href="${example.url}" th:attr="data-example=${iter.index}" th:text="${example.name}">example</a>
             <span th:if="${!#strings.isEmpty(example.description)}" th:text="' — ' + ${example.description}"></span>
           </li>
         </ul>
+        <script type="application/json" id="example-queries" th:utext="${examplesJson}">[]</script>
       </section>
 
       <section th:if="${askResult != null}">
@@ -64,5 +76,10 @@
       </section>
     </main>
   </vl-page>
+
+  <!--/* Feature 096, phase 1 (ADR 0124, decision 6; spec 096 AC-2.1): the one external island
+       script, pinned and served from SPieGeL's own host through the static endpoint machinery.
+       Never inline; the page's CSP is default-src 'self'; script-src 'self'. */-->
+  <script th:attr="src=${islandScriptUrl}" src="/editor-island/1.0.1/sparql-editor-island.js"></script>
 </body>
 </html>

@@ -129,6 +129,6 @@ Use [`template.md`](template.md) for new records.
 | [0121](0121-alternative-resource-uri-resolvers-design.md) | Alternative resource-URI resolvers, phased from an allowlisted uri parameter | Proposed |
 | [0122](0122-cross-domain-resource-labels-design.md) | Cross-domain resource labels, starting with configured label extracts | Proposed |
 | [0123](0123-performance-baseline-plan.md) | A phased performance-baseline measurement plan, with results explicitly unmeasured | Proposed |
-| [0124](0124-sparql-editor-island-design.md) | A self-built SPARQL editor island on a pinned, self-hosted library | Proposed |
+| [0124](0124-sparql-editor-island-design.md) | A self-built SPARQL editor island on a pinned, self-hosted library | Accepted |
 | [0125](0125-trino-temporal-uuid-casts.md) | Temporal and uuid Trino id columns declare explicit casts and use validated string binding | Accepted |
 | [0126](0126-collection-filter-form-design.md) | The query collection page offers an HTML filter/sort form; list-parameter refusals answer a friendly HTML error page to browsers and the unchanged problem+json to machines | Accepted |
