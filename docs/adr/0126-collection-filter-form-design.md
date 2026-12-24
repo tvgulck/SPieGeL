@@ -114,7 +114,7 @@ for the integrator are recorded below), and makes no assumption about within-pag
    `ApplicationConfig.filterSortOf` maps them; every canonical-constructor call site repo-wide
    gained the trailing arguments (18 web-adapter sites in `ListRequestTest` and
    `QueryCollectionFilterSortIntegrationTest`, 29 bootstrap sites in `ConfigurationValidatorTest`
-   plus its helper, 5 in `ApplicationConfigFilterSortTest`, and the mapping in `ApplicationConfig`).
+   plus its helper, 7 in `ApplicationConfigFilterSortTest`, and the mapping in `ApplicationConfig`).
 
 ## Consequences
 
