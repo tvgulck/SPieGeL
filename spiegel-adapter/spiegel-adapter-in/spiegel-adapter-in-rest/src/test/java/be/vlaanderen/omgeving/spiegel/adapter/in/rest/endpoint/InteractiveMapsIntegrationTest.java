@@ -981,13 +981,17 @@ class InteractiveMapsIntegrationTest {
     // once, at creation — so the island re-measures whenever the container's size changes.
     // invalidateSize() adopts the settled size and keeps the centre and the zoom.
     assertThat(script)
-        .contains("new ResizeObserver(")
-        .contains(".observe(container)")
-        .contains("map.invalidateSize()");
+        .containsPattern(
+            Pattern.compile(
+                "new ResizeObserver\\(function \\(\\) \\{\\s*map\\.invalidateSize\\(\\);\\s*\\}\\)\\.observe\\(container\\);"));
     assertThat(script.indexOf("L.map(container)"))
         .isLessThan(script.indexOf("new ResizeObserver("));
-    // A browser without a ResizeObserver falls back to the window load event.
-    assertThat(script).contains("window.addEventListener('load'");
+    // A browser without a ResizeObserver falls back to the window load event; pin that callback
+    // too.
+    assertThat(script)
+        .containsPattern(
+            Pattern.compile(
+                "window\\.addEventListener\\('load', function \\(\\) \\{\\s*map\\.invalidateSize\\(\\);\\s*\\}\\);"));
   }
 
   @Test

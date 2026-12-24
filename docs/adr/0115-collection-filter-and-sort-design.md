@@ -286,7 +286,7 @@ Follow-up after central integration (the residual LOW-5 of the second re-review,
 template — Jena's injection guard refusing the term, for example a `>` in a client path segment
 bound as an IRI — raised an untranslated `org.apache.jena.sparql.ARQException` inside
 `substituteBindings` and surfaced as a 500 rather than a client 400. Fixed on branch
-`fix/arq-exception-to-400`: `SparqlEndpointRepository.executeConstructQuery` now translates the
+`fix/arq-exception-to-400` (central integration `integration/arq-exception-400`, `38fb124` and `b592c90`): `SparqlEndpointRepository.executeConstructQuery` now translates the
 `ARQException` raised by the parameterized binding step into `InvalidQueryBindingException` (new,
 `spiegel-model`), and `ContentNegotiationProblemHandler` answers it with the existing `400`
 problem type `invalid-request` (FR-4, ADR 0016). Only the binding step is wrapped, so a malformed
@@ -301,11 +301,13 @@ failed with a 500 before the advice mapping existed; preservation is pinned by
 `aRawArqExceptionReachingTheWebLayerStillAnswers500`, `aServerTemplateParseFailureStillAnswers500`
 and `aSourceFailureStillAnswers502` (web). This follow-up adds 2 repository tests
 (`SparqlEndpointRepositoryTest` 17→19, sparqlendpoint adapter 61→63) and a 4-test
-`InvalidQueryBindingIntegrationTest` (REST adapter 592→596 on this integration base); the full
-Java 21 reactor is green (0 failures/errors). **Residual risk, reported not fixed:** for the
-shipped document/collection templates, which embed every path variable in the resource URI, a raw
-`>` is already refused earlier by `URI.create` in the endpoint handler (`IllegalArgumentException`
-→ 500) before the binding layer is reached, and the default `StrictHttpFirewall` refuses the
-percent-encoded form `%3E`; the binding-layer route fixed here is reachable when the resource URI
-stays clean. Addressing that earlier `URI.create` refusal means editing the endpoint handler,
-outside this change's ownership — recommended as a separate follow-up.
+`InvalidQueryBindingIntegrationTest` (REST adapter 597→601 at central integration `b592c90`); the full
+Java 21 reactor is green (0 failures/errors). **Residual risk, reported not fixed:** direct handler probes with the
+shipped document/collection templates, which embed every path variable in the resource URI, can
+fail earlier at `URI.create` in the endpoint handler (`IllegalArgumentException` → 500) before the
+binding layer is reached. On the real embedded Tomcat 11 connector, a raw `>` is refused with 400
+before the application; the default `StrictHttpFirewall` also refuses the percent-encoded form
+`%3E`. The binding-layer mapping fixed here is therefore defence-in-depth for configurations and
+requests that reach it, including a resource URI that stays clean, not a claim that every shipped
+HTTP route returns this 400. Addressing the earlier direct-handler `URI.create` refusal means
+editing the endpoint handler — a separate follow-up.

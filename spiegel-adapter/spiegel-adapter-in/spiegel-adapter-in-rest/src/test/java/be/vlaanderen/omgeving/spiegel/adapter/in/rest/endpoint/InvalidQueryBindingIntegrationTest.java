@@ -54,14 +54,16 @@ import org.springframework.test.web.servlet.request.RequestPostProcessor;
  * {@code SparqlEndpointRepositoryTest}.
  *
  * <p><b>Reachability note (residual risk).</b> The endpoint's resource template below is
- * deliberately {@code {base}/id/{id}} and not the shipped {@code {base}/id/{concept}/{id}}: with
- * the shipped template the resource URI embeds every path variable, so a raw {@code >} is already
- * refused by {@code URI.create} in {@code DocumentEndpointHandler.toSpResource} — an {@code
- * IllegalArgumentException} answered 500 — before the value ever reaches the query-binding layer.
- * The template used here keeps the resource URI clean so the {@code >} path variable reaches the
- * binding layer, which is the route this follow-up maps to a 400. That earlier {@code URI.create}
- * refusal is a related but distinct 500 and is reported as a separate residual risk, not fixed here
- * (it lives in the endpoint handler, outside this change's ownership).
+ * deliberately {@code {base}/id/{id}} and not the shipped {@code {base}/id/{concept}/{id}}, so this
+ * slice can exercise the binding failure and advice chain independently of earlier URI creation.
+ * Direct handler probes with the shipped template can fail earlier at {@code URI.create} in {@code
+ * DocumentEndpointHandler.toSpResource} ({@code IllegalArgumentException} → 500). On the real
+ * embedded Tomcat 11 connector a raw {@code >} is refused with 400 before the application, and the
+ * default {@code StrictHttpFirewall} refuses {@code %3E}. The mapping tested here is
+ * defence-in-depth for requests that reach the binding layer, not a claim that every shipped HTTP
+ * route returns this 400. The earlier direct-handler {@code URI.create} refusal is a related but
+ * distinct residual risk, not fixed here (it lives in the endpoint handler, outside this change's
+ * ownership).
  */
 @SpringBootTest(
     classes = InvalidQueryBindingIntegrationTest.TestApp.class,
@@ -186,8 +188,9 @@ class InvalidQueryBindingIntegrationTest {
     // so the request is refused as a client error — 400 invalid-request — and the query is never
     // run. Red-first: before the exception advice mapped it, this surfaced as a 500.
     // MockMvc's request builder percent-encodes a raw > to %3E, which the default
-    // StrictHttpFirewall rejects; a non-compliant client can send the raw >, which the firewall
-    // allows through to the handler, so the post-processor restores that raw request URI.
+    // StrictHttpFirewall rejects. The post-processor restores the raw URI to exercise the handler
+    // and advice chain directly; this does not claim that embedded Tomcat forwards a raw > (its
+    // connector refuses that request with 400 before the application).
     mockMvc
         .perform(
             get("/doc/foo>bar/42")

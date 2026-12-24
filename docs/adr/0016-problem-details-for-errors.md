@@ -2,7 +2,7 @@
 
 - **Status:** Accepted
 - **Date:** 2026-10-25
-- **Amended:** 2026-10-26: added `method-not-allowed`, `internal-error`, and the `406` for a description that cannot be written in the format asked for ([spec 001](../specs/001-dereference-resource-as-rdf/spec.md))
+- **Amended:** 2026-10-26: added `method-not-allowed`, `internal-error`, and the `406` for a description that cannot be written in the format asked for ([spec 001](../specs/001-dereference-resource-as-rdf/spec.md)); 2026-12-24: added decision 7 on deterministic exception-advice ordering after the unknown-document 500 investigation
 
 ## Context
 
@@ -39,6 +39,7 @@ On `/sparql`, a `400` is most useful when it says where the query went wrong, or
 4. **`instance` carries the request identifier** as a `urn:uuid:` URI, the same identifier that the logs use (NFR-OPS-05), so that a report can be traced without exposing anything else.
 5. **A query error on `/sparql` says where.** An `invalid-query` problem adds `line` and `column` from the parser, or the policy rule that was broken, such as "`SERVICE` is not allowed". It does not echo the query.
 6. **Error responses keep the response rules:** CORS as for any public response (NFR-OPEN-01), so that scripts in a browser can read the error; `Retry-After` on `429` and `503`; `Vary` where the format was negotiated; and `Cache-Control: no-store` on `429` and every `5xx`.
+7. **The exception advices are explicitly ordered** (`@Order`): `ContentNegotiationProblemHandler` at `HIGHEST_PRECEDENCE`, specific handlers such as `ResourceNotFoundHandler` after it (`HIGHEST_PRECEDENCE + 100`), and the `ProblemDetailAdvice` catch-all at `LOWEST_PRECEDENCE`. Spring resolves an exception across `@ControllerAdvice` beans in advice order, not by exception specificity, so without explicit orders a catch-all discovered before a specific handler shadows it — which made every unknown resource answer 500 instead of 404 in the full boot while curated slices masked it through their import order. Any future specific handler must take an explicit order between the content-negotiation handler and the catch-all; `spiegel-bootstrap`'s `ExceptionHandlerAdviceOrderTest` pins the scheme against the real boot.
 
 ## Consequences
 

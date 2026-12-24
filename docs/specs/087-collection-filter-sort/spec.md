@@ -359,7 +359,7 @@ other deliberate 087 deviations are unchanged.
   recorded that a client value which cannot be bound into the query template — Jena's injection
   guard refusing the term, for example a `>` in a client path segment bound as an IRI — raised an
   untranslated `ARQException` inside `substituteBindings` and surfaced as a 500 rather than a
-  client 400. Fixed on branch `fix/arq-exception-to-400`: the repository translates the
+  client 400. Fixed on branch `fix/arq-exception-to-400` (central integration `38fb124` and `b592c90`): the repository translates the
   binding-step `ARQException` into `InvalidQueryBindingException` (new, `spiegel-model`) and
   `ContentNegotiationProblemHandler` answers it with the existing `400` `invalid-request` problem;
   only the binding step is wrapped, so a malformed server template (`QueryParseException`, 500) and
@@ -367,11 +367,13 @@ other deliberate 087 deviations are unchanged.
   the query is never run. Red-first and preservation are pinned by
   `SparqlEndpointRepositoryTest.aPathValueWithAnIriBreakoutCharacterIsReportedAsAnInvalidQueryBinding`,
   `aMalformedServerTemplateIsNotTranslatedIntoAClientError` and `InvalidQueryBindingIntegrationTest`.
-  **Residual risk (reported, not fixed):** for the shipped templates, which embed every path
-  variable in the resource URI, a raw `>` is refused earlier by `URI.create` in the endpoint handler
-  (`IllegalArgumentException` → 500) before the binding layer, and the default `StrictHttpFirewall`
-  refuses the percent-encoded `%3E`; fixing that earlier refusal means editing the endpoint handler
-  — a separate follow-up.
+  **Residual risk (reported, not fixed):** direct handler probes with the shipped templates,
+  which embed every path variable in the resource URI, can fail earlier at `URI.create` in the
+  endpoint handler (`IllegalArgumentException` → 500) before the binding layer. On the real embedded
+  Tomcat 11 connector, a raw `>` is refused with 400 before the application, and the default
+  `StrictHttpFirewall` refuses the percent-encoded `%3E`. The binding-layer mapping is defence-in-depth
+  for requests that reach it, not a claim that every shipped HTTP route returns this 400; fixing the
+  earlier direct-handler refusal means editing the endpoint handler — a separate follow-up.
 
 **Open cell — AC-2.4 (emission order) is not implemented.** The criterion asks `HydraListPage.render`
 and the HTML `collectionView` to show members in the order the query emitted them, on the assumption
