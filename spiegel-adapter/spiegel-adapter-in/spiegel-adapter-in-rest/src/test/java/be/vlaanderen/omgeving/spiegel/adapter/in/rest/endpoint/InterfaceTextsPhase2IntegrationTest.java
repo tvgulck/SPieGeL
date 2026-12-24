@@ -205,7 +205,7 @@ class InterfaceTextsPhase2IntegrationTest {
               null,
               // FR-HTML-07 (feature 032): the map viewer link on geometry values.
               new TenantConfiguration.MapSettings(
-                  MAP_VIEWER + "{uri}", List.of(), null, null, false),
+                  MAP_VIEWER + "{uri}", List.of(), null, null, false, null),
               null,
               // FR-HTML-13 (feature 036): one distribution rule matching the document page.
               new TenantConfiguration.Distributions(

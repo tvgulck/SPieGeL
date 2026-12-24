@@ -2,6 +2,8 @@ package be.vlaanderen.omgeving.spiegel.adapter.in.rest.endpoint;
 
 import be.vlaanderen.omgeving.spiegel.adapter.in.rest.configuration.TenantConfiguration;
 import java.net.URI;
+import java.util.HashSet;
+import java.util.Set;
 
 /**
  * The Content-Security-Policy of the server-rendered HTML pages (NFR-UI-03).
@@ -14,6 +16,13 @@ import java.net.URI;
  * <p>Feature 053 (FR-HTML-06, phase 1): a page that carries the interactive map island also allows
  * the pinned map library host in {@code script-src} and the tenant's tile host in {@code img-src} —
  * only on that page, so a page without geometry keeps its policy exactly as before.
+ *
+ * <p>Feature 053 amendment (2026-12-24, marker-stylesheet/CSP phase): the island page also loads
+ * the library's stylesheet from the tenant's pinned {@code stylesheetUrl}, so the stylesheet host
+ * joins the policy in {@code style-src} (the {@code <link rel="stylesheet">} itself) and in {@code
+ * img-src} — Leaflet resolves its marker images relative to the CSS URL. The library host stays in
+ * {@code script-src} and the tile host in {@code img-src}; no host source appears twice within one
+ * directive, and a page without an island keeps its policy byte-identical.
  */
 public final class ContentSecurityPolicy {
 
@@ -29,23 +38,42 @@ public final class ContentSecurityPolicy {
 
   /**
    * The policy of a page that renders a description, with the interactive map island of feature 053
-   * when the page carries one: the host of the tenant's pinned map library in {@code script-src}
-   * and the tenant's tile host in {@code img-src}. Without an island ({@code interactiveMap} false)
-   * the policy is exactly the one of {@link #of(TenantConfiguration)}.
+   * when the page carries one: the host of the tenant's pinned map library in {@code script-src},
+   * the host of the pinned stylesheet in {@code style-src} and {@code img-src} (the marker images
+   * resolve relative to the CSS URL) and the tenant's tile host in {@code img-src}. Without an
+   * island ({@code interactiveMap} false) the policy is exactly the one of {@link
+   * #of(TenantConfiguration)}.
    */
   public static String of(TenantConfiguration tenant, boolean interactiveMap) {
     StringBuilder policy = new StringBuilder("default-src 'self'; script-src 'unsafe-inline'");
     if (interactiveMap) {
       policy.append(' ').append(hostSource(tenant.mapSettings().libraryUrl()));
+      policy
+          .append("; style-src 'self'")
+          .append(' ')
+          .append(hostSource(tenant.mapSettings().stylesheetUrl()));
     }
     policy.append("; img-src 'self'");
+    // The host sources already present in img-src, so the stylesheet host is not appended twice
+    // when it is also an image host or the tile host (no duplicate source within the directive).
+    // The image hosts and the tile host themselves are appended exactly as before this phase.
+    Set<String> imgSources = new HashSet<>();
+    imgSources.add("'self'");
     for (String host : tenant.imageHosts()) {
       if (host != null && !host.isBlank()) {
         policy.append(' ').append(host.trim());
+        imgSources.add(host.trim());
       }
     }
     if (interactiveMap && tenant.mapSettings().tileHost() != null) {
       policy.append(' ').append(tenant.mapSettings().tileHost());
+      imgSources.add(tenant.mapSettings().tileHost());
+    }
+    if (interactiveMap) {
+      String stylesheetHost = hostSource(tenant.mapSettings().stylesheetUrl());
+      if (imgSources.add(stylesheetHost)) {
+        policy.append(' ').append(stylesheetHost);
+      }
     }
     return policy.toString();
   }

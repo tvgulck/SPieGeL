@@ -13,12 +13,13 @@ import java.util.Map;
 import org.junit.jupiter.api.Test;
 
 /**
- * Feature 053 (FR-HTML-06, phase 1): the bootstrap maps the tenant's {@code map-settings}
- * properties to the web adapter's {@link TenantConfiguration.MapSettings} — the map viewer link of
- * feature 032 plus the interactive map settings (tile host, pinned library URL, enabled flag) —
- * disabled with the pinned default library URL when the tenant configures none, the configured
- * values when it does, the default pin when it omits the library URL — and an unpinned or non-https
- * library URL fails the boot at the mapping.
+ * Feature 053 (FR-HTML-06, phase 1) and its 2026-12-24 marker-stylesheet/CSP amendment: the
+ * bootstrap maps the tenant's {@code map-settings} properties to the web adapter's {@link
+ * TenantConfiguration.MapSettings} — the map viewer link of feature 032 plus the interactive map
+ * settings (tile host, pinned library URL, enabled flag, pinned stylesheet URL) — disabled with the
+ * pinned default library and stylesheet URLs when the tenant configures none, the configured values
+ * when it does, the default pins when it omits the URLs — and an unpinned, non-https or malformed
+ * library or stylesheet URL fails the boot at the mapping.
  */
 class ApplicationConfigMapSettingsTest {
 
@@ -76,7 +77,7 @@ class ApplicationConfigMapSettingsTest {
   }
 
   @Test
-  void mapSettingsAreDisabledWithThePinnedDefaultLibraryUrlWhenNotConfigured() {
+  void mapSettingsAreDisabledWithThePinnedDefaultUrlsWhenNotConfigured() {
     TenantConfiguration.MapSettings mapSettings = map(tenantWith(null));
     assertThat(mapSettings.viewerUrlTemplate()).isNull();
     assertThat(mapSettings.geometryPredicates()).isEmpty();
@@ -84,6 +85,8 @@ class ApplicationConfigMapSettingsTest {
     assertThat(mapSettings.libraryUrl())
         .isEqualTo(TenantConfiguration.MapSettings.DEFAULT_LIBRARY_URL);
     assertThat(mapSettings.interactiveEnabled()).isFalse();
+    assertThat(mapSettings.stylesheetUrl())
+        .isEqualTo(TenantConfiguration.MapSettings.DEFAULT_STYLESHEET_URL);
   }
 
   @Test
@@ -96,7 +99,8 @@ class ApplicationConfigMapSettingsTest {
                     List.of("geo:hasGeometry"),
                     "https://tile.openstreetmap.org",
                     "https://unpkg.com/leaflet@1.9.4/dist/leaflet.js",
-                    true)));
+                    true,
+                    "https://cdn.example.org/leaflet@1.9.4/dist/leaflet.css")));
     assertThat(mapSettings.viewerUrlTemplate())
         .isEqualTo("https://viewer.example.org/map?uri={uri}&wkt={wkt}");
     assertThat(mapSettings.geometryPredicates()).containsExactly("geo:hasGeometry");
@@ -104,18 +108,22 @@ class ApplicationConfigMapSettingsTest {
     assertThat(mapSettings.libraryUrl())
         .isEqualTo("https://unpkg.com/leaflet@1.9.4/dist/leaflet.js");
     assertThat(mapSettings.interactiveEnabled()).isTrue();
+    assertThat(mapSettings.stylesheetUrl())
+        .isEqualTo("https://cdn.example.org/leaflet@1.9.4/dist/leaflet.css");
   }
 
   @Test
-  void mapSettingsApplyThePinnedDefaultLibraryUrlWhenItIsOmitted() {
+  void mapSettingsApplyThePinnedDefaultUrlsWhenTheyAreOmitted() {
     TenantConfiguration.MapSettings mapSettings =
         map(
             tenantWith(
                 new TenantProperties.MapSettingsProperties(
-                    null, List.of(), "https://tile.openstreetmap.org", null, true)));
+                    null, List.of(), "https://tile.openstreetmap.org", null, true, null)));
     assertThat(mapSettings.interactiveEnabled()).isTrue();
     assertThat(mapSettings.libraryUrl())
         .isEqualTo(TenantConfiguration.MapSettings.DEFAULT_LIBRARY_URL);
+    assertThat(mapSettings.stylesheetUrl())
+        .isEqualTo(TenantConfiguration.MapSettings.DEFAULT_STYLESHEET_URL);
   }
 
   @Test
@@ -130,7 +138,8 @@ class ApplicationConfigMapSettingsTest {
                             List.of(),
                             null,
                             "https://unpkg.com/leaflet@latest/dist/leaflet.js",
-                            true))));
+                            true,
+                            null))));
   }
 
   @Test
@@ -145,6 +154,50 @@ class ApplicationConfigMapSettingsTest {
                             List.of(),
                             null,
                             "http://unpkg.com/leaflet@1.9.4/dist/leaflet.js",
-                            true))));
+                            true,
+                            null))));
+  }
+
+  @Test
+  void anUnpinnedStylesheetUrlFailsTheBoot() {
+    assertThatIllegalArgumentException()
+        .isThrownBy(
+            () ->
+                map(
+                    tenantWith(
+                        new TenantProperties.MapSettingsProperties(
+                            null,
+                            List.of(),
+                            null,
+                            null,
+                            true,
+                            "https://unpkg.com/leaflet@latest/dist/leaflet.css"))));
+  }
+
+  @Test
+  void aNonHttpsStylesheetUrlFailsTheBoot() {
+    assertThatIllegalArgumentException()
+        .isThrownBy(
+            () ->
+                map(
+                    tenantWith(
+                        new TenantProperties.MapSettingsProperties(
+                            null,
+                            List.of(),
+                            null,
+                            null,
+                            true,
+                            "http://unpkg.com/leaflet@1.9.4/dist/leaflet.css"))));
+  }
+
+  @Test
+  void aMalformedStylesheetUrlFailsTheBoot() {
+    assertThatIllegalArgumentException()
+        .isThrownBy(
+            () ->
+                map(
+                    tenantWith(
+                        new TenantProperties.MapSettingsProperties(
+                            null, List.of(), null, null, true, "not a url"))));
   }
 }

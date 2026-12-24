@@ -72,6 +72,13 @@ import org.apache.jena.vocabulary.SKOS;
  * gated by {@code isGeometry} and the row pass, the map-link construction and the template are
  * untouched.
  *
+ * <p>Feature 053 amendment (2026-12-24, marker-stylesheet/CSP phase): the island page also loads
+ * the library's stylesheet from the tenant's pinned, configurable {@code stylesheetUrl} — a {@code
+ * <link rel="stylesheet">} in the head, rendered only when the page carries the island — because
+ * the stylesheet positions the tiles and the markers and Leaflet resolves its marker images
+ * relative to the CSS URL. The page-level key {@code mapStylesheetUrl} carries the URL and is
+ * {@code null} when the page carries no island, so every other page renders exactly as before.
+ *
  * <p>Feature 036 (FR-HTML-13): the 'Also available as' section holds the matches of the tenant's
  * distribution rules ({@link DistributionLinks}); the document handler puts them in the view, this
  * class only declares the key empty so every template can rely on it.
@@ -375,7 +382,7 @@ public final class HtmlView {
         vocabularyLabels,
         renderRules,
         new TenantConfiguration.MapSettings(
-            mapViewerUrlTemplate, geometryPredicates, null, null, false),
+            mapViewerUrlTemplate, geometryPredicates, null, null, false, null),
         withdrawnStatus,
         null);
   }
@@ -388,9 +395,10 @@ public final class HtmlView {
    * interactive map — the map island of feature 053 on the first geometry value whose WKT (feature
    * 058) or CRS-tagged coordinate pair (feature 091, ADR 0119) parses to a supported form in a
    * supported CRS. The island's page-level keys {@code mapGeoJson} (the geometry embedded as a
-   * GeoJSON feature collection), {@code mapLibraryUrl} (the pinned library URL) and {@code
-   * mapTileUrl} (the tile URL template) are {@code null} when the page carries no island, so the
-   * page renders exactly as before.
+   * GeoJSON feature collection), {@code mapLibraryUrl} (the pinned library URL), {@code mapTileUrl}
+   * (the tile URL template) and {@code mapStylesheetUrl} (the pinned stylesheet URL, since the
+   * 2026-12-24 marker-stylesheet/CSP amendment) are {@code null} when the page carries no island,
+   * so the page renders exactly as before.
    *
    * <p>Feature 060 (FR-URI-09, phase 2): the status banner stays disabled on this overload — {@link
    * TenantConfiguration.WithdrawnStatus#EMPTY} — so a caller that does not wire the feature renders
@@ -636,6 +644,12 @@ public final class HtmlView {
         mapGeoJson != null && maps.tileHost() != null
             ? maps.tileHost() + "/{z}/{x}/{y}.png"
             : null);
+    // Feature 053 amendment (2026-12-24, marker-stylesheet/CSP phase): the island page loads the
+    // library's stylesheet from the tenant's pinned URL — the link in the head and the stylesheet
+    // host in the page's style-src and img-src (Leaflet resolves its marker images relative to the
+    // CSS URL); null when the page carries no island, so every other page renders exactly as
+    // before.
+    view.put("mapStylesheetUrl", mapGeoJson != null ? maps.stylesheetUrl() : null);
     return view;
   }
 

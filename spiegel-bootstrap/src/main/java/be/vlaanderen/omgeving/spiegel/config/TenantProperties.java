@@ -314,7 +314,7 @@ public record TenantProperties(
       renderRules = new RenderRulesProperties(List.of());
     }
     if (mapSettings == null) {
-      mapSettings = new MapSettingsProperties(null, List.of(), null, null, false);
+      mapSettings = new MapSettingsProperties(null, List.of(), null, null, false, null);
     }
     if (portalEntries == null) {
       portalEntries = new PortalEntriesProperties(List.of());
@@ -441,17 +441,27 @@ public record TenantProperties(
    * @param interactiveEnabled whether the HTML document page of a resource that carries a geometry
    *     value shows an interactive map island next to the map viewer link; may be omitted, in which
    *     case the map is disabled and pages render exactly as before feature 053
+   * @param stylesheetUrl the pinned URL of the map library's stylesheet (the Leaflet CSS) that the
+   *     map island loads in the visitor's browser; may be omitted, in which case the pinned default
+   *     of the web adapter applies. Must be a pinned {@code https} URL — a moving target such as
+   *     {@code latest} fails the boot at the mapping in the bootstrap, like the library URL. The
+   *     stylesheet host joins the page's {@code style-src} and {@code img-src} on island pages only
+   *     (Leaflet resolves its marker images relative to the CSS URL)
    *     <p>Insertion position (feature 053): {@code tileHost}, {@code libraryUrl} and {@code
    *     interactiveEnabled} are <strong>appended at the END</strong> of the {@link
    *     MapSettingsProperties} group record (after {@code geometryPredicates}), so every existing
    *     positional argument keeps its meaning.
+   *     <p>Insertion position (feature 053 amendment, 2026-12-24): {@code stylesheetUrl} is
+   *     <strong>appended after {@code interactiveEnabled}</strong> as the LAST component, so every
+   *     existing positional argument keeps its meaning.
    */
   public record MapSettingsProperties(
       String viewerUrlTemplate,
       List<String> geometryPredicates,
       String tileHost,
       String libraryUrl,
-      Boolean interactiveEnabled) {
+      Boolean interactiveEnabled,
+      String stylesheetUrl) {
     public MapSettingsProperties {
       geometryPredicates = geometryPredicates == null ? List.of() : List.copyOf(geometryPredicates);
     }

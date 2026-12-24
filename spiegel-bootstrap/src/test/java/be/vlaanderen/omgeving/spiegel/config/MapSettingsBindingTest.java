@@ -7,10 +7,11 @@ import org.springframework.boot.context.properties.bind.Binder;
 import org.springframework.mock.env.MockEnvironment;
 
 /**
- * Feature 053 (FR-HTML-06, phase 1): the tenant's map settings bind from the YAML keys {@code
- * map-settings.viewer-url-template}, {@code map-settings.geometry-predicates}, {@code
- * map-settings.tile-host}, {@code map-settings.library-url} and {@code
- * map-settings.interactive-enabled}, and default to the disabled interactive map when the tenant
+ * Feature 053 (FR-HTML-06, phase 1) and its 2026-12-24 marker-stylesheet/CSP amendment: the
+ * tenant's map settings bind from the YAML keys {@code map-settings.viewer-url-template}, {@code
+ * map-settings.geometry-predicates}, {@code map-settings.tile-host}, {@code
+ * map-settings.library-url}, {@code map-settings.interactive-enabled} and {@code
+ * map-settings.stylesheet-url}, and default to the disabled interactive map when the tenant
  * configures none.
  */
 class MapSettingsBindingTest {
@@ -30,7 +31,10 @@ class MapSettingsBindingTest {
             .withProperty(
                 "spiegel.tenants.example.map-settings.library-url",
                 "https://unpkg.com/leaflet@1.9.4/dist/leaflet.js")
-            .withProperty("spiegel.tenants.example.map-settings.interactive-enabled", "true");
+            .withProperty("spiegel.tenants.example.map-settings.interactive-enabled", "true")
+            .withProperty(
+                "spiegel.tenants.example.map-settings.stylesheet-url",
+                "https://unpkg.com/leaflet@1.9.4/dist/leaflet.css");
     SpiegelProperties properties =
         Binder.get(environment).bind("spiegel", SpiegelProperties.class).get();
     TenantProperties tenant = properties.tenants().get("example");
@@ -42,6 +46,8 @@ class MapSettingsBindingTest {
     assertThat(tenant.mapSettings().libraryUrl())
         .isEqualTo("https://unpkg.com/leaflet@1.9.4/dist/leaflet.js");
     assertThat(tenant.mapSettings().interactiveEnabled()).isTrue();
+    assertThat(tenant.mapSettings().stylesheetUrl())
+        .isEqualTo("https://unpkg.com/leaflet@1.9.4/dist/leaflet.css");
   }
 
   @Test
@@ -58,5 +64,6 @@ class MapSettingsBindingTest {
     assertThat(tenant.mapSettings().tileHost()).isNull();
     assertThat(tenant.mapSettings().libraryUrl()).isNull();
     assertThat(tenant.mapSettings().interactiveEnabled()).isFalse();
+    assertThat(tenant.mapSettings().stylesheetUrl()).isNull();
   }
 }

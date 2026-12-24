@@ -336,11 +336,12 @@ public class ApplicationConfig {
 
   /**
    * Maps the tenant's map settings (FR-HTML-07, feature 032, phase 1; FR-HTML-06, feature 053,
-   * phase 1) to the web adapter's type: the URL template of the map viewer, the predicates whose
-   * literal values count as geometries, and the interactive map settings (tile host, pinned library
-   * URL, enabled flag); {@link TenantConfiguration.MapSettings#EMPTY} when the tenant configures
-   * none, in which case the HTML pages render exactly as before. An invalid library URL fails the
-   * boot here, at the mapping, like an invalid layout rule.
+   * phase 1 and its 2026-12-24 marker-stylesheet/CSP amendment) to the web adapter's type: the URL
+   * template of the map viewer, the predicates whose literal values count as geometries, and the
+   * interactive map settings (tile host, pinned library URL, enabled flag, pinned stylesheet URL);
+   * {@link TenantConfiguration.MapSettings#EMPTY} when the tenant configures none, in which case
+   * the HTML pages render exactly as before. An invalid library or stylesheet URL fails the boot
+   * here, at the mapping, like an invalid layout rule.
    */
   private static TenantConfiguration.MapSettings mapSettingsOf(TenantProperties tenant) {
     TenantProperties.MapSettingsProperties mapSettings = tenant.mapSettings();
@@ -352,7 +353,8 @@ public class ApplicationConfig {
         mapSettings.geometryPredicates(),
         mapSettings.tileHost(),
         mapSettings.libraryUrl(),
-        Boolean.TRUE.equals(mapSettings.interactiveEnabled()));
+        Boolean.TRUE.equals(mapSettings.interactiveEnabled()),
+        mapSettings.stylesheetUrl());
   }
 
   /**

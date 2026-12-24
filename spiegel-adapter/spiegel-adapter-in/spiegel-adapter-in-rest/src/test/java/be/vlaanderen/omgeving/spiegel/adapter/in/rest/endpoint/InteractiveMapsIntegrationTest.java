@@ -75,6 +75,15 @@ import org.springframework.test.web.servlet.request.RequestPostProcessor;
  * the island container, with the window {@code load} event as the fallback), which keeps the centre
  * and the zoom. The last two tests pin the wiring and that pages without an island gain not one
  * byte of it.
+ *
+ * <p>Feature 053 amendment (2026-12-24, marker-stylesheet/CSP phase): the island page also loads
+ * the library's stylesheet from the tenant's pinned {@code stylesheetUrl} (a {@code <link
+ * rel="stylesheet">} in the head), so the island policy carries the stylesheet host in {@code
+ * style-src} and {@code img-src} — Leaflet resolves its marker images relative to the CSS URL —
+ * next to the library host in {@code script-src} and the tile host in {@code img-src}; {@link
+ * #ISLAND_CSP} pins the exact policy. Pages without an island keep {@link #PLAIN_CSP} and gain no
+ * stylesheet link; the focused {@link MapStylesheetIntegrationTest} and {@link
+ * ContentSecurityPolicyTest} pin the link presence and absence and the exact directives.
  */
 @SpringBootTest(
     classes = InteractiveMapsIntegrationTest.TestApp.class,
@@ -158,10 +167,24 @@ class InteractiveMapsIntegrationTest {
   private static final String TEMPLATE = "https://viewer.example.org/map?uri={uri}&wkt={wkt}";
   private static final String TILE_HOST = "https://tile.openstreetmap.org";
   private static final String LIBRARY_URL = "https://unpkg.com/leaflet@1.9.4/dist/leaflet.js";
+  private static final String STYLESHEET_URL = "https://unpkg.com/leaflet@1.9.4/dist/leaflet.css";
 
   /** The policy of every page that carries no map island, exactly as before feature 053. */
   private static final String PLAIN_CSP =
       "default-src 'self'; script-src 'unsafe-inline'; img-src 'self'";
+
+  /**
+   * The policy of a page that carries the map island since the 2026-12-24 marker-stylesheet/CSP
+   * amendment: the library host in {@code script-src}, the stylesheet host in {@code style-src} and
+   * — because Leaflet resolves its marker images relative to the CSS URL — in {@code img-src}, next
+   * to the tile host.
+   */
+  private static final String ISLAND_CSP =
+      "default-src 'self'; script-src 'unsafe-inline' https://unpkg.com;"
+          + " style-src 'self' https://unpkg.com;"
+          + " img-src 'self' "
+          + TILE_HOST
+          + " https://unpkg.com";
 
   @Autowired private MockMvc mockMvc;
 
@@ -221,7 +244,7 @@ class InteractiveMapsIntegrationTest {
               null,
               null,
               new TenantConfiguration.MapSettings(
-                  TEMPLATE, List.of("ex:geometry"), TILE_HOST, null, true),
+                  TEMPLATE, List.of("ex:geometry"), TILE_HOST, null, true, null),
               null,
               null,
               null,
@@ -267,7 +290,7 @@ class InteractiveMapsIntegrationTest {
               null,
               null,
               new TenantConfiguration.MapSettings(
-                  TEMPLATE, List.of("ex:geometry"), TILE_HOST, null, false),
+                  TEMPLATE, List.of("ex:geometry"), TILE_HOST, null, false, null),
               null,
               null,
               null,
@@ -468,13 +491,7 @@ class InteractiveMapsIntegrationTest {
                 get(DOCUMENT).with(serverName("maps.example.org")).header("Accept", "text/html"))
             .andExpect(status().isOk())
             .andExpect(content().contentTypeCompatibleWith("text/html"))
-            .andExpect(
-                header()
-                    .string(
-                        "Content-Security-Policy",
-                        "default-src 'self'; script-src 'unsafe-inline' https://unpkg.com;"
-                            + " img-src 'self' "
-                            + TILE_HOST))
+            .andExpect(header().string("Content-Security-Policy", ISLAND_CSP))
             .andReturn();
     String body = bodyOf(result);
     // The island sits next to the map viewer link, which remains: an addition, not a replacement.
@@ -491,7 +508,10 @@ class InteractiveMapsIntegrationTest {
         .contains("\"id\":\"" + BASE + "/id/organisatie/42\"")
         .contains("\"type\":\"Point\"")
         .contains("\"coordinates\":[1,2]")
-        .contains(LIBRARY_URL);
+        .contains(LIBRARY_URL)
+        // Since the 2026-12-24 marker-stylesheet/CSP amendment the island page also carries the
+        // pinned stylesheet link in its head.
+        .contains("<link rel=\"stylesheet\" href=\"" + STYLESHEET_URL + "\">");
   }
 
   @Test
@@ -530,7 +550,9 @@ class InteractiveMapsIntegrationTest {
         .doesNotContain("id=\"map\"")
         .doesNotContain("map-geojson")
         .doesNotContain("data-tiles")
-        .doesNotContain(LIBRARY_URL);
+        .doesNotContain(LIBRARY_URL)
+        .doesNotContain(STYLESHEET_URL)
+        .doesNotContain("rel=\"stylesheet\"");
   }
 
   @Test
@@ -577,13 +599,7 @@ class InteractiveMapsIntegrationTest {
                     .header("Accept", "text/html"))
             .andExpect(status().isOk())
             // The island is on the page, so the policy carries the library and tile hosts.
-            .andExpect(
-                header()
-                    .string(
-                        "Content-Security-Policy",
-                        "default-src 'self'; script-src 'unsafe-inline' https://unpkg.com;"
-                            + " img-src 'self' "
-                            + TILE_HOST))
+            .andExpect(header().string("Content-Security-Policy", ISLAND_CSP))
             .andReturn();
     String body = bodyOf(result);
     assertThat(body).contains("id=\"map\"").contains("\"type\":\"Point\"");
@@ -681,7 +697,9 @@ class InteractiveMapsIntegrationTest {
         .doesNotContain("id=\"map\"")
         .doesNotContain("map-geojson")
         .doesNotContain("data-tiles")
-        .doesNotContain(LIBRARY_URL);
+        .doesNotContain(LIBRARY_URL)
+        .doesNotContain(STYLESHEET_URL)
+        .doesNotContain("rel=\"stylesheet\"");
   }
 
   @Test
@@ -694,13 +712,7 @@ class InteractiveMapsIntegrationTest {
                     .header("Accept", "text/html"))
             .andExpect(status().isOk())
             .andExpect(content().contentTypeCompatibleWith("text/html"))
-            .andExpect(
-                header()
-                    .string(
-                        "Content-Security-Policy",
-                        "default-src 'self'; script-src 'unsafe-inline' https://unpkg.com;"
-                            + " img-src 'self' "
-                            + TILE_HOST))
+            .andExpect(header().string("Content-Security-Policy", ISLAND_CSP))
             .andReturn();
     String body = bodyOf(result);
     // The island sits next to the map viewer link, which remains and whose {wkt} placeholder
@@ -730,13 +742,7 @@ class InteractiveMapsIntegrationTest {
                     .header("Accept", "text/html"))
             .andExpect(status().isOk())
             // The island is on the page, so the policy carries the library and tile hosts.
-            .andExpect(
-                header()
-                    .string(
-                        "Content-Security-Policy",
-                        "default-src 'self'; script-src 'unsafe-inline' https://unpkg.com;"
-                            + " img-src 'self' "
-                            + TILE_HOST))
+            .andExpect(header().string("Content-Security-Policy", ISLAND_CSP))
             .andReturn();
     String body = bodyOf(result);
     assertThat(body).contains("id=\"map\"").contains("\"type\":\"Point\"");
@@ -849,13 +855,7 @@ class InteractiveMapsIntegrationTest {
                     .with(serverName("maps.example.org"))
                     .header("Accept", "text/html"))
             .andExpect(status().isOk())
-            .andExpect(
-                header()
-                    .string(
-                        "Content-Security-Policy",
-                        "default-src 'self'; script-src 'unsafe-inline' https://unpkg.com;"
-                            + " img-src 'self' "
-                            + TILE_HOST))
+            .andExpect(header().string("Content-Security-Policy", ISLAND_CSP))
             .andReturn();
     String body = bodyOf(result);
     // Mixed pair/WKT resource: the first parseable geometry value becomes the map target. The
@@ -878,13 +878,7 @@ class InteractiveMapsIntegrationTest {
                     .with(serverName("maps.example.org"))
                     .header("Accept", "text/html"))
             .andExpect(status().isOk())
-            .andExpect(
-                header()
-                    .string(
-                        "Content-Security-Policy",
-                        "default-src 'self'; script-src 'unsafe-inline' https://unpkg.com;"
-                            + " img-src 'self' "
-                            + TILE_HOST))
+            .andExpect(header().string("Content-Security-Policy", ISLAND_CSP))
             .andReturn();
     String body = bodyOf(result);
     // The reverse mix: the malformed WKT degrades to its link; the valid CRS84 pair on the
@@ -931,13 +925,7 @@ class InteractiveMapsIntegrationTest {
                     .with(serverName("maps.example.org"))
                     .header("Accept", "text/html"))
             .andExpect(status().isOk())
-            .andExpect(
-                header()
-                    .string(
-                        "Content-Security-Policy",
-                        "default-src 'self'; script-src 'unsafe-inline' https://unpkg.com;"
-                            + " img-src 'self' "
-                            + TILE_HOST))
+            .andExpect(header().string("Content-Security-Policy", ISLAND_CSP))
             .andReturn();
     String body = bodyOf(result);
     // Mixed resource: the non-finite WKT degrades to its own link but never blocks the valid WKT
@@ -958,14 +946,9 @@ class InteractiveMapsIntegrationTest {
             .perform(
                 get(DOCUMENT).with(serverName("maps.example.org")).header("Accept", "text/html"))
             .andExpect(status().isOk())
-            // The correction is inline script only: the island's policy is unchanged.
-            .andExpect(
-                header()
-                    .string(
-                        "Content-Security-Policy",
-                        "default-src 'self'; script-src 'unsafe-inline' https://unpkg.com;"
-                            + " img-src 'self' "
-                            + TILE_HOST))
+            // The layout-settle correction is inline script only; the island's policy carries the
+            // stylesheet hosts since the 2026-12-24 marker-stylesheet/CSP amendment.
+            .andExpect(header().string("Content-Security-Policy", ISLAND_CSP))
             .andReturn();
     String script = islandScriptOf(bodyOf(result));
     // Everything the island did before is still there, in the same order: the offline guard

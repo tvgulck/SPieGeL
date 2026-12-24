@@ -121,7 +121,7 @@ class MapsIntegrationTest {
               null,
               null,
               new TenantConfiguration.MapSettings(
-                  TEMPLATE, List.of("ex:geometry"), null, null, false),
+                  TEMPLATE, List.of("ex:geometry"), null, null, false, null),
               null,
               null,
               null,

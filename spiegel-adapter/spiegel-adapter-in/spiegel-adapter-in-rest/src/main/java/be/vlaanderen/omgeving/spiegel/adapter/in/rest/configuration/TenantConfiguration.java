@@ -527,17 +527,28 @@ public record TenantConfiguration(
    *     value shows an interactive map island next to the map viewer link (FR-HTML-06, feature 053,
    *     phase 1); {@code false} when the tenant configures none, in which case pages render exactly
    *     as before feature 053
+   * @param stylesheetUrl the pinned URL of the map library's stylesheet (the Leaflet CSS) that the
+   *     map island loads in the visitor's browser; defaults to {@link #DEFAULT_STYLESHEET_URL} when
+   *     the tenant configures none. Must be a pinned {@code https} URL — a moving target such as
+   *     {@code latest} fails the boot, like the library URL. The stylesheet positions the tiles and
+   *     the markers, and Leaflet resolves its marker images relative to the CSS URL, so the
+   *     stylesheet host joins the page's {@code style-src} and {@code img-src} on island pages
+   *     only; the map needs network access to this host and does not work offline
    *     <p>Insertion position (feature 053): {@code tileHost}, {@code libraryUrl} and {@code
    *     interactiveEnabled} are <strong>appended at the END</strong> of the {@link MapSettings}
    *     group record (after {@code geometryPredicates}), so every existing positional argument
    *     keeps its meaning.
+   *     <p>Insertion position (feature 053 amendment, 2026-12-24): {@code stylesheetUrl} is
+   *     <strong>appended after {@code interactiveEnabled}</strong> as the LAST component, so every
+   *     existing positional argument keeps its meaning.
    */
   public record MapSettings(
       String viewerUrlTemplate,
       List<String> geometryPredicates,
       String tileHost,
       String libraryUrl,
-      boolean interactiveEnabled) {
+      boolean interactiveEnabled,
+      String stylesheetUrl) {
 
     /**
      * The pinned browser map library of feature 053 (phase 1): Leaflet 1.9.4, loaded from the unpkg
@@ -550,10 +561,21 @@ public record TenantConfiguration(
         "https://unpkg.com/leaflet@1.9.4/dist/leaflet.js";
 
     /**
+     * The pinned stylesheet of the map library (feature 053 amendment, 2026-12-24): the Leaflet
+     * 1.9.4 CSS, loaded from the same unpkg CDN as the library. Without it the island loads no
+     * external CSS: the tiles lose their absolute positioning and the default marker pin does not
+     * render, because Leaflet detects its marker-image path from the stylesheet. Like the library,
+     * it is loaded from a third-party host rather than served from SPieGeL's own host.
+     */
+    public static final String DEFAULT_STYLESHEET_URL =
+        "https://unpkg.com/leaflet@1.9.4/dist/leaflet.css";
+
+    /**
      * No map settings configured: geometry values render as today, without a map link and without
      * an interactive map.
      */
-    public static final MapSettings EMPTY = new MapSettings(null, List.of(), null, null, false);
+    public static final MapSettings EMPTY =
+        new MapSettings(null, List.of(), null, null, false, null);
 
     public MapSettings {
       viewerUrlTemplate =
@@ -569,6 +591,16 @@ public record TenantConfiguration(
                 + DEFAULT_LIBRARY_URL
                 + ": "
                 + libraryUrl);
+      }
+      if (stylesheetUrl == null || stylesheetUrl.isBlank()) {
+        stylesheetUrl = DEFAULT_STYLESHEET_URL;
+      }
+      if (!isPinnedHttpsUrl(stylesheetUrl)) {
+        throw new IllegalArgumentException(
+            "mapSettings stylesheetUrl must be a pinned https URL such as "
+                + DEFAULT_STYLESHEET_URL
+                + ": "
+                + stylesheetUrl);
       }
     }
 

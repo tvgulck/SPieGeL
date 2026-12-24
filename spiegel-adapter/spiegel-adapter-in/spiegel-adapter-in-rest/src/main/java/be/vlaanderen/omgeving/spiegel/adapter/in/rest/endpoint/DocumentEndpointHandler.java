@@ -879,7 +879,9 @@ public class DocumentEndpointHandler {
             // script-src 'unsafe-inline' allows the embedded JSON-LD block (FR-HTML-04);
             // img-src allows the tenant's image hosts (FR-HTML-14, feature 024); a page that
             // carries the interactive map island of feature 053 also allows the pinned library
-            // host in script-src and the tile host in img-src, only on that page.
+            // host in script-src, the tile host in img-src and — since the 2026-12-24
+            // marker-stylesheet/CSP amendment — the pinned stylesheet host in style-src and
+            // img-src (the marker images resolve relative to the CSS URL), only on that page.
             .header(
                 "Content-Security-Policy",
                 ContentSecurityPolicy.of(tenant, view.get("mapGeoJson") != null))
