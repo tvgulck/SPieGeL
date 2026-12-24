@@ -421,7 +421,7 @@ nav:
           - Specification: specs/094-cross-domain-resource-labels/spec.md
       - 095 Performance baseline measurement plan (NFR-PERF-04, proposed):
           - Specification: specs/095-performance-baseline/spec.md
-      - 096 SPARQL editor island (FR-SPARQL-03, proposed; spike completed):
+      - 096 SPARQL editor island (FR-SPARQL-03/04, NFR-UI-02/03/04; phase 1 implemented):
           - Specification: specs/096-sparql-editor-island/spec.md
       - 097 Temporal and uuid Trino id casts (FR-DS-02):
           - Specification: specs/097-trino-temporal-uuid-casts/spec.md
