@@ -593,9 +593,9 @@ public class ApplicationConfig {
 
   /**
    * Maps the optional {@code filter-sort} group of a query collection endpoint (FR-EP-06, feature
-   * 087, ADR 0115) to the web adapter's type; {@code null} when the endpoint configures none. The
-   * validator has already refused the group on any endpoint that is not a query collection, so the
-   * mapping here is a plain translation.
+   * 087, ADR 0115; feature 098, ADR 0126) to the web adapter's type; {@code null} when the endpoint
+   * configures none. The validator has already refused the group on any endpoint that is not a
+   * query collection, so the mapping here is a plain translation.
    */
   private static be.vlaanderen.omgeving.spiegel.adapter.in.rest.configuration
           .FilterSortConfiguration
@@ -613,7 +613,8 @@ public class ApplicationConfig {
                 filters.put(
                     name,
                     new be.vlaanderen.omgeving.spiegel.adapter.in.rest.configuration
-                        .FilterConfiguration(filter.variable(), filter.datatype())));
+                        .FilterConfiguration(
+                        filter.variable(), filter.datatype(), filter.label())));
     Map<String, be.vlaanderen.omgeving.spiegel.adapter.in.rest.configuration.SortConfiguration>
         sorts = new HashMap<>();
     filterSort
@@ -623,9 +624,9 @@ public class ApplicationConfig {
                 sorts.put(
                     name,
                     new be.vlaanderen.omgeving.spiegel.adapter.in.rest.configuration
-                        .SortConfiguration(sort.variable(), sort.direction())));
+                        .SortConfiguration(sort.variable(), sort.direction(), sort.label())));
     return new be.vlaanderen.omgeving.spiegel.adapter.in.rest.configuration.FilterSortConfiguration(
-        filters, sorts, filterSort.defaultSort());
+        filters, sorts, filterSort.defaultSort(), filterSort.searchEnabled());
   }
 
   @Bean

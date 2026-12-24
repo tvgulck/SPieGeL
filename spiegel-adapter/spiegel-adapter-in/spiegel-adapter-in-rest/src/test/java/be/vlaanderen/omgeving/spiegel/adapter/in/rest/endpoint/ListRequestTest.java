@@ -2,11 +2,14 @@ package be.vlaanderen.omgeving.spiegel.adapter.in.rest.endpoint;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.catchThrowable;
 
 import be.vlaanderen.omgeving.spiegel.adapter.in.rest.configuration.EndpointConfiguration;
 import be.vlaanderen.omgeving.spiegel.adapter.in.rest.configuration.FilterConfiguration;
 import be.vlaanderen.omgeving.spiegel.adapter.in.rest.configuration.FilterSortConfiguration;
 import be.vlaanderen.omgeving.spiegel.adapter.in.rest.configuration.SortConfiguration;
+import be.vlaanderen.omgeving.spiegel.adapter.in.rest.model.exception.InvalidListParameterException;
+import be.vlaanderen.omgeving.spiegel.adapter.in.rest.model.exception.InvalidListParameterException.Reason;
 import be.vlaanderen.omgeving.spiegel.adapter.in.rest.model.exception.InvalidRequestException;
 import java.util.List;
 import java.util.Map;
@@ -42,15 +45,27 @@ class ListRequestTest {
   }
 
   private static FilterSortConfiguration filterSort() {
+    // Feature 098 (ADR 0126): searchEnabled appended at the END — true here, because the fixture
+    // serves the tests that send a _search keyword; the search-gate tests build their own group.
     return new FilterSortConfiguration(
         Map.of(
-            "year", new FilterConfiguration("year", "integer"),
-            "substance", new FilterConfiguration("substance", "iri"),
-            "label", new FilterConfiguration("label", "string")),
+            "year", new FilterConfiguration("year", "integer", null),
+            "substance", new FilterConfiguration("substance", "iri", null),
+            "label", new FilterConfiguration("label", "string", null)),
         Map.of(
-            "date", new SortConfiguration("date", "desc"),
-            "label", new SortConfiguration("label", "asc")),
-        "date");
+            "date", new SortConfiguration("date", "desc", null),
+            "label", new SortConfiguration("label", "asc", null)),
+        "date",
+        true);
+  }
+
+  /** The same group with search not enabled (feature 098, decision 3). */
+  private static FilterSortConfiguration filterSortWithoutSearch() {
+    return new FilterSortConfiguration(
+        Map.of("year", new FilterConfiguration("year", "integer", null)),
+        Map.of("date", new SortConfiguration("date", "desc", null)),
+        "date",
+        false);
   }
 
   private static MockHttpServletRequest request() {
@@ -114,7 +129,10 @@ class ListRequestTest {
   void aSortOnAnEndpointWithoutSortsIsRefused() {
     FilterSortConfiguration filtersOnly =
         new FilterSortConfiguration(
-            Map.of("year", new FilterConfiguration("year", "integer")), Map.of(), null);
+            Map.of("year", new FilterConfiguration("year", "integer", null)),
+            Map.of(),
+            null,
+            false);
     MockHttpServletRequest request = request();
     request.setParameter("_sort", "date");
     assertThatThrownBy(() -> ListRequest.ofQueryCollection(request, endpoint(filtersOnly)))
@@ -146,7 +164,7 @@ class ListRequestTest {
   void aDateFilterValueThatIsNotAnIsoLocalDateIsRefused() {
     FilterSortConfiguration withDate =
         new FilterSortConfiguration(
-            Map.of("from", new FilterConfiguration("from", "date")), Map.of(), null);
+            Map.of("from", new FilterConfiguration("from", "date", null)), Map.of(), null, false);
     MockHttpServletRequest request = request();
     request.setParameter("_filter.from", "32-01-2024");
     assertThatThrownBy(() -> ListRequest.ofQueryCollection(request, endpoint(withDate)))
@@ -191,7 +209,10 @@ class ListRequestTest {
   void anAbsentSortOnAnEndpointWithoutSortsLeavesNoSort() {
     FilterSortConfiguration filtersOnly =
         new FilterSortConfiguration(
-            Map.of("year", new FilterConfiguration("year", "integer")), Map.of(), null);
+            Map.of("year", new FilterConfiguration("year", "integer", null)),
+            Map.of(),
+            null,
+            false);
     ListRequest list = ListRequest.ofQueryCollection(request(), endpoint(filtersOnly));
     assertThat(list.sort()).isNull();
   }
@@ -255,7 +276,7 @@ class ListRequestTest {
   @Test
   void theListUriOfAPageOnlyRequestIsTheDocumentUriItself() {
     // FR-EP-06 (feature 042): unchanged — an endpoint without sorts and no parameters.
-    FilterSortConfiguration noSorts = new FilterSortConfiguration(Map.of(), Map.of(), null);
+    FilterSortConfiguration noSorts = new FilterSortConfiguration(Map.of(), Map.of(), null, false);
     ListRequest list = ListRequest.ofQueryCollection(request(), endpoint(noSorts));
     assertThat(list.query()).isEmpty();
     assertThat(list.uri("https://data.example.org/collection/emissions"))
@@ -288,5 +309,145 @@ class ListRequestTest {
     assertThat(list.sort()).isNull();
     assertThat(list.filters()).isEmpty();
     assertThat(list.query()).isEqualTo("_property=co:element&_search=benzeen&_page=2");
+  }
+
+  @Test
+  void aRepeatedSortIsRefused() {
+    // Feature 098 (ADR 0126, decision 1): a repeated _sort answers 400 — multi-field sort is a
+    // non-goal. RED-first: the pre-fix code throws nothing, the first value silently wins.
+    MockHttpServletRequest request = request();
+    request.addParameter("_sort", "date");
+    request.addParameter("_sort", "label");
+    assertThatThrownBy(() -> ListRequest.ofQueryCollection(request, endpoint(filterSort())))
+        .isInstanceOf(InvalidRequestException.class)
+        .hasMessageContaining("must not be repeated");
+  }
+
+  @Test
+  void aRepeatedSortWithTheSameValueIsStillRefused() {
+    // Feature 098: the same value twice is still a repeated parameter, not a multi-field sort.
+    // RED-first: the pre-fix code throws nothing.
+    MockHttpServletRequest request = request();
+    request.addParameter("_sort", "date");
+    request.addParameter("_sort", "date");
+    assertThatThrownBy(() -> ListRequest.ofQueryCollection(request, endpoint(filterSort())))
+        .isInstanceOf(InvalidRequestException.class);
+  }
+
+  @Test
+  void aSearchKeywordOnAnEndpointWithoutFilterSortIsRefused() {
+    // Feature 098 (ADR 0126, decision 3): search requires an explicitly enabled search filter, so
+    // on an endpoint without the group a present keyword answers 400 instead of passing through.
+    // RED-first: the pre-fix code passes the keyword through and throws nothing.
+    MockHttpServletRequest request = request();
+    request.setParameter("_search", "benzeen");
+    assertThatThrownBy(() -> ListRequest.ofQueryCollection(request, endpoint(null)))
+        .isInstanceOf(InvalidRequestException.class);
+  }
+
+  @Test
+  void aSearchKeywordOnAnEndpointWithoutSearchEnabledIsRefused() {
+    // Feature 098 (ADR 0126, decision 3): the group exists but search is not enabled — the keyword
+    // is refused. Compile-level red on the pre-fix code (the record component did not exist).
+    MockHttpServletRequest request = request();
+    request.setParameter("_search", "benzeen");
+    assertThatThrownBy(
+            () -> ListRequest.ofQueryCollection(request, endpoint(filterSortWithoutSearch())))
+        .isInstanceOf(InvalidListParameterException.class)
+        .hasMessageContaining("_search");
+  }
+
+  @Test
+  void aBlankSearchKeywordIsAbsentEvenWhenSearchIsNotEnabled() {
+    // Feature 098: blank means absent on every list, so a blank keyword is not refused by the gate.
+    MockHttpServletRequest request = request();
+    request.setParameter("_search", "  ");
+    ListRequest list = ListRequest.ofQueryCollection(request, endpoint(filterSortWithoutSearch()));
+    assertThat(list.search()).isNull();
+  }
+
+  @Test
+  void theSearchKeywordIsParsedWhenSearchIsEnabled() {
+    // Feature 098: with search-enabled the keyword passes through as before, opt-in by the query.
+    MockHttpServletRequest request = request();
+    request.setParameter("_search", "benzeen");
+    ListRequest list = ListRequest.ofQueryCollection(request, endpoint(filterSort()));
+    assertThat(list.search()).isEqualTo("benzeen");
+  }
+
+  @Test
+  void theUnknownFilterRaisesTheListParameterSubtype() {
+    // Feature 098 (ADR 0126, decision 2): the refusal carries a reason, so the advice can answer a
+    // browser with the friendly page. Compile-level red pre-fix (the subtype did not exist).
+    MockHttpServletRequest request = request();
+    request.setParameter("_filter.unknown", "2024");
+    Throwable thrown =
+        catchThrowable(() -> ListRequest.ofQueryCollection(request, endpoint(filterSort())));
+    assertThat(thrown).isInstanceOf(InvalidListParameterException.class);
+    assertThat(((InvalidListParameterException) thrown).reason()).isEqualTo(Reason.UNKNOWN_FILTER);
+  }
+
+  @Test
+  void theUnknownSortRaisesTheListParameterSubtype() {
+    MockHttpServletRequest request = request();
+    request.setParameter("_sort", "unknown");
+    Throwable thrown =
+        catchThrowable(() -> ListRequest.ofQueryCollection(request, endpoint(filterSort())));
+    assertThat(thrown).isInstanceOf(InvalidListParameterException.class);
+    assertThat(((InvalidListParameterException) thrown).reason()).isEqualTo(Reason.UNKNOWN_SORT);
+  }
+
+  @Test
+  void aRepeatedFilterRaisesTheListParameterSubtype() {
+    MockHttpServletRequest request = request();
+    request.addParameter("_filter.year", "2024");
+    request.addParameter("_filter.year", "2025");
+    Throwable thrown =
+        catchThrowable(() -> ListRequest.ofQueryCollection(request, endpoint(filterSort())));
+    assertThat(thrown).isInstanceOf(InvalidListParameterException.class);
+    assertThat(((InvalidListParameterException) thrown).reason()).isEqualTo(Reason.REPEATED_FILTER);
+  }
+
+  @Test
+  void aRepeatedSortRaisesTheListParameterSubtype() {
+    MockHttpServletRequest request = request();
+    request.addParameter("_sort", "date");
+    request.addParameter("_sort", "label");
+    Throwable thrown =
+        catchThrowable(() -> ListRequest.ofQueryCollection(request, endpoint(filterSort())));
+    assertThat(thrown).isInstanceOf(InvalidListParameterException.class);
+    assertThat(((InvalidListParameterException) thrown).reason()).isEqualTo(Reason.REPEATED_SORT);
+  }
+
+  @Test
+  void anInvalidFilterValueRaisesTheListParameterSubtype() {
+    MockHttpServletRequest request = request();
+    request.setParameter("_filter.year", "twintig");
+    Throwable thrown =
+        catchThrowable(() -> ListRequest.ofQueryCollection(request, endpoint(filterSort())));
+    assertThat(thrown).isInstanceOf(InvalidListParameterException.class);
+    assertThat(((InvalidListParameterException) thrown).reason())
+        .isEqualTo(Reason.INVALID_FILTER_VALUE);
+  }
+
+  @Test
+  void aListParameterOnAnEndpointWithoutTheGroupRaisesNotConfigured() {
+    MockHttpServletRequest request = request();
+    request.setParameter("_filter.year", "2024");
+    Throwable thrown = catchThrowable(() -> ListRequest.ofQueryCollection(request, endpoint(null)));
+    assertThat(thrown).isInstanceOf(InvalidListParameterException.class);
+    assertThat(((InvalidListParameterException) thrown).reason()).isEqualTo(Reason.NOT_CONFIGURED);
+  }
+
+  @Test
+  void aSearchKeywordWithoutSearchEnabledRaisesSearchNotEnabled() {
+    MockHttpServletRequest request = request();
+    request.setParameter("_search", "benzeen");
+    Throwable thrown =
+        catchThrowable(
+            () -> ListRequest.ofQueryCollection(request, endpoint(filterSortWithoutSearch())));
+    assertThat(thrown).isInstanceOf(InvalidListParameterException.class);
+    assertThat(((InvalidListParameterException) thrown).reason())
+        .isEqualTo(Reason.SEARCH_NOT_ENABLED);
   }
 }

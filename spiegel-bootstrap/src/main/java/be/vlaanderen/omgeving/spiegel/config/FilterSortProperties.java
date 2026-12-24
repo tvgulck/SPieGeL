@@ -18,9 +18,16 @@ import java.util.Map;
  * @param defaultSort the name of the configured sort that applies when the request carries no
  *     {@code _sort}; required when {@code sorts} is configured, so that an effective sort always
  *     exists for the {@code ?sort} placeholder
+ * @param searchEnabled whether the endpoint offers keyword search through {@code _search} (feature
+ *     098, ADR 0126): {@code false} by default, and only when {@code true} is a present, non-blank
+ *     {@code _search} parameter parsed at all — on an endpoint without it the keyword answers 400.
+ *     Appended at the END of the record, per the insertion-position rule
  */
 public record FilterSortProperties(
-    Map<String, FilterProperties> filters, Map<String, SortProperties> sorts, String defaultSort) {
+    Map<String, FilterProperties> filters,
+    Map<String, SortProperties> sorts,
+    String defaultSort,
+    boolean searchEnabled) {
 
   public FilterSortProperties {
     if (filters == null) {

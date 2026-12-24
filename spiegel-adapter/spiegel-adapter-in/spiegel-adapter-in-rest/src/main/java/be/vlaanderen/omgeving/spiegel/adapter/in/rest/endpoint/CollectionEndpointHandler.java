@@ -10,6 +10,8 @@ import be.vlaanderen.omgeving.spiegel.adapter.in.rest.mapper.RdfGraphToJenaMappe
 import be.vlaanderen.omgeving.spiegel.adapter.in.rest.mapper.Skolemizer;
 import be.vlaanderen.omgeving.spiegel.adapter.in.rest.metrics.MetricsRecorder;
 import be.vlaanderen.omgeving.spiegel.adapter.in.rest.model.exception.HtmlErrorPages;
+import be.vlaanderen.omgeving.spiegel.adapter.in.rest.model.exception.InvalidListParameterException;
+import be.vlaanderen.omgeving.spiegel.adapter.in.rest.model.exception.InvalidListParameterException.Reason;
 import be.vlaanderen.omgeving.spiegel.adapter.in.rest.model.exception.InvalidRequestException;
 import be.vlaanderen.omgeving.spiegel.adapter.in.rest.model.exception.NotAcceptableException;
 import be.vlaanderen.omgeving.spiegel.adapter.in.rest.request.AuthenticationFilter;
@@ -35,6 +37,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.TreeMap;
 import org.apache.commons.rdf.api.Graph;
 import org.apache.jena.rdf.model.Model;
 import org.apache.jena.rdf.model.ModelFactory;
@@ -283,7 +286,8 @@ public class CollectionEndpointHandler {
 
     if (negotiation.html()) {
       // Feature 005 (ADR 0027): HTML is one more format of the same graph, rendered on the server
-      // from the same cached graph.
+      // from the same cached graph. A subject-bound collection renders no filter/sort form
+      // (feature 098): the list request is null here.
       return htmlResponse(
           request,
           model,
@@ -293,7 +297,9 @@ public class CollectionEndpointHandler {
           negotiation,
           null,
           profileSelection,
-          accessLevel);
+          accessLevel,
+          null,
+          documentUri);
     }
     RdfFormat.Variant variant = chooseWritableFormat(negotiation, model);
     String contextUri = HydraListPage.isListPage(model) ? hydraContextUri() : contextUri();
@@ -429,7 +435,8 @@ public class CollectionEndpointHandler {
 
     if (negotiation.html()) {
       // Feature 005 (ADR 0027): HTML is one more format of the same graph, rendered on the server
-      // from the same cached graph.
+      // from the same cached graph. Feature 098 (ADR 0126): the list request and the document URI
+      // feed the filter/sort form model of the page.
       return htmlResponse(
           request,
           model,
@@ -439,7 +446,9 @@ public class CollectionEndpointHandler {
           negotiation,
           listQuery,
           profileSelection,
-          accessLevel);
+          accessLevel,
+          list,
+          documentUri);
     }
     RdfFormat.Variant variant = chooseWritableFormat(negotiation, model);
     String contextUri = HydraListPage.isListPage(model) ? hydraContextUri() : contextUri();
@@ -580,8 +589,10 @@ public class CollectionEndpointHandler {
    * expanded with the tenant's prefix map, like a {@code _property} value; any other value must
    * already be an absolute IRI.
    *
-   * @throws InvalidRequestException when the prefix is not configured or the value is not an
-   *     absolute IRI after expansion
+   * @throws InvalidListParameterException when the prefix is not configured ({@link
+   *     Reason#UNKNOWN_PREFIX}) or the value is not an absolute IRI after expansion ({@link
+   *     Reason#INVALID_FILTER_VALUE}) — feature 098 (ADR 0126) raises the subtype so an HTML client
+   *     gets the friendly error page; the machine answer is unchanged
    */
   private String expandIriFilterValue(String value) {
     String expanded = value;
@@ -589,17 +600,20 @@ public class CollectionEndpointHandler {
       int colon = value.indexOf(':');
       String namespace = tenant.prefixes().get(value.substring(0, colon));
       if (namespace == null) {
-        throw new InvalidRequestException("Unknown prefix in '" + value + "'");
+        throw new InvalidListParameterException(
+            Reason.UNKNOWN_PREFIX, "Unknown prefix in '" + value + "'");
       }
       expanded = namespace + value.substring(colon + 1);
     }
     try {
       if (!URI.create(expanded).isAbsolute()) {
-        throw new InvalidRequestException(
+        throw new InvalidListParameterException(
+            Reason.INVALID_FILTER_VALUE,
             "The iri filter value must be an absolute IRI after expansion: " + value);
       }
     } catch (IllegalArgumentException exception) {
-      throw new InvalidRequestException(
+      throw new InvalidListParameterException(
+          Reason.INVALID_FILTER_VALUE,
           "The iri filter value must be an absolute IRI after expansion: " + value);
     }
     return expanded;
@@ -610,18 +624,22 @@ public class CollectionEndpointHandler {
    * configures no {@code filter-sort} group (feature 087, AC-4.3): the namespace is strict, so a
    * silently dropped filter cannot mislead the client about what the list contains.
    *
-   * @throws InvalidRequestException when the request carries any of these parameters
+   * @throws InvalidListParameterException {@link Reason#NOT_CONFIGURED} when the request carries
+   *     any of these parameters — feature 098 (ADR 0126) raises the subtype so an HTML client gets
+   *     the friendly error page; the machine answer is unchanged
    */
   private static void rejectFilterSortParameters(HttpServletRequest request) {
     if (request.getParameter("_sort") != null) {
-      throw new InvalidRequestException(
+      throw new InvalidListParameterException(
+          Reason.NOT_CONFIGURED,
           "The _sort parameter requires a query collection with a filter-sort configuration");
     }
     java.util.Enumeration<String> parameterNames = request.getParameterNames();
     while (parameterNames.hasMoreElements()) {
       String name = parameterNames.nextElement();
       if (name.startsWith(ListRequest.FILTER_PREFIX)) {
-        throw new InvalidRequestException(
+        throw new InvalidListParameterException(
+            Reason.NOT_CONFIGURED,
             "The "
                 + name
                 + " parameter requires a query collection with a filter-sort configuration");
@@ -674,7 +692,10 @@ public class CollectionEndpointHandler {
    * entry, the same entity tag per variant; the {@code .html} suffix URL as {@code
    * Content-Location} when negotiated by {@code Accept}. The {@code listQuery} is the canonical
    * query string of a query collection's page (FR-EP-06, feature 042), {@code null} for a
-   * subject-bound collection.
+   * subject-bound collection. Feature 098 (ADR 0126): {@code list} is the parsed list request of a
+   * query collection and {@code documentUri} its suffix-stripped document URI — together they feed
+   * the filter/sort form model; both are {@code null} for a subject-bound collection, which renders
+   * no form.
    */
   private ResponseEntity<?> htmlResponse(
       HttpServletRequest request,
@@ -685,11 +706,14 @@ public class CollectionEndpointHandler {
       ContentNegotiator.Negotiation negotiation,
       String listQuery,
       ProfileNegotiator.Selection profileSelection,
-      String accessLevel) {
+      String accessLevel,
+      ListRequest list,
+      String documentUri) {
     // FR-HTML-12 (step 7a): the page language comes from ?lang=, then Accept-Language, then the
     // tenant's default; it affects rendering only, never the cache key.
     LanguageNegotiator.Selection language = languageNegotiator.negotiate(request, tenant);
-    Map<String, Object> view = collectionView(model, resourceUri, members, language.language());
+    Map<String, Object> view =
+        collectionView(model, resourceUri, members, language.language(), list, documentUri);
     // FR-HTML-04 (feature 017): the page carries its data — subject IRI, alternate links, JSON-LD.
     HtmlEmbed.enrich(view, model, request, resourceUri, tenant);
     String html = templateEngine.process("collection", new Context(Locale.ENGLISH, view));
@@ -706,7 +730,12 @@ public class CollectionEndpointHandler {
             .header(HttpHeaders.ACCESS_CONTROL_ALLOW_ORIGIN, "*")
             .header(HttpHeaders.ACCESS_CONTROL_EXPOSE_HEADERS, "Link, Location, Content-Location")
             // script-src 'unsafe-inline' allows the embedded JSON-LD block (FR-HTML-04).
-            .header("Content-Security-Policy", "default-src 'self'; script-src 'unsafe-inline'")
+            // form-action 'self' (feature 098, ADR 0126) restricts form submissions to the same
+            // origin — the form action is the same-origin document URI; form-action does not fall
+            // back to default-src. Harmless on the pages without a form.
+            .header(
+                "Content-Security-Policy",
+                "default-src 'self'; script-src 'unsafe-inline'; form-action 'self'")
             .header(HttpHeaders.CONTENT_LANGUAGE, language.language());
     if (profileSelection.byHeader()) {
       response.header(HttpHeaders.VARY, ProfileNegotiator.ACCEPT_PROFILE_HEADER);
@@ -739,9 +768,21 @@ public class CollectionEndpointHandler {
    * holds the current words, so a page in a language without a bundle renders byte-identical to
    * before; since feature 078 (ADR 0106) the default language nl renders Dutch on purpose. Every
    * key is always present: SpEL map access fails on absent keys.
+   *
+   * <p>Feature 098 (ADR 0126): a query collection with a {@code filter-sort} group also carries the
+   * {@code filterSortForm} model — {@code null} for a subject-bound collection ({@code list} is
+   * {@code null}) and for a query collection without the group, so those pages render
+   * byte-identical to before. The form makes no assumption about the within-page member order and
+   * adds no "sorted" labelling of the on-page list: the sort's effect is visible in the paged
+   * sequence (ADR 0115, AC-2.4 open cell; the parallel data-source-order track owns that).
    */
   private Map<String, Object> collectionView(
-      Model model, String resourceUri, List<Resource> members, String pageLang) {
+      Model model,
+      String resourceUri,
+      List<Resource> members,
+      String pageLang,
+      ListRequest list,
+      String documentUri) {
     Map<String, Object> view = new LinkedHashMap<>();
     List<String> priority = tenant.languages();
     Resource collection = model.createResource(resourceUri);
@@ -759,6 +800,8 @@ public class CollectionEndpointHandler {
     // Feature 089 (ADR 0117, decision 4): the skip link's text is an interface text too.
     textLabels.put("skipToContentLabel", texts.text(InterfaceTexts.SKIP_TO_CONTENT_LABEL));
     view.put("texts", textLabels);
+    // Feature 098 (ADR 0126): the filter/sort form of a query collection, when configured.
+    view.put("filterSortForm", filterSortFormOf(list, documentUri, pageLang));
     List<Map<String, String>> memberViews = new ArrayList<>();
     for (Resource member : members) {
       if (!member.isURIResource()) {
@@ -773,6 +816,136 @@ public class CollectionEndpointHandler {
     memberViews.sort(Comparator.comparing(entry -> entry.get("uri")));
     view.put("members", memberViews);
     return view;
+  }
+
+  /**
+   * The filter/sort form model of a query collection page (feature 098, ADR 0126), or {@code null}
+   * when the page renders no form: a subject-bound collection ({@code list} is {@code null}) or a
+   * query collection without a {@code filter-sort} group. Each capability appears only when
+   * configured: the filter inputs iff {@code filters} is non-empty, the sort selector iff {@code
+   * sorts} is non-empty, the keyword input iff {@code search-enabled} is true. The template only
+   * iterates the exposed lists and renders names and values; it never assembles query strings — the
+   * seam a later multi-value or multi-field UI reuses.
+   *
+   * <p>The form is a plain GET form (no JavaScript, NFR-UI-04): its action is the suffix-stripped
+   * document URI without query string — the same action the document search form uses (feature 041)
+   * — and its fields are the canonical list parameters themselves, so no hidden inputs are needed.
+   * A submit carries no {@code _page}, so any change restarts at page 1. The current values prefill
+   * the controls: the raw filter values, the effective sort ({@code list.sort()}, the requested
+   * name or the applied default) and the keyword.
+   */
+  private Map<String, Object> filterSortFormOf(
+      ListRequest list, String documentUri, String pageLang) {
+    FilterSortConfiguration filterSort = endpoint.filterSort();
+    if (list == null || filterSort == null) {
+      return null;
+    }
+    InterfaceTexts texts = InterfaceTexts.of(pageLang);
+    Map<String, Object> form = new LinkedHashMap<>();
+    form.put("action", documentUri);
+    form.put("heading", texts.text(InterfaceTexts.FILTER_SORT_HEADING));
+    form.put("applyLabel", texts.text(InterfaceTexts.FILTER_SORT_APPLY));
+    List<Map<String, String>> fields = new ArrayList<>();
+    // Sorted by name, so the rendered form is deterministic whatever map the configuration maps to.
+    new TreeMap<>(filterSort.filters())
+        .forEach(
+            (name, filter) -> {
+              Map<String, String> field = new LinkedHashMap<>();
+              // The validator's name pattern [A-Za-z][A-Za-z0-9_-]* is id-safe.
+              field.put("id", "filter-" + name);
+              field.put("name", ListRequest.FILTER_PREFIX + name);
+              field.put("label", labelOf(filter.label(), name));
+              field.put("type", inputTypeOf(filter.datatype()));
+              field.put("value", list.filters().getOrDefault(name, ""));
+              fields.add(field);
+            });
+    form.put("filters", fields);
+    if (filterSort.sorts().isEmpty()) {
+      form.put("sort", null);
+    } else {
+      Map<String, Object> sort = new LinkedHashMap<>();
+      sort.put("id", "sort");
+      sort.put("name", "_sort");
+      sort.put("label", texts.text(InterfaceTexts.FILTER_SORT_SORT_LABEL));
+      List<Map<String, Object>> options = new ArrayList<>();
+      options.add(
+          sortOption("", texts.text(InterfaceTexts.FILTER_SORT_DEFAULT_ORDER), list.sort()));
+      new TreeMap<>(filterSort.sorts())
+          .forEach(
+              (name, sortConfiguration) -> {
+                boolean desc = "desc".equals(sortConfiguration.direction());
+                String label = labelOf(sortConfiguration.label(), name);
+                // The direction is conveyed in the option text, not by the value alone (WCAG):
+                // the configured direction for <name>, the reversed one for -<name>.
+                options.add(
+                    sortOption(
+                        name,
+                        label
+                            + " ("
+                            + texts.text(
+                                desc
+                                    ? InterfaceTexts.SORT_DIRECTION_DESCENDING
+                                    : InterfaceTexts.SORT_DIRECTION_ASCENDING)
+                            + ")",
+                        list.sort()));
+                options.add(
+                    sortOption(
+                        "-" + name,
+                        label
+                            + " ("
+                            + texts.text(
+                                desc
+                                    ? InterfaceTexts.SORT_DIRECTION_ASCENDING
+                                    : InterfaceTexts.SORT_DIRECTION_DESCENDING)
+                            + ")",
+                        list.sort()));
+              });
+      sort.put("options", options);
+      form.put("sort", sort);
+    }
+    if (filterSort.searchEnabled()) {
+      Map<String, String> search = new LinkedHashMap<>();
+      search.put("id", "search");
+      search.put("name", "_search");
+      // The search input reuses the existing list-search label of feature 074.
+      search.put("label", texts.text(InterfaceTexts.LIST_SEARCH_LABEL));
+      search.put("value", list.search() != null ? list.search() : "");
+      form.put("search", search);
+    } else {
+      form.put("search", null);
+    }
+    return form;
+  }
+
+  /** One sort option: its value, its text and whether it is the current sort (prefilled). */
+  private static Map<String, Object> sortOption(String value, String label, String currentSort) {
+    Map<String, Object> option = new LinkedHashMap<>();
+    option.put("value", value);
+    option.put("label", label);
+    option.put("selected", value.equals(currentSort));
+    return option;
+  }
+
+  /**
+   * The label of a form field (feature 098, ADR 0126): the configured human-readable label — a
+   * single string, multilingual labels are deferred — or the technical parameter name when none is
+   * configured.
+   */
+  private static String labelOf(String label, String name) {
+    return label != null ? label : name;
+  }
+
+  /**
+   * The input type of a filter field, a progressive hint per datatype (NFR-UI-04): {@code integer}
+   * → {@code number}, {@code date} → {@code date} (submits ISO, matching the lexical check), else
+   * {@code text}. The server-side lexical check stays authoritative.
+   */
+  private static String inputTypeOf(String datatype) {
+    return switch (datatype == null ? FilterConfiguration.DEFAULT_DATATYPE : datatype) {
+      case "integer" -> "number";
+      case "date" -> "date";
+      default -> "text";
+    };
   }
 
   /** The tenant's licence IRI as a string (FR-META-02), or {@code null} when it configures none. */

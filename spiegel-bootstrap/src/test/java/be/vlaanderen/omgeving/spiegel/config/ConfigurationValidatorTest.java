@@ -533,7 +533,17 @@ class ConfigurationValidatorTest {
       Map<String, FilterProperties> filters,
       Map<String, SortProperties> sorts,
       String defaultSort) {
-    return new FilterSortProperties(filters, sorts, defaultSort);
+    // Feature 098 (ADR 0126): searchEnabled appended at the END of the record — false here, so
+    // every existing call site keeps its meaning; the search-enabled tests use the overload below.
+    return new FilterSortProperties(filters, sorts, defaultSort, false);
+  }
+
+  private static FilterSortProperties filterSort(
+      Map<String, FilterProperties> filters,
+      Map<String, SortProperties> sorts,
+      String defaultSort,
+      boolean searchEnabled) {
+    return new FilterSortProperties(filters, sorts, defaultSort, searchEnabled);
   }
 
   @Test
@@ -543,9 +553,9 @@ class ConfigurationValidatorTest {
         queryCollection(
             filterSort(
                 Map.of(
-                    "year", new FilterProperties("year", "integer"),
-                    "substance", new FilterProperties("substance", "iri")),
-                Map.of("date", new SortProperties("date", "desc")),
+                    "year", new FilterProperties("year", "integer", null),
+                    "substance", new FilterProperties("substance", "iri", null)),
+                Map.of("date", new SortProperties("date", "desc", null)),
                 "date"));
     assertThat(ConfigurationValidator.validate(properties(tenant(Map.of("c", collection)))))
         .isEmpty();
@@ -566,7 +576,8 @@ class ConfigurationValidatorTest {
             null,
             null,
             null,
-            filterSort(Map.of("year", new FilterProperties("year", "integer")), Map.of(), null));
+            filterSort(
+                Map.of("year", new FilterProperties("year", "integer", null)), Map.of(), null));
     assertThat(ConfigurationValidator.validate(properties(tenant(Map.of("doc", document)))))
         .anyMatch(v -> v.contains("filter-sort") && v.contains("AC-5.1"));
   }
@@ -586,7 +597,8 @@ class ConfigurationValidatorTest {
             null,
             null,
             null,
-            filterSort(Map.of("year", new FilterProperties("year", "integer")), Map.of(), null));
+            filterSort(
+                Map.of("year", new FilterProperties("year", "integer", null)), Map.of(), null));
     assertThat(ConfigurationValidator.validate(properties(tenant(Map.of("c", collection)))))
         .anyMatch(v -> v.contains("filter-sort") && v.contains("AC-5.1"));
   }
@@ -596,7 +608,8 @@ class ConfigurationValidatorTest {
     // AC-5.2: every filter declares the query variable its value binds to.
     EndpointProperties collection =
         queryCollection(
-            filterSort(Map.of("year", new FilterProperties(null, "integer")), Map.of(), null));
+            filterSort(
+                Map.of("year", new FilterProperties(null, "integer", null)), Map.of(), null));
     assertThat(ConfigurationValidator.validate(properties(tenant(Map.of("c", collection)))))
         .anyMatch(v -> v.contains("filter 'year'") && v.contains("no variable"));
   }
@@ -606,7 +619,8 @@ class ConfigurationValidatorTest {
     // AC-5.2: datatype is one of string, integer, date, iri.
     EndpointProperties collection =
         queryCollection(
-            filterSort(Map.of("year", new FilterProperties("year", "decimal")), Map.of(), null));
+            filterSort(
+                Map.of("year", new FilterProperties("year", "decimal", null)), Map.of(), null));
     assertThat(ConfigurationValidator.validate(properties(tenant(Map.of("c", collection)))))
         .anyMatch(v -> v.contains("filter 'year'") && v.contains("datatype"));
   }
@@ -616,7 +630,8 @@ class ConfigurationValidatorTest {
     // AC-5.2: direction is one of asc, desc.
     EndpointProperties collection =
         queryCollection(
-            filterSort(Map.of(), Map.of("date", new SortProperties("date", "sideways")), "date"));
+            filterSort(
+                Map.of(), Map.of("date", new SortProperties("date", "sideways", null)), "date"));
     assertThat(ConfigurationValidator.validate(properties(tenant(Map.of("c", collection)))))
         .anyMatch(v -> v.contains("sort 'date'") && v.contains("direction"));
   }
@@ -627,7 +642,7 @@ class ConfigurationValidatorTest {
     // exists for the ?sort placeholder.
     EndpointProperties collection =
         queryCollection(
-            filterSort(Map.of(), Map.of("date", new SortProperties("date", "desc")), null));
+            filterSort(Map.of(), Map.of("date", new SortProperties("date", "desc", null)), null));
     assertThat(ConfigurationValidator.validate(properties(tenant(Map.of("c", collection)))))
         .anyMatch(v -> v.contains("default-sort"));
   }
@@ -637,7 +652,8 @@ class ConfigurationValidatorTest {
     // AC-5.2: default-sort names a configured sort.
     EndpointProperties collection =
         queryCollection(
-            filterSort(Map.of(), Map.of("date", new SortProperties("date", "desc")), "label"));
+            filterSort(
+                Map.of(), Map.of("date", new SortProperties("date", "desc", null)), "label"));
     assertThat(ConfigurationValidator.validate(properties(tenant(Map.of("c", collection)))))
         .anyMatch(v -> v.contains("default-sort 'label'"));
   }
@@ -647,7 +663,8 @@ class ConfigurationValidatorTest {
     // AC-5.2: the variable matches a conservative SPARQL variable-name pattern (no ':').
     EndpointProperties collection =
         queryCollection(
-            filterSort(Map.of("year", new FilterProperties("year:x", "integer")), Map.of(), null));
+            filterSort(
+                Map.of("year", new FilterProperties("year:x", "integer", null)), Map.of(), null));
     assertThat(ConfigurationValidator.validate(properties(tenant(Map.of("c", collection)))))
         .anyMatch(v -> v.contains("filter 'year'") && v.contains("invalid variable"));
   }
@@ -657,7 +674,8 @@ class ConfigurationValidatorTest {
     // AC-5.2: filter and sort names match [A-Za-z][A-Za-z0-9_-]*.
     EndpointProperties collection =
         queryCollection(
-            filterSort(Map.of("1year", new FilterProperties("year", "integer")), Map.of(), null));
+            filterSort(
+                Map.of("1year", new FilterProperties("year", "integer", null)), Map.of(), null));
     assertThat(ConfigurationValidator.validate(properties(tenant(Map.of("c", collection)))))
         .anyMatch(v -> v.contains("filter name '1year'"));
   }
@@ -668,8 +686,8 @@ class ConfigurationValidatorTest {
     EndpointProperties collection =
         queryCollection(
             filterSort(
-                Map.of("date", new FilterProperties("date", "date")),
-                Map.of("date", new SortProperties("date", "desc")),
+                Map.of("date", new FilterProperties("date", "date", null)),
+                Map.of("date", new SortProperties("date", "desc", null)),
                 "date"));
     assertThat(ConfigurationValidator.validate(properties(tenant(Map.of("c", collection)))))
         .anyMatch(v -> v.contains("both a filter and a sort name"));
@@ -682,7 +700,8 @@ class ConfigurationValidatorTest {
     // parameterized substitution and be spliced into the query text unescaped.
     EndpointProperties collection =
         queryCollection(
-            filterSort(Map.of("year", new FilterProperties("sort", "integer")), Map.of(), null));
+            filterSort(
+                Map.of("year", new FilterProperties("sort", "integer", null)), Map.of(), null));
     assertThat(ConfigurationValidator.validate(properties(tenant(Map.of("c", collection)))))
         .anyMatch(v -> v.contains("filter 'year'") && v.contains("reserved"));
   }
@@ -693,7 +712,7 @@ class ConfigurationValidatorTest {
     // either — its clause is built from the configured variable and substituted textually.
     EndpointProperties collection =
         queryCollection(
-            filterSort(Map.of(), Map.of("date", new SortProperties("sort", "desc")), "date"));
+            filterSort(Map.of(), Map.of("date", new SortProperties("sort", "desc", null)), "date"));
     assertThat(ConfigurationValidator.validate(properties(tenant(Map.of("c", collection)))))
         .anyMatch(v -> v.contains("sort 'date'") && v.contains("reserved"));
   }
@@ -704,7 +723,8 @@ class ConfigurationValidatorTest {
     // reserved too — reusing one collides with the handler/repository-set binding.
     EndpointProperties collection =
         queryCollection(
-            filterSort(Map.of("year", new FilterProperties("page", "integer")), Map.of(), null));
+            filterSort(
+                Map.of("year", new FilterProperties("page", "integer", null)), Map.of(), null));
     assertThat(ConfigurationValidator.validate(properties(tenant(Map.of("c", collection)))))
         .anyMatch(v -> v.contains("filter 'year'") && v.contains("reserved"));
   }
@@ -717,8 +737,8 @@ class ConfigurationValidatorTest {
     EndpointProperties collection =
         queryCollection(
             filterSort(
-                Map.of("onDate", new FilterProperties("date", "date")),
-                Map.of("byDate", new SortProperties("date", "desc")),
+                Map.of("onDate", new FilterProperties("date", "date", null)),
+                Map.of("byDate", new SortProperties("date", "desc", null)),
                 "byDate"));
     assertThat(ConfigurationValidator.validate(properties(tenant(Map.of("c", collection)))))
         .anyMatch(v -> v.contains("sort 'byDate'") && v.contains("share a name"));
@@ -743,7 +763,8 @@ class ConfigurationValidatorTest {
     EndpointProperties collection =
         queryCollection(
             "/collection/{sort}",
-            filterSort(Map.of("year", new FilterProperties("year", "integer")), Map.of(), null));
+            filterSort(
+                Map.of("year", new FilterProperties("year", "integer", null)), Map.of(), null));
     assertThat(ConfigurationValidator.validate(properties(tenant(Map.of("c", collection)))))
         .anyMatch(v -> v.contains("path variable '{sort}'") && v.contains("reserved"));
   }
@@ -780,8 +801,8 @@ class ConfigurationValidatorTest {
         queryCollection(
             "/collection/{date}",
             filterSort(
-                Map.of("year", new FilterProperties("year", "integer")),
-                Map.of("byDate", new SortProperties("date", "desc")),
+                Map.of("year", new FilterProperties("year", "integer", null)),
+                Map.of("byDate", new SortProperties("date", "desc", null)),
                 "byDate"));
     assertThat(ConfigurationValidator.validate(properties(tenant(Map.of("c", collection)))))
         .anyMatch(v -> v.contains("path variable '{date}'") && v.contains("filter or sort"));
@@ -794,7 +815,8 @@ class ConfigurationValidatorTest {
     EndpointProperties collection =
         queryCollection(
             "/collection/{year}",
-            filterSort(Map.of("year", new FilterProperties("year", "integer")), Map.of(), null));
+            filterSort(
+                Map.of("year", new FilterProperties("year", "integer", null)), Map.of(), null));
     assertThat(ConfigurationValidator.validate(properties(tenant(Map.of("c", collection)))))
         .anyMatch(v -> v.contains("path variable '{year}'") && v.contains("filter or sort"));
   }
@@ -809,8 +831,8 @@ class ConfigurationValidatorTest {
         queryCollection(
             "/collection/{concept}/{id}",
             filterSort(
-                Map.of("year", new FilterProperties("year", "integer")),
-                Map.of("byDate", new SortProperties("date", "desc")),
+                Map.of("year", new FilterProperties("year", "integer", null)),
+                Map.of("byDate", new SortProperties("date", "desc", null)),
                 "byDate"));
     assertThat(ConfigurationValidator.validate(properties(tenant(Map.of("c", collection)))))
         .isEmpty();
@@ -936,8 +958,8 @@ class ConfigurationValidatorTest {
     EndpointProperties collection =
         queryCollection(
             filterSort(
-                Map.of("prop", new FilterProperties("property", "iri")),
-                Map.of("byInverse", new SortProperties("inverse", "desc")),
+                Map.of("prop", new FilterProperties("property", "iri", null)),
+                Map.of("byInverse", new SortProperties("inverse", "desc", null)),
                 "byInverse"));
     assertThat(ConfigurationValidator.validate(properties(tenant(Map.of("c", collection)))))
         .isEmpty();
@@ -962,12 +984,73 @@ class ConfigurationValidatorTest {
         queryCollection(
             filterSort(
                 Map.of(
-                    "year", new FilterProperties("year", "integer"),
-                    "otherYear", new FilterProperties("year", "integer")),
+                    "year", new FilterProperties("year", "integer", null),
+                    "otherYear", new FilterProperties("year", "integer", null)),
                 Map.of(),
                 null));
     assertThat(ConfigurationValidator.validate(properties(tenant(Map.of("c", collection)))))
         .anyMatch(v -> v.contains("variable 'year'") && v.contains("share a variable name"));
+  }
+
+  @Test
+  void filterSortWithSearchEnabledOnAQueryCollectionPasses() {
+    // Feature 098 (ADR 0126, decision 3): search-enabled is a plain boolean flag on the group —
+    // the group gating of AC-5.1 is unchanged, so a query collection may enable search. Pin: the
+    // pre-fix validator already accepted the group; the flag adds no new violation.
+    EndpointProperties collection =
+        queryCollection(
+            filterSort(
+                Map.of("year", new FilterProperties("year", "integer", null)),
+                Map.of("date", new SortProperties("date", "desc", null)),
+                "date",
+                true));
+    assertThat(ConfigurationValidator.validate(properties(tenant(Map.of("c", collection)))))
+        .isEmpty();
+  }
+
+  @Test
+  void aFilterSortGroupWithOnlySearchEnabledPasses() {
+    // Feature 098 (ADR 0126): a group carrying only search-enabled is allowed — the endpoint
+    // offers keyword search without filters or sorts. Pin of the updated isEmpty semantics.
+    EndpointProperties collection = queryCollection(filterSort(Map.of(), Map.of(), null, true));
+    assertThat(ConfigurationValidator.validate(properties(tenant(Map.of("c", collection)))))
+        .isEmpty();
+  }
+
+  @Test
+  void filterSortWithSearchEnabledOnADocumentEndpointIsRefused() {
+    // Feature 098: the group gating is unchanged — search-enabled does not make the group valid
+    // anywhere but on a query collection (AC-5.1). Pin: the pre-fix validator refused the group
+    // here too.
+    EndpointProperties document =
+        new EndpointProperties(
+            Kind.DOCUMENT,
+            "/doc/{id}",
+            null,
+            null,
+            "{base}/id/{id}",
+            null,
+            null,
+            null,
+            null,
+            null,
+            filterSort(Map.of(), Map.of(), null, true));
+    assertThat(ConfigurationValidator.validate(properties(tenant(Map.of("doc", document)))))
+        .anyMatch(v -> v.contains("filter-sort") && v.contains("AC-5.1"));
+  }
+
+  @Test
+  void aFilterAndSortWithHumanReadableLabelsPass() {
+    // Feature 098 (ADR 0126, Q2 settled): an optional single-string label on a filter or sort is
+    // configuration for the HTML form, not a validator concern — it violates no rule. Pin.
+    EndpointProperties collection =
+        queryCollection(
+            filterSort(
+                Map.of("year", new FilterProperties("year", "integer", "Jaar")),
+                Map.of("date", new SortProperties("date", "desc", "Datum")),
+                "date"));
+    assertThat(ConfigurationValidator.validate(properties(tenant(Map.of("c", collection)))))
+        .isEmpty();
   }
 
   @Test

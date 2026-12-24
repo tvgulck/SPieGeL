@@ -197,6 +197,51 @@ public final class InterfaceTexts {
   /** The key of the accessible name of the front page's navigation landmark ("Domain links"). */
   public static final String NAV_FRONT_PAGE_LABEL = "nav.frontPage.label";
 
+  // Feature 098 (ADR 0126): the texts of the collection page's filter/sort form and the friendly
+  // error page of a rejected list parameter. New texts, so the base bundle holds their English
+  // words and the nl bundle their Dutch words; fr/de fall back per key until translated.
+
+  /** The key of the filter/sort form's section heading ("Filter and sort"). */
+  public static final String FILTER_SORT_HEADING = "filterSort.heading";
+
+  /** The key of the filter/sort form's submit button ("Apply"). */
+  public static final String FILTER_SORT_APPLY = "filterSort.apply";
+
+  /** The key of the sort selector's label ("Sort by"). */
+  public static final String FILTER_SORT_SORT_LABEL = "filterSort.sortLabel";
+
+  /** The key of the sort selector's empty option ("Default order"). */
+  public static final String FILTER_SORT_DEFAULT_ORDER = "filterSort.defaultOrder";
+
+  /** The key of the ascending direction word in a sort option ("ascending"). */
+  public static final String SORT_DIRECTION_ASCENDING = "sortDirection.ascending";
+
+  /** The key of the descending direction word in a sort option ("descending"). */
+  public static final String SORT_DIRECTION_DESCENDING = "sortDirection.descending";
+
+  /**
+   * The key of the friendly error of an unknown filter ("This list does not offer that filter.").
+   */
+  public static final String LIST_ERROR_UNKNOWN_FILTER = "listError.unknownFilter";
+
+  /** The key of the friendly error of an unknown sort field. */
+  public static final String LIST_ERROR_UNKNOWN_SORT = "listError.unknownSort";
+
+  /** The key of the friendly error of a repeated filter parameter. */
+  public static final String LIST_ERROR_REPEATED_FILTER = "listError.repeatedFilter";
+
+  /** The key of the friendly error of a repeated sort parameter. */
+  public static final String LIST_ERROR_REPEATED_SORT = "listError.repeatedSort";
+
+  /** The key of the friendly error of a value that fails its datatype's lexical check. */
+  public static final String LIST_ERROR_INVALID_VALUE = "listError.invalidValue";
+
+  /** The key of the friendly error of a list parameter on an endpoint without the group. */
+  public static final String LIST_ERROR_NOT_CONFIGURED = "listError.notConfigured";
+
+  /** The key of the friendly error of a keyword on an endpoint without an enabled search. */
+  public static final String LIST_ERROR_SEARCH_NOT_ENABLED = "listError.searchNotEnabled";
+
   /**
    * The lookup control that refuses the JVM-default-locale fallback: a language without a bundle
    * falls back straight to the base bundle, so the texts never depend on the locale of the host.

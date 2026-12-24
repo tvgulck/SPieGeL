@@ -225,6 +225,7 @@ nav:
       - 0123 A phased performance-baseline measurement plan, with results explicitly unmeasured: adr/0123-performance-baseline-plan.md
       - 0124 A self-built SPARQL editor island on a pinned, self-hosted library: adr/0124-sparql-editor-island-design.md
       - 0125 Temporal and uuid Trino id columns declare explicit casts and use validated string binding: adr/0125-trino-temporal-uuid-casts.md
+      - 0126 The query collection page offers an HTML filter/sort form, with friendly HTML errors for browsers: adr/0126-collection-filter-form-design.md
       - Template: adr/template.md
   - Specifications:
       - 001 Dereference a resource as RDF:
@@ -424,3 +425,5 @@ nav:
           - Specification: specs/096-sparql-editor-island/spec.md
       - 097 Temporal and uuid Trino id casts (FR-DS-02):
           - Specification: specs/097-trino-temporal-uuid-casts/spec.md
+      - 098 Collection filter form (FR-EP-06, FR-HTML-05):
+          - Specification: specs/098-collection-filter-form/spec.md

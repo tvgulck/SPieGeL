@@ -3,6 +3,8 @@ package be.vlaanderen.omgeving.spiegel.adapter.in.rest.endpoint;
 import be.vlaanderen.omgeving.spiegel.adapter.in.rest.configuration.EndpointConfiguration;
 import be.vlaanderen.omgeving.spiegel.adapter.in.rest.configuration.FilterConfiguration;
 import be.vlaanderen.omgeving.spiegel.adapter.in.rest.configuration.FilterSortConfiguration;
+import be.vlaanderen.omgeving.spiegel.adapter.in.rest.model.exception.InvalidListParameterException;
+import be.vlaanderen.omgeving.spiegel.adapter.in.rest.model.exception.InvalidListParameterException.Reason;
 import be.vlaanderen.omgeving.spiegel.adapter.in.rest.model.exception.InvalidRequestException;
 import jakarta.servlet.http.HttpServletRequest;
 import java.net.URI;
@@ -141,25 +143,29 @@ public record ListRequest(
   }
 
   /**
-   * Parses the list request of a query collection (FR-EP-06, feature 087, ADR 0115): {@code _page}
-   * and {@code _search} as on every list, plus the {@code _filter.<name>} and {@code _sort}
-   * parameters the endpoint's {@code filter-sort} configuration declares. The reserved {@code
-   * _filter.} and {@code _sort} namespace is strict: an unknown filter or sort name, a filter or
-   * sort parameter on an endpoint that configures none, a repeated {@code _filter.<name>}, or a
-   * value that fails its datatype's lexical check answers {@link InvalidRequestException} — the 400
-   * problem of type {@code invalid-request} (FR-4) — before any query runs. A blank filter value or
-   * blank {@code _sort} means the parameter is absent.
+   * Parses the list request of a query collection (FR-EP-06, feature 087, ADR 0115; feature 098,
+   * ADR 0126): {@code _page} as on every list, {@code _search} only when the endpoint explicitly
+   * enables search, plus the {@code _filter.<name>} and {@code _sort} parameters the endpoint's
+   * {@code filter-sort} configuration declares. The reserved {@code _filter.}, {@code _sort} and
+   * {@code _search} namespace is strict: an unknown filter or sort name, a filter or sort parameter
+   * on an endpoint that configures none, a repeated {@code _filter.<name>} or {@code _sort}, a
+   * value that fails its datatype's lexical check, or a keyword on an endpoint without an enabled
+   * search answers {@link InvalidListParameterException} — a subtype of {@link
+   * InvalidRequestException}, so the machine answer stays the 400 problem of type {@code
+   * invalid-request} (FR-4) while an HTML client gets a friendly error page (ADR 0126) — before any
+   * query runs. A blank filter value, blank {@code _sort} or blank {@code _search} means the
+   * parameter is absent.
    *
    * @param request the incoming request
    * @param endpoint the endpoint configuration, with its optional {@code filter-sort} group
    * @return the list request with the page, the keyword, the effective sort and the filter values
-   * @throws InvalidRequestException on any invalid filter or sort parameter
+   * @throws InvalidListParameterException on any invalid list parameter
    */
   public static ListRequest ofQueryCollection(
       HttpServletRequest request, EndpointConfiguration endpoint) {
     FilterSortConfiguration filterSort = endpoint.filterSort();
     int page = pageOf(request.getParameter("_page"));
-    String search = searchOf(request.getParameter("_search"));
+    String search = searchOfQueryCollection(request, filterSort);
     Map<String, String> filters = new TreeMap<>();
     Enumeration<String> parameterNames = request.getParameterNames();
     while (parameterNames.hasMoreElements()) {
@@ -171,17 +177,14 @@ public record ListRequest(
       FilterConfiguration filter = filterSort != null ? filterSort.filters().get(name) : null;
       if (filter == null) {
         // AC-4.1/AC-4.3: an unknown filter name, or a filter on an endpoint that configures none.
-        throw new InvalidRequestException(
+        throw new InvalidListParameterException(
+            filterSort == null ? Reason.NOT_CONFIGURED : Reason.UNKNOWN_FILTER,
             "Unknown filter '"
                 + name
                 + "': this endpoint does not configure a filter by that name");
       }
-      String[] values = request.getParameterValues(parameterName);
-      if (values != null && values.length > 1) {
-        // AC-4.2: a repeated _filter.<name> answers 400.
-        throw new InvalidRequestException(
-            "The _filter." + name + " parameter must not be repeated in one request");
-      }
+      // AC-4.2: a repeated _filter.<name> answers 400.
+      checkSingleValue(request, parameterName, Reason.REPEATED_FILTER);
       String value = request.getParameter(parameterName);
       if (value == null || value.isBlank()) {
         // AC-1.4: a blank filter value means the filter is absent, like a blank _search.
@@ -192,13 +195,17 @@ public record ListRequest(
       filters.put(name, value);
     }
     String sort = null;
+    // Feature 098 (ADR 0126, decision 1): a repeated _sort answers 400 — until now the first value
+    // silently won. Multi-field sort remains a non-goal.
+    checkSingleValue(request, "_sort", Reason.REPEATED_SORT);
     String sortParameter = request.getParameter("_sort");
     if (sortParameter != null && !sortParameter.isBlank()) {
       sortParameter = sortParameter.trim();
       String name = sortParameter.startsWith("-") ? sortParameter.substring(1) : sortParameter;
       if (filterSort == null || !filterSort.sorts().containsKey(name)) {
         // AC-4.1/AC-4.3: an unknown sort name, or a sort on an endpoint that configures none.
-        throw new InvalidRequestException(
+        throw new InvalidListParameterException(
+            filterSort == null ? Reason.NOT_CONFIGURED : Reason.UNKNOWN_SORT,
             "Unknown sort '" + name + "': this endpoint does not configure a sort by that name");
       }
       sort = sortParameter;
@@ -210,11 +217,50 @@ public record ListRequest(
   }
 
   /**
+   * The {@code _search} keyword of a query collection (feature 098, ADR 0126, decision 3): parsed
+   * only when the endpoint explicitly enables search in its {@code filter-sort} group ({@code
+   * search-enabled}). A present, non-blank keyword on an endpoint without an enabled search answers
+   * 400 — a silently dropped keyword would mislead the client about what the list contains, the
+   * same strict-namespace rationale ADR 0115 gives for {@code _filter.*} and {@code _sort}. A blank
+   * keyword means absent, like on every list. The gating lives entirely here, so the handler's
+   * {@code queryResource} needs no edit: with no keyword parsed, its existing {@code list.search()
+   * != null} guard skips the variable.
+   */
+  private static String searchOfQueryCollection(
+      HttpServletRequest request, FilterSortConfiguration filterSort) {
+    String search = searchOf(request.getParameter("_search"));
+    if (search != null && (filterSort == null || !filterSort.searchEnabled())) {
+      throw new InvalidListParameterException(
+          Reason.SEARCH_NOT_ENABLED,
+          "The _search parameter requires a query collection with search-enabled: this endpoint"
+              + " does not offer keyword search");
+    }
+    return search;
+  }
+
+  /**
+   * Refuses a repeated list parameter: the parameter appears more than once in one request (feature
+   * 087 for {@code _filter.<name>}; feature 098, decision 1, for {@code _sort}). Deliberately
+   * isolated in one named method per the ADR 0126 seam record: a later multi-value filter or
+   * multi-field sort feature relaxes exactly these checks, at a single point.
+   */
+  private static void checkSingleValue(
+      HttpServletRequest request, String parameterName, Reason reason) {
+    String[] values = request.getParameterValues(parameterName);
+    if (values != null && values.length > 1) {
+      throw new InvalidListParameterException(
+          reason, "The " + parameterName + " parameter must not be repeated in one request");
+    }
+  }
+
+  /**
    * The lexical check of a filter value against its configured datatype (AC-4.2): {@code integer}
    * parses as a long, {@code date} as an ISO local date, and {@code iri} is a prefixed name (which
    * the handler expands with the tenant's prefix map, an unknown prefix answering 400) or an
    * absolute IRI. A {@code string} value holds arbitrary text and is bound as an escaped plain
    * literal, so it needs no lexical check.
+   *
+   * @throws InvalidListParameterException {@link Reason#INVALID_FILTER_VALUE} on a mismatch
    */
   private static void checkLexicalValue(String name, String value, String datatype) {
     switch (datatype == null ? FilterConfiguration.DEFAULT_DATATYPE : datatype) {
@@ -222,7 +268,8 @@ public record ListRequest(
         try {
           Long.parseLong(value);
         } catch (NumberFormatException exception) {
-          throw new InvalidRequestException(
+          throw new InvalidListParameterException(
+              Reason.INVALID_FILTER_VALUE,
               "The _filter." + name + " value must be an integer: " + value);
         }
       }
@@ -230,7 +277,8 @@ public record ListRequest(
         try {
           LocalDate.parse(value);
         } catch (DateTimeParseException exception) {
-          throw new InvalidRequestException(
+          throw new InvalidListParameterException(
+              Reason.INVALID_FILTER_VALUE,
               "The _filter."
                   + name
                   + " value must be an ISO local date such as 2024-01-31: "
@@ -239,7 +287,8 @@ public record ListRequest(
       }
       case "iri" -> {
         if (!PREFIXED_NAME.matcher(value).matches() && !isAbsoluteIri(value)) {
-          throw new InvalidRequestException(
+          throw new InvalidListParameterException(
+              Reason.INVALID_FILTER_VALUE,
               "The _filter."
                   + name
                   + " value must be a prefixed name or an absolute IRI: "

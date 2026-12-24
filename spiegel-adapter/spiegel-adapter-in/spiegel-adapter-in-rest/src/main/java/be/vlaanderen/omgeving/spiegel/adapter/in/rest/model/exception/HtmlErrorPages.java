@@ -109,6 +109,33 @@ public final class HtmlErrorPages {
   }
 
   /**
+   * Renders the error page with the detail resolved from the interface texts of the negotiated page
+   * language (feature 098, ADR 0126): the friendly message of a rejected list parameter is an
+   * interface text, so a browser reads the error in the page language while the machine answer
+   * keeps the technical problem+json detail. The language is negotiated exactly as in {@link
+   * #render} — the same request resolves to the same language twice, deterministically.
+   *
+   * @param templateEngine the Thymeleaf engine
+   * @param request the incoming request
+   * @param status the HTTP status
+   * @param title the problem title
+   * @param detailKey the {@link InterfaceTexts} key of the friendly detail message
+   * @param instance the {@code urn:uuid:} request identifier, may be {@code null}
+   * @return the HTML error response
+   */
+  public static ResponseEntity<String> renderWithInterfaceText(
+      SpringTemplateEngine templateEngine,
+      HttpServletRequest request,
+      HttpStatus status,
+      String title,
+      String detailKey,
+      String instance) {
+    String pageLang = pageLanguageOf(request).language();
+    String detail = InterfaceTexts.of(pageLang).text(detailKey);
+    return render(templateEngine, request, status, title, detail, instance);
+  }
+
+  /**
    * The page language of the error page (feature 084, ADR 0112): negotiated like on any HTML page
    * when the request matched a tenant — {@code ?lang=}, then {@code Accept-Language} against the
    * tenant's offered languages, then the tenant's default. A request that matched no tenant honours

@@ -101,12 +101,13 @@ class ApplicationConfigFilterSortTest {
             queryCollection(
                 new FilterSortProperties(
                     Map.of(
-                        "year", new FilterProperties("year", "integer"),
-                        "substance", new FilterProperties("substance", "iri")),
+                        "year", new FilterProperties("year", "integer", null),
+                        "substance", new FilterProperties("substance", "iri", null)),
                     Map.of(
-                        "date", new SortProperties("date", "desc"),
-                        "label", new SortProperties("label", null)),
-                    "date")));
+                        "date", new SortProperties("date", "desc", null),
+                        "label", new SortProperties("label", null, null)),
+                    "date",
+                    false)));
 
     FilterSortConfiguration filterSort = endpoint.filterSort();
     assertThat(filterSort).isNotNull();
@@ -120,6 +121,10 @@ class ApplicationConfigFilterSortTest {
     // The omitted direction defaults to asc at the mapping.
     assertThat(filterSort.sorts().get("label").direction()).isEqualTo("asc");
     assertThat(filterSort.defaultSort()).isEqualTo("date");
+    // Feature 098 (ADR 0126): search disabled and no labels map as such.
+    assertThat(filterSort.searchEnabled()).isFalse();
+    assertThat(filterSort.filters().get("year").label()).isNull();
+    assertThat(filterSort.sorts().get("date").label()).isNull();
     // The rest of the endpoint mapping is unchanged.
     assertThat(endpoint.query()).isEqualTo(QUERY);
     assertThat(endpoint.describes()).isEqualTo(EndpointConfiguration.DESCRIBES_RESOURCE);
@@ -137,7 +142,43 @@ class ApplicationConfigFilterSortTest {
         mapEndpoint(
             queryCollection(
                 new FilterSortProperties(
-                    Map.of("label", new FilterProperties("label", null)), Map.of(), null)));
+                    Map.of("label", new FilterProperties("label", null, null)),
+                    Map.of(),
+                    null,
+                    false)));
     assertThat(endpoint.filterSort().filters().get("label").datatype()).isEqualTo("string");
+  }
+
+  @Test
+  void theSearchEnabledFlagAndTheLabelsAreMapped() {
+    // Feature 098 (ADR 0126): search-enabled and the optional single-string labels are appended at
+    // the END of the records and mapped through to the web adapter's configuration.
+    EndpointConfiguration endpoint =
+        mapEndpoint(
+            queryCollection(
+                new FilterSortProperties(
+                    Map.of("year", new FilterProperties("year", "integer", "Jaar")),
+                    Map.of("date", new SortProperties("date", "desc", "Datum")),
+                    "date",
+                    true)));
+
+    FilterSortConfiguration filterSort = endpoint.filterSort();
+    assertThat(filterSort.searchEnabled()).isTrue();
+    assertThat(filterSort.filters().get("year").label()).isEqualTo("Jaar");
+    assertThat(filterSort.sorts().get("date").label()).isEqualTo("Datum");
+  }
+
+  @Test
+  void aBlankLabelIsMappedAsAbsent() {
+    // Feature 098: a blank label counts as no label, so the form falls back to the technical name.
+    EndpointConfiguration endpoint =
+        mapEndpoint(
+            queryCollection(
+                new FilterSortProperties(
+                    Map.of("year", new FilterProperties("year", "integer", "  ")),
+                    Map.of(),
+                    null,
+                    false)));
+    assertThat(endpoint.filterSort().filters().get("year").label()).isNull();
   }
 }

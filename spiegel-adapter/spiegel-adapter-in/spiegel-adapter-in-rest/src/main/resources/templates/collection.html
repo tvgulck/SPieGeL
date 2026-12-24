@@ -17,6 +17,31 @@
       <p><a th:href="${resourceUri}" th:text="${resourceUri}">collection</a></p>
     </header>
     <main id="main-content">
+      <!--/* Feature 098 (ADR 0126): the filter/sort form of a query collection, rendered only when
+           the endpoint configures a filter-sort group (filterSortForm is null otherwise — a
+           subject-bound collection or a query collection without the group renders byte-identical
+           to before). Plain GET, no JavaScript (NFR-UI-04); every control has an explicit label
+           (NFR-UI-02); a submit carries no _page, so any change restarts at page 1. */-->
+      <section th:if="${filterSortForm != null}" aria-labelledby="filter-sort-heading">
+        <h2 id="filter-sort-heading" th:text="${filterSortForm.heading}">Filter and sort</h2>
+        <form method="get" th:action="${filterSortForm.action}" aria-labelledby="filter-sort-heading">
+          <div th:each="field : ${filterSortForm.filters}">
+            <label th:attr="for=${field.id}" th:text="${field.label}">Filter</label>
+            <input th:attr="id=${field.id},name=${field.name},type=${field.type},value=${field.value}">
+          </div>
+          <div th:if="${filterSortForm.sort != null}">
+            <label th:attr="for=${filterSortForm.sort.id}" th:text="${filterSortForm.sort.label}">Sort by</label>
+            <select th:attr="id=${filterSortForm.sort.id},name=${filterSortForm.sort.name}">
+              <option th:each="option : ${filterSortForm.sort.options}" th:attr="value=${option.value}" th:text="${option.label}" th:selected="${option.selected}">Default order</option>
+            </select>
+          </div>
+          <div th:if="${filterSortForm.search != null}">
+            <label th:attr="for=${filterSortForm.search.id}" th:text="${filterSortForm.search.label}">Search this list:</label>
+            <input type="search" th:attr="id=${filterSortForm.search.id},name=${filterSortForm.search.name},value=${filterSortForm.search.value}">
+          </div>
+          <button type="submit" th:text="${filterSortForm.applyLabel}">Apply</button>
+        </form>
+      </section>
       <section>
         <h2><th:block th:text="${texts.membersLabel}">Members</th:block></h2>
         <ul th:if="${!members.isEmpty()}">

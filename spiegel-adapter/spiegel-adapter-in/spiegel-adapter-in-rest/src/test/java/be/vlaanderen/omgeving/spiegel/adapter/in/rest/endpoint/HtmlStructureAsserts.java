@@ -180,6 +180,54 @@ public final class HtmlStructureAsserts {
   }
 
   /**
+   * Feature 098 (ADR 0126): every data-entry form control — an {@code <input>} that is not hidden
+   * or a button, a {@code <select>} or a {@code <textarea>} — has an associated label (WCAG 1.3.1 /
+   * 3.3.2): an explicit {@code <label for="…">} matching the control's id, an {@code aria-label},
+   * an {@code aria-labelledby} pointing at an existing element, or an implicit wrapping {@code
+   * <label>}. Hidden inputs and buttons are skipped: they are not perceivable data-entry controls
+   * (a submit button's text content is its accessible name).
+   */
+  public static void assertFormLabels(MvcResult result) {
+    Document document = parse(result);
+    List<String> unlabelled = new ArrayList<>();
+    for (Element control : document.select("input, select, textarea")) {
+      if (control.tagName().equals("input")) {
+        String type = control.attr("type").trim().toLowerCase();
+        if (type.equals("hidden") || type.equals("submit") || type.equals("button")) {
+          continue;
+        }
+      }
+      if (!hasAssociatedLabel(document, control)) {
+        unlabelled.add(
+            control.tagName() + "#" + control.attr("id") + "[name=" + control.attr("name") + "]");
+      }
+    }
+    assertThat(unlabelled)
+        .as("every form control has an associated label (WCAG 1.3.1/3.3.2)")
+        .isEmpty();
+  }
+
+  /** Whether a form control has an associated label, by any of the four accepted mechanisms. */
+  private static boolean hasAssociatedLabel(Document document, Element control) {
+    if (!control.attr("aria-label").isBlank()) {
+      return true;
+    }
+    String labelledBy = control.attr("aria-labelledby");
+    if (!labelledBy.isBlank() && document.getElementById(labelledBy) != null) {
+      return true;
+    }
+    String id = control.attr("id");
+    if (!id.isBlank()) {
+      for (Element label : document.select("label")) {
+        if (label.attr("for").equals(id)) {
+          return true;
+        }
+      }
+    }
+    return control.parents().stream().anyMatch(parent -> parent.tagName().equals("label"));
+  }
+
+  /**
    * The rules that apply to every HTML page: the language declaration, the skip link, the landmark
    * names and the inline-script guard. Wire this into an existing MockMvc test that renders an HTML
    * page; add {@link #assertTableStructure} on the description pages.

@@ -13,11 +13,16 @@ import java.util.Map;
  * @param defaultSort the name of the configured sort that applies when the request carries no
  *     {@code _sort}; required when {@code sorts} is configured (the validator refuses the
  *     configuration otherwise)
+ * @param searchEnabled whether the endpoint offers keyword search through {@code _search} (feature
+ *     098, ADR 0126): {@code false} by default, and only when {@code true} is a present, non-blank
+ *     {@code _search} parameter parsed at all. Appended at the END of the record, per the
+ *     insertion-position rule
  */
 public record FilterSortConfiguration(
     Map<String, FilterConfiguration> filters,
     Map<String, SortConfiguration> sorts,
-    String defaultSort) {
+    String defaultSort,
+    boolean searchEnabled) {
 
   public FilterSortConfiguration {
     if (filters == null) {
@@ -28,8 +33,11 @@ public record FilterSortConfiguration(
     }
   }
 
-  /** Whether the group declares any filter or sort field at all. */
+  /**
+   * Whether the group declares no capability at all: no filter, no sort field and no keyword search
+   * (feature 098 — a group carrying only {@code search-enabled} is not empty).
+   */
   public boolean isEmpty() {
-    return filters.isEmpty() && sorts.isEmpty();
+    return filters.isEmpty() && sorts.isEmpty() && !searchEnabled;
   }
 }
