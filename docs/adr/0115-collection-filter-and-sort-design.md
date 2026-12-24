@@ -40,10 +40,10 @@ Today a query collection answers `_page` only. A visitor who wants the emissions
 
 ## Open points for the product owner
 
-1. **An HTML filter/sort form** on the collection page (an input per configured filter, a sort selector)? Proposed: a later phase; this design serves the parameters on every format, and the HTML page already renders the filtered, sorted members.
+1. **An HTML filter/sort form** on the collection page — **resolved by ADR 0126** (feature 098): a plain-GET, no-JavaScript form with explicit labels, current-value prefilling, page-1 reset and the canonical parameters as field names.
 2. **Multi-field sort** (`_sort=date,-label`) and **multi-value filters** (`_filter.year=2024&_filter.year=2025`)? Proposed: one field, one value now.
 3. **Further datatypes** (`dateTime`, `decimal`, `boolean`) and **match types** beyond equality (`contains`, ranges)? Proposed: the closed set `string`/`integer`/`date`/`iri` now; a range is two filters the query compares; `contains` is what `_search` does.
-4. **Gating `_search` on query collections**: passed through whenever present (proposed), or only when the endpoint explicitly declares it, so queries that ignore `?search` do not fill the cache with keyword variants?
+4. **Gating `_search` on query collections** — **resolved by ADR 0126** (feature 098), reversing the spec 087 resolution: `_search` is parsed only when the endpoint's `filter-sort` group sets `search-enabled: true` (default `false`); a present, non-blank keyword otherwise answers 400. The feature 087 pins `theSearchKeywordPassesThroughWheneverPresent` and `theSearchKeywordGetsItsOwnCacheEntriesOnAnEndpointWithoutFilterSort` were rewritten to the gated semantics.
 5. **Validator cross-checks** of the declared variables against the query text (for example that the query actually uses `?sort`)? Proposed: no — the contract is documented, as ADR 0069 documents the paging contract.
 
 ## Implementation note (feature 087)
@@ -349,3 +349,5 @@ not land in the resource URI still flows to the binding layer, where the A5 tran
 guard-refused terms 400 but a value the guard does not refuse (a space bound as an IRI) can still fail
 at query parsing as a 500; the document handler's own document URI is not `URI.create`-parsed there and
 flows to the binding layer and Jena.
+
+**Amended by feature 098 (ADR 0126).** A repeated `_sort` is now refused with 400 (previously the first value silently won); invalid list parameters answer an HTML-preferring client with a friendly, translated 400 error page via the new `InvalidListParameterException` subtype handled in the same `ContentNegotiationProblemHandler` advice — the machine answer is unchanged; the collection HTML response's CSP gains `form-action 'self'`.

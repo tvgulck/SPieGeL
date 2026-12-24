@@ -24,7 +24,7 @@ It is written against the mainline (features 022, 041 and 042 integrated); featu
 ## Non-Goals
 
 - New parameters on subject-bound collections or on the document endpoint's paged lists; `_property`/`_inverse` still do not apply to a query collection.
-- Multi-field sort (`_sort=date,-label`), multi-value filters, datatypes beyond `string`/`integer`/`date`/`iri`, match types beyond equality, and an HTML filter/sort form — open points 1–3 of ADR 0115.
+- Multi-field sort (`_sort=date,-label`), multi-value filters, datatypes beyond `string`/`integer`/`date`/`iri` and match types beyond equality — open points 2–3 of ADR 0115.
 - Store-specific full-text search inside collections: `_search` on a query collection is plain SPARQL in the tenant's query, not the FR-SRCH-01 `SearchPort`.
 - Verifying the tenant's query against the declared variables (for example that it actually uses `?sort`): the contract is documented, not verified — the ADR 0069 stance for paging.
 - Any change to the features in flight in other worktrees (080–086).
@@ -462,3 +462,5 @@ this feature's ownership — a candidate follow-up. See ADR 0115's implementatio
 - **Filter/search optionality** in the tenant's query is the documented contract (ADR 0069 stance):
   a `FILTER` on an unbound variable rejects every row, and `!BOUND(?variable)` does not survive the
   parameterized substitution, so the tenant writes the optionality into the query's shape.
+
+**Amended by feature 098 (ADR 0126 / spec 098).** The HTML filter/sort form (open point 1) is implemented; `_search` on a query collection now requires `search-enabled: true` (open point 4 reversed) — the AC-5.3 deviation (i) documented above no longer holds: a query collection without an enabled search refuses a present keyword with 400 instead of binding it. AC-4.2 grows a repeated-`_sort` refusal. Invalid list parameters answer browsers with a friendly translated 400 HTML page; the machine problem+json contract is unchanged.
