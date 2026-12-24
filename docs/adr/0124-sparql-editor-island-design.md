@@ -1,6 +1,6 @@
 # 0124. The SPARQL editor is a self-built island on a pinned, self-hosted editor library; adopting or forking `@sib-swiss/sparql-editor` is rejected
 
-- **Status:** Proposed
+- **Status:** Accepted (phase 1 implemented in feature 096, branch `feature/096-sparql-editor-island`; phase 2 remains a separate feature)
 - **Date:** 2026-12-23
 
 ## Context
@@ -75,3 +75,72 @@ Feature 089 ([ADR 0117](0117-accessibility-checks-and-language-fixes.md), spec 0
 - Autocompletion from VoID is deferred; the endpoint-load concern of open question 37 is not introduced in phase 1.
 - The implementation must start from the post-089 code and re-validate the six revalidation points of decision 9; designing against today's templates would collide with feature 089's skip-link, language and jsoup work.
 - [Spec 096](../specs/096-sparql-editor-island/spec.md) holds the acceptance criteria, test strategy, file ownership and the explicit product choices.
+
+## Implementation note (feature 096, phase 1)
+
+Phase 1 was implemented on `feature/096-sparql-editor-island` (base `ec43262`, the post-089
+mainline) after the product owner settled the spec's open choices on 2026-12-24: self-build around
+pinned CodeMirror 6, the shadow root as the CSP mitigation, the editor on by default on `/sparql`
+with no tenant setting, the vendored script through the existing static endpoint machinery, and
+the recommendation design for everything else. What landed, per decision:
+
+- **Decision 1 (self-build).** The island is SPieGeL-owned wiring (source in
+  `tools/editor-island/src/`) on the pinned CodeMirror 6 bundle; `@sib-swiss/sparql-editor` is
+  neither adopted nor forked and YASQE is not used.
+- **Decision 2 (progressive enhancement).** The `/sparql` form stays the no-JavaScript baseline,
+  byte-identical apart from the deliberate additions (label id, hidden escape-hatch help, hidden
+  prefix-insertion control, `data-example` indices, inert JSON data blocks, the external script
+  reference); the island reveals and wires its controls only when it runs, so a blocked script
+  leaves no broken controls.
+- **Decision 3 (server-rendered results).** Unchanged: query policy check, time-out, result
+  ceiling, streaming decision and shareable URL all verified by the existing and new tests; no
+  query text is executed from the browser on `/sparql`.
+- **Decision 4 (library by spike).** CodeMirror 6 pinned at the spike's measured versions
+  (`@codemirror/state` 6.7.6, `@codemirror/view` 6.44.4, `@codemirror/commands` 6.11.2,
+  `@codemirror/language` 6.13.1, `@codemirror/legacy-modes` 6.5.5 with the SPARQL mode, and their
+  transitive dependencies), bundled with esbuild 0.28.2 into one 313,482-byte file (103,412 bytes
+  gzip-9).
+- **Decision 5 (page model).** Prefixes and examples travel as inert
+  `<script type="application/json">` data blocks built by the shared `JsonDataBlocks` escaping
+  (literal `<`/`>` leave as `\u003C`/`\u003E`); the browser evidence shows no extra endpoint
+  requests.
+- **Decision 6 (own host).** The vendored file is served per tenant through the existing
+  `StaticEndpointHandler` at the fixed route `/editor-island/{*file}` (immutable caching,
+  classpath-first, 404 and escape refusal included), referenced as `tenant.base()` plus the pinned
+  path — the same absolute-URL form as the hydra context. The licence notice travels next to the
+  script as `NOTICE.txt`. No CDN.
+- **Decision 7 (strict CSP).** `/sparql` keeps `default-src 'self'` and gains `script-src 'self'`;
+  `/editor` loses its inline wiring script, its inline `onsubmit` attribute and `'unsafe-inline'`
+  from the policy; the jsoup guard's exception list shrank by the `editor.html` entry in the same
+  feature (the `description.html` map island stays that follow-up's scope).
+- **Decision 8 (keyboard and screen reader).** Tab indents and CodeMirror 6's native Escape
+  handler opens the tab-focus mode, so **Esc then Tab (or Shift+Tab) leaves the editor** — measured
+  in both browsers, with the focus order walk skip link → editor → [hatch] → Run → prefix control
+  → example links. The editor mounts in a **shadow root** (the chosen CSP mitigation): zero
+  `<style>` elements anywhere, constructed stylesheets only. The visible label and the escape-hatch
+  help are moved into the same shadow tree at runtime, so `aria-labelledby`/`aria-describedby`
+  resolve within one tree; Chrome's AX tree measures role `textbox`, name "Query" (the visible,
+  bundle-sourced label) and the help text as description. All island chrome texts come from the
+  `InterfaceTexts` bundles (new keys `island.queryLabel`, `island.escapeHint`,
+  `island.insertPrefixes`; base English, `nl` Dutch, `fr`/`de` fall back per key).
+- **Decision 9 (revalidation).** RP-1 to RP-12 re-checked against the post-089 code; the results,
+  the deliberate pin updates and the exact test totals are recorded in spec 096's implementation
+  note and in the phase-1 implementation report.
+- **Decision 10 (phasing).** Phase 1 only: the `/sparql` island plus the `/editor` inline-script
+  extraction. The `/editor` textarea stays a plain textarea — its CodeMirror upgrade belongs to
+  phase 2 with the Comunica engine on the same island; no VoID autocomplete and no client-side
+  query execution on `/sparql`.
+
+**Browser evidence** (2026-12-24, Chrome 147.0.7727.138 and Firefox 162.0.2, real templates,
+handlers and vendored script): zero CSP violations on both editor pages and on the results page;
+visible highlighting (two distinct token colours); axe-core 4.14.1 reports 0 violations on the page
+and 0 when run explicitly on the shadow host, in both browsers; the Esc-then-Tab hatch and focus
+order verified in both. Recorded honestly as *not* measured: Safari, real screen readers, the
+Firefox AX-tree readout and the Firefox no-JavaScript baseline (WebDriver BiDi limitations); the
+`/editor` engine was a same-origin stub implementing exactly the wiring's surface.
+
+Two scope readings are documented in spec 096's implementation note so they are deliberate rather
+than silent: the `/editor` textarea is not upgraded in phase 1 (decision 10 reading), and
+`island.queryLabel` deliberately carries only the word the page already showed so the visible label
+stays byte-identical in every language while the accessible name is bundle-sourced (AC-5.1
+reading).

@@ -1,8 +1,8 @@
 # Feature 096: SPARQL editor island — a self-built, progressively enhanced editor on a pinned self-hosted library, strict CSP, keyboard-safe (FR-SPARQL-03, FR-SPARQL-04, NFR-UI-02, NFR-UI-03, NFR-UI-04, open question 37; ADR 0124)
 
-**Status:** Draft (design and library spike completed; implementation gated on ADR 0124 acceptance and the remaining product choices)
+**Status:** Draft (per repository convention; phase 1 implemented — see the implementation note at the end)
 **Created:** 2026-12-23
-**Branch:** `feature/096-sparql-editor-design` (design)
+**Branch:** `feature/096-sparql-editor-design` (design); `feature/096-sparql-editor-island` (phase 1 implementation)
 **Library spike:** [completed report](../../analysis/04-landscape/sparql-editor-library-spike.md) — CodeMirror 6 conditional GO; pinned YASQE NO-GO
 
 ---
@@ -236,21 +236,169 @@ The implementation must re-check each point against the post-089 mainline before
 - **RP-11 No-JS and form contract:** reverify the no-JavaScript baseline, textarea synchronisation and real form submission on the real templates. The spike measured no-JS only in Chrome.
 - **RP-12 Interface texts:** verify every island chrome text through `InterfaceTexts` in the negotiated language; the spike used hardcoded English strings.
 
-## Open Choices
+## Product Choices (settled 2026-12-24)
 
-Product decisions to settle **before** implementation (ADR 0124, Consequences); each lists the recommendation:
+The open choices are settled by the product owner on 2026-12-24; phase 1 implements these
+decisions. The recommendations of the design are followed for everything not listed explicitly.
 
-1. **Adopt/fork/build:** self-build on a pinned library (**recommended**, ADR 0124 decision 1) — adopt or fork of `@sib-swiss/sparql-editor` is rejected.
-2. **Editor library:** the spike selected **CodeMirror 6 as conditional GO** and **pinned YASQE as NO-GO**; see the [measured evidence](../../analysis/04-landscape/sparql-editor-library-spike.md). Product acceptance of ADR 0124 and the CSP mitigation below are still required before implementation.
-3. **Script serving:** vendored classpath file through the existing `static` endpoint kind (**recommended**, no POM change) versus a webjar (one POM change) versus a dedicated fixed route; CDN is rejected.
-4. **Results rendering in phase 1:** server-rendered table with clickable IRIs (**recommended**, AC-7.2) versus client-rendered results — rejected for `/sparql` in phase 1 (policy, ceiling, shareable URL).
-5. **Examples delivery to the island:** JSON data block from the page model, feature 055 pattern (**recommended**) versus publishing examples as SHACL — rejected (FR-SPARQL-04).
-6. **Prefixes delivery:** server-rendered model (**recommended**, AC-6.1) versus browser fetch of the service description's `sh:prefix` — deferred with autocomplete (phase 2, NFR-OPS-08).
-7. **Island availability:** on by default on `/sparql` as progressive enhancement, no tenant setting (**recommended**, AC-8.1) versus an opt-in/opt-out tenant setting — a setting would trigger the insertion-position rule and is not needed while the no-JS path is byte-compatible.
-8. **Keyboard escape hatch:** Esc then Tab, documented next to the editor (**recommended**, AC-4.1) versus Tab-never-indents (changes editor ergonomics for all users).
-9. **Build gate:** feature 089 and the spike are complete. Implement phase 1 only after ADR 0124 acceptance and explicit decisions on the remaining Open Choices; building against the pre-089 mainline is rejected (RP-1 to RP-12).
-10. **CSP mitigation for CodeMirror 6 style injection:** **shadow root recommended by the spike** — zero violations in both measured browsers with the policy unchanged and no `<style>` in the DOM, but island chrome styles must move inside the shadow root or use custom properties and RP-8 accessibility checks remain; **per-response nonce + `EditorView.cspNonce`** — zero measured violations but requires nonce machinery and an inline `<style>`, so NFR-UI-03/spec wording needs an explicit decision; **pinned SHA-256 hash** — zero measured violations with the same hash in both browsers and no runtime machinery, but the hash must be recomputed on every library update and the inline-style wording decision remains. **No mitigation is rejected:** the spike measured a CSP violation and no visible highlighting.
+1. **Adopt/fork/build:** **self-build on a pinned library** (ADR 0124 decision 1) — adopting or
+   forking `@sib-swiss/sparql-editor` is rejected; YASQE is not used.
+2. **Editor library:** **CodeMirror 6**, pinned at the versions the library spike measured
+   (see the [measured evidence](../../analysis/04-landscape/sparql-editor-library-spike.md)).
+3. **Script serving:** **vendored classpath file served through the existing `static` endpoint
+   machinery** (a fixed per-tenant route reusing `StaticEndpointHandler`, immutable caching
+   included), with the licence notice travelling next to the script as `NOTICE.txt`; **no CDN**.
+4. **Results rendering in phase 1:** server-rendered table with clickable IRIs (AC-7.2);
+   client-side rendering rejected for `/sparql` in phase 1 (policy, ceiling, shareable URL).
+5. **Examples delivery to the island:** JSON data block from the page model, feature 055 pattern;
+   publishing examples as SHACL remains rejected (FR-SPARQL-04).
+6. **Prefixes delivery:** server-rendered model (AC-6.1); browser fetch of the service
+   description's `sh:prefix` remains deferred with autocomplete (phase 2, NFR-OPS-08).
+7. **Island availability:** **on by default on `/sparql` as progressive enhancement, no tenant
+   setting** (AC-8.1); no opt-in/opt-out setting in phase 1.
+8. **Keyboard escape hatch:** **Esc then Tab**, documented next to the editor (AC-4.1); Tab still
+   indents.
+9. **Build gate:** satisfied — ADR 0124 accepted and the choices above explicit; implementation
+   started from the post-089 code with RP-1 to RP-12 revalidated.
+10. **CSP mitigation for CodeMirror 6 style injection:** **shadow root** (the spike's preferred
+    mitigation) — zero measured violations in both browsers with the policy unchanged and no
+    `<style>` element in the DOM; the nonce and SHA-256 hash alternatives are not used, and "no
+    mitigation" remains rejected.
 
 ## Integration note (feature 089 and library spike)
 
-Feature 089 ([ADR 0117](../../adr/0117-accessibility-checks-and-language-fixes.md), spec 089) has landed, and the [library spike](../../analysis/04-landscape/sparql-editor-library-spike.md) is complete. The original `integration/093` references in this spec are historical design context, not the current mainline. Implementation must start from the current post-089 code, revalidate RP-1 to RP-12, must not repeat feature 089's skip-link, language-negotiation or jsoup-helper work, and must shrink that helper's inline-script exception list rather than grow it. ADR 0124 remains **Proposed** and the CSP mitigation and other Open Choices remain undecided; no feature 096 implementation is claimed.
+Feature 089 ([ADR 0117](../../adr/0117-accessibility-checks-and-language-fixes.md), spec 089) has landed, and the [library spike](../../analysis/04-landscape/sparql-editor-library-spike.md) is complete. The original `integration/093` references in this spec are historical design context, not the current mainline. Implementation must start from the current post-089 code, revalidate RP-1 to RP-12, must not repeat feature 089's skip-link, language-negotiation or jsoup-helper work, and must shrink that helper's inline-script exception list rather than grow it. ADR 0124 is **Accepted** and the product choices above are settled; phase 1 is implemented on
+`feature/096-sparql-editor-island` — see the implementation note at the end of this spec.
+
+## Implementation note (feature 096, phase 1, 2026-12-24)
+
+Phase 1 implemented on `feature/096-sparql-editor-island` (base `ec43262`, the post-089 mainline)
+after the product owner settled the product choices above on 2026-12-24. The spec's own status
+stays `Draft` per repository convention; implementation status is tracked in ADR 0124
+(`Accepted`). Full evidence, owned files and the decision record are in the phase-1 implementation
+report (`/tmp/sparql-editor-island-implementation.md`, not committed); the browser evidence lives
+in `/tmp/sparql-editor-island-browser/` (not committed).
+
+**What landed.** The `/sparql` page gains the editor island: one external, pinned script
+(`tenant.base()` + `/editor-island/1.0.0/sparql-editor-island.js`, served per tenant through the
+existing `StaticEndpointHandler` at the fixed route `/editor-island/{*file}`, immutable caching,
+licence notice as `NOTICE.txt` next to it, no CDN) upgrades the textarea to a CodeMirror 6 editor
+inside a shadow root (the chosen CSP mitigation), inserts the tenant's `PREFIX` lines and fills
+examples from inert JSON data blocks; the no-JavaScript form stays byte-identical apart from the
+deliberate additions. The `/editor` page loses its inline wiring script, its inline `onsubmit`
+attribute and `'unsafe-inline'` from its CSP; the wiring (example filling, Comunica run, results
+rendering into the existing `aria-live` region) moved into the same external script, unchanged.
+New `InterfaceTexts` keys `island.queryLabel`, `island.escapeHint`, `island.insertPrefixes` (base
+English, `nl` Dutch, `fr`/`de` fall back per key). New shared `JsonDataBlocks` helper carries the
+data-block escaping for both editor pages. The jsoup guard's inline-script exception list shrank
+by the `editor.html` entry.
+
+**Acceptance-criteria status.** AC-1.1–1.4 (no-JavaScript baseline byte-compatible apart from the
+deliberate additions; results table, boolean, example URLs, SPARQL JSON default unchanged),
+AC-2.1–2.5 (exactly one external pinned script, no inline executable script; editor upgrade with
+textarea sync; prefix insertion; example filling without reload; hidden-until-wired controls so a
+blocked script leaves nothing broken), AC-3.1–3.5 (`/sparql` CSP exactly `default-src 'self';
+script-src 'self'`; `/editor` CSP without `'unsafe-inline'`, Comunica host still derived from the
+configured script URL; guard list shrunk; zero run-time style injection measured in both browsers;
+JSON blocks inert with the `\u003C`/`\u003E` escaping), AC-4.1–4.3 (Esc-then-Tab hatch measured
+in both browsers, help text next to the editor from the bundles; all controls keyboard-reachable
+in the measured focus order), AC-5.1–5.3 (accessible name and description measured in Chrome's AX
+tree across the shadow boundary; `aria-live` region unchanged on `/editor`; `<html lang>` and
+`Content-Language` negotiated, island texts from the bundles), AC-6.1–6.3 (prefixes and examples
+from the page model; request log shows no extra endpoint fetches; examples remain `.rq` files),
+AC-7.1–7.3 (policy check, server-rendered results, shareable URL unchanged — existing suite plus
+new assertions), AC-8.1–8.3 (no new configuration; other pages untouched — full reactor green;
+`/editor` still 404 for disabled tenants). Browser-automation ACs are evidenced manually per the
+test strategy (ADR 0117 decision 1 keeps axe automation deferred; the phase-1 browser check ran
+axe-core explicitly, including inside the shadow root).
+
+**Two scope readings, documented so they are deliberate rather than silent:**
+
+- **`/editor` textarea not upgraded (decision 10 reading).** Phase 1 extracts the `/editor` wiring
+  only; the textarea stays a plain textarea there. ADR 0124 decision 10 reserves "the same editor
+  with Comunica as its engine" for phase 2, and the spec's Technical Design lists only example
+  filling, the Comunica run and results rendering for `/editor` in phase 1. The pre-existing
+  client-side run-status strings stay fixed per ADR 0112 decision 4 (they moved with the wiring
+  into the external script; their pin moved with them).
+- **AC-5.1 accessible name.** The editor's accessible name is associated with the visible query
+  label via `aria-labelledby`, with the label and help moved into the same shadow tree at runtime
+  (ID references do not cross a shadow boundary). The new `island.queryLabel` key deliberately
+  carries only the word the page already showed ("Query"), so the visible label stays
+  byte-identical in every language — including `fr`/`de`, where the existing `query.label` key
+  carries translations that would change the visible word — while the name is sourced from the
+  bundles. Reusing `query.label` was considered and rejected for that byte-compatibility reason.
+
+**Red-first.** The new and updated tests were run before the implementation: 16 failures across
+`EditorIslandIntegrationTest` (14 of 19), `QueryEditorIntegrationTest` (the shrunk guard flagging
+the still-inline wiring) and `InterfaceTextsRemainingTemplatesIntegrationTest` (the script strings
+still inline) — reports preserved in `/tmp/sparql-editor-island-browser/*-RED.txt`.
+
+**Deliberate pin updates** (RP-5, all reviewed, suite green after): the `'Running…'` /
+`' result(s).'` pins in `InterfaceTextsRemainingTemplatesIntegrationTest` moved from the HTML to
+the served island script (the strings left the page with the extraction; ADR 0112 decision 4's
+"fixed in every language" intent is now pinned on the one static file); the
+`QueryEditorIntegrationTest` structural test was rewritten for the no-inline-script state; the
+`HtmlStructureAsserts` exception list lost its `editor.html` entry (RP-3).
+
+**New tests.** `EditorIslandIntegrationTest` (19: island route serving, caching, licence notice,
+404 and escape refusal, HEAD contract, single external script reference, island markup, data-block
+escaping, exact CSP headers both pages, no-JS byte-compatibility, negotiated-language texts
+including the `fr`/`de` label fallback, structural accessibility, server-side query contract,
+`/editor` extraction, disabled-tenant 404) and `JsonDataBlocksTest` (5: escaping and block
+shapes). Focused run: 52 tests green. Full central verify on Java 21 with
+`mvn -s /tmp/maven-settings-central.xml -Dmaven.legacyLocalRepo=true verify`:
+**1398 tests, 0 failures, 0 errors, 16 skipped, BUILD SUCCESS** (REST adapter 636, baseline 612 +
+24 new; Model 3; Application 28; file reader 39; sparqlendpoint 63; CSV 46; JSON 101; PostgreSQL
+44/1 skipped; Trino 76/6 skipped; XML 50; bootstrap 312/9 skipped). Strict MkDocs build green
+(`mkdocs build --strict`).
+
+**Revalidation RP-1 to RP-12** (against the post-089 code, base `ec43262`):
+
+- **RP-1 Templates.** Re-based on the post-089 markup: skip link and `<main id="main-content">`
+  untouched; the island mount points and label wiring layer on top; `assertSkipLink` still passes
+  on both pages.
+- **RP-2 Handler language.** The island model carries the negotiated `pageLang` and texts from
+  `InterfaceTexts.of(pageLang)`; no hardcoded language re-introduced; `Content-Language`/`Vary`
+  behaviour unchanged (existing negotiation tests green).
+- **RP-3 Exception list.** Shrank by the `editor.html` entry in the same feature; no new exceptions;
+  the guard fails on any new inline executable script.
+- **RP-4 Bundle keys.** New keys `island.*` coordinated with feature 089's keys; no collisions or
+  duplicate wording.
+- **RP-5 Byte-pins.** All pin updates layer on the post-089 pins (see above); negative pins assert
+  absence so they cannot pass vacuously.
+- **RP-6 Scope.** The `editor.html` extraction is claimed here as phase 1; the `description.html`
+  map island stays the other follow-up's scope (its exception entry remains).
+- **RP-7 CSP mitigation.** Shadow root re-verified on the real templates in both browsers: zero
+  `securitypolicyviolation` events, visible highlighting, working Esc-then-Tab.
+- **RP-8 Shadow DOM.** axe-core run explicitly on the shadow host: 0 violations in both browsers
+  (13 passes); accessible name/description measured across the boundary in Chrome's AX tree (name
+  "Query", description = help text) — solved structurally by moving label and help into the same
+  tree; focus order in and out of the host measured; the jsoup checks assert on the server-rendered
+  host markup.
+- **RP-9 Browser matrix.** Chrome 147.0.7727.138 and Firefox 162.0.2 measured. *Not measured
+  (recorded honestly): Safari, older browsers, real screen readers; the Firefox AX-tree readout and
+  no-JavaScript baseline are WebDriver BiDi limitations.*
+- **RP-10 Pin updates.** The pin is recorded in `NOTICE.txt` and `tools/editor-island/package.json`;
+  any update invalidates the spike's measurements and must re-run them (documented in
+  `tools/editor-island/README.md`).
+- **RP-11 No-JS and form contract.** Re-verified on the real templates in Chrome (no-JS baseline
+  and real submission) and in both browsers (textarea sync, real submission with results);
+  Firefox no-JS not runnable (BiDi limitation).
+- **RP-12 Interface texts.** Every island chrome text resolves through the bundles in the
+  negotiated language, verified server-side in four languages and in the real browser (`?lang=nl`
+  renders the Dutch texts).
+
+**Unchanged / not touched** (per Non-Goals and ownership): `QueryPolicy`, the streaming path,
+`ContentNegotiator`, `LanguageNegotiator`, the configuration records (no new settings),
+`application.yml`, all POMs (the vendored variant needs none), all templates other than
+`sparql.html`/`editor.html`, the `description.html` map island, `mkdocs.yml`,
+`docs/adr/README.md`, `docs/analysis/03-requirements/traceability.md` and
+`docs/analysis/06-open-questions.md` (landing updates per repository convention, at integration).
+
+**Remaining limitations.** Safari and real screen readers unmeasured; Firefox AX readout and
+no-JS baseline not runnable over BiDi; the `/editor` engine in the browser evidence was a
+same-origin stub implementing exactly the wiring's surface (the real Comunica build is loaded from
+the configured URL in production, as before); long editing sessions, IME composition and very large
+queries untested; browser-based axe automation in the build stays deferred (ADR 0117 decision 1) —
+the phase-1 axe runs are documented manual evidence. Phase 2 (Comunica engine on the island, VoID
+autocomplete) remains a separate feature with its own gates.
