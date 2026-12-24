@@ -311,3 +311,41 @@ before the application; the default `StrictHttpFirewall` also refuses the percen
 requests that reach it, including a resource URI that stays clean, not a claim that every shipped
 HTTP route returns this 400. Addressing the earlier direct-handler `URI.create` refusal means
 editing the endpoint handler — a separate follow-up.
+
+**Follow-up of A5 (the direct-handler `URI.create` residual above) — a client path value that breaks
+the resource URI now answers 400, not 500.** The residual is closed where the `IllegalArgumentException`
+occurred: `ResourceUriTemplates` gains `parseResourceUri` and `parseDocumentUri`, and the three
+`URI.create` sites that mixed client-controlled values with trusted configuration —
+`DocumentEndpointHandler.toSpResource` and `CollectionEndpointHandler.toSpResource` (the filled
+resource URI) and `CollectionEndpointHandler.queryResource` (the document URI, the tenant's base plus
+the raw request target) — now parse through them. The attribution is exact, not a blanket mapping:
+when the filled URI does not parse while the trusted skeleton — the resource template with every path
+variable replaced by a safe placeholder and `{base}` by the tenant's base, or the tenant's base alone
+for the document URI — does parse, the client's path values are necessarily the cause (the fill is a
+pure string substitution), and the request is refused with the existing `InvalidRequestException`,
+answered by `ContentNegotiationProblemHandler` as the existing `400` problem type `invalid-request`
+with a generic detail (the raw value stays out of the response) and the request identifier as
+`instance`. When the skeleton itself does not parse — a misconfigured resource template or base — the
+original `IllegalArgumentException` propagates and keeps the `500` `internal-error` mapping; unrelated
+server failures keep theirs, and the binding layer is untouched, so Jena's injection guard and the A5
+translation still apply to values that do not break the resource URI. Red-first: the four new
+integration tests failed on the pre-fix handler with `Status expected:<400> but was:<500>` (the
+surefire report shows `IllegalArgumentException: Illegal character in path` at `URI.create` →
+`DocumentEndpointHandler.toSpResource:1070` → the catch-all advice), while the preservation pins — a
+misconfigured template still 500, an unrelated failure still 500, a source failure still 502, and
+thirteen legal sub-delimiter path segments still 200 — were green before and after. This follow-up
+adds `ResourceUriTemplatesTest` (7 tests) and `ClientUriValidationIntegrationTest` (10 tests), REST
+adapter 612→629 on this base; the full Java 21 reactor is green (0 failures/errors). **Reachability,
+verified and not overclaimed:** the tests exercise the direct handler through MockMvc, which has no
+connector; a raw-URI post-processor restores a request target the default `StrictHttpFirewall` allows
+through. Direct probes on the pinned stack show the firewall (Spring Security 7.1.3) refuses every
+percent-encoded form, `%3E` included, while it allows raw illegal characters — which the embedded
+Tomcat 11.0.27 connector refuses with 400 before the application (raw-socket probe: raw `>` and raw
+space answer 400, the app never reached; `%3E` passes the connector and is then stopped by the
+firewall). The 400 mapped here is therefore defence-in-depth for requests that reach the handler —
+MockMvc slices, direct handler probes, containers or front-ends that forward such values — not a claim
+that a raw `>` reaches a shipped Tomcat application. **Remaining residuals:** a client value that does
+not land in the resource URI still flows to the binding layer, where the A5 translation answers
+guard-refused terms 400 but a value the guard does not refuse (a space bound as an IRI) can still fail
+at query parsing as a 500; the document handler's own document URI is not `URI.create`-parsed there and
+flows to the binding layer and Jena.

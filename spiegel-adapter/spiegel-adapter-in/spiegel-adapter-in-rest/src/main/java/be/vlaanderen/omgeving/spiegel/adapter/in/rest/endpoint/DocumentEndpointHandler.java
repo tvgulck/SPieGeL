@@ -1067,7 +1067,10 @@ public class DocumentEndpointHandler {
    */
   private SpResource toSpResource(
       String resourceUri, Map<String, String> pathVariables, ListRequest list, String documentUri) {
-    URI uri = URI.create(resourceUri);
+    // Feature 087 follow-up of A5: a client path value that makes the filled resource URI
+    // unparseable is refused as a client error (400 invalid-request); a misconfigured template
+    // keeps the server-error mapping (ResourceUriTemplates.parseResourceUri).
+    URI uri = ResourceUriTemplates.parseResourceUri(tenant, endpoint, pathVariables, resourceUri);
     String namespace = uri.getScheme() + "://" + uri.getHost();
     String path = uri.getRawPath();
     String pad = path.substring(0, path.lastIndexOf('/'));

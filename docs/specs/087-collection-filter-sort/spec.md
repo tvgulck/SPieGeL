@@ -374,6 +374,36 @@ other deliberate 087 deviations are unchanged.
   `StrictHttpFirewall` refuses the percent-encoded `%3E`. The binding-layer mapping is defence-in-depth
   for requests that reach it, not a claim that every shipped HTTP route returns this 400; fixing the
   earlier direct-handler refusal means editing the endpoint handler — a separate follow-up.
+- **Follow-up of A5 — the direct-handler `URI.create` residual now answers 400 (fixed).** The residual
+  recorded under follow-up A5 — a client path value that made the filled resource URI (or, on a query
+  collection, the document URI) unparseable raised an untranslated `IllegalArgumentException` from
+  `URI.create` in the endpoint handler, answered 500 — is closed where it occurred:
+  `ResourceUriTemplates.parseResourceUri`/`parseDocumentUri` now parse at the three sites
+  (`DocumentEndpointHandler.toSpResource`, `CollectionEndpointHandler.toSpResource`,
+  `CollectionEndpointHandler.queryResource`) and attribute the failure exactly — client-controlled path
+  values and request target versus the trusted resource template and tenant base (a parsed `URI`).
+  When the trusted skeleton parses, the request is refused with the existing `InvalidRequestException`
+  → the existing `400` `invalid-request` problem (generic detail, request identifier as `instance`);
+  when the skeleton itself does not parse — a misconfigured template or base — the original exception
+  keeps the `500` `internal-error` mapping, and no `IllegalArgumentException` is blanket-mapped to a
+  client error. Unrelated server failures keep their mappings and the binding layer is untouched, so
+  Jena's injection guard and the A5 translation still apply to values that do not break the resource
+  URI. Red-first: the four new integration tests failed pre-fix with `Status expected:<400> but
+  was:<500>` (`IllegalArgumentException: Illegal character in path` at `URI.create` →
+  `DocumentEndpointHandler.toSpResource:1070`); the preservation pins (misconfigured template 500,
+  unrelated failure 500, source failure 502, thirteen legal sub-delimiter segments 200) were green
+  before and after. New tests: `ResourceUriTemplatesTest` (7) and `ClientUriValidationIntegrationTest`
+  (10); REST adapter 612→629 on this base; the full Java 21 reactor is green (0 failures/errors).
+  Reachability is stated honestly: MockMvc has no connector, and direct probes on the pinned stack show
+  the default `StrictHttpFirewall` (Spring Security 7.1.3) refuses every percent-encoded form,
+  `%3E` included, while the embedded Tomcat 11.0.27 connector refuses a raw `>` or space in the request
+  target with 400 before the application (raw-socket probe) — the tests pin the handler-level mapping
+  for requests that reach the handler (MockMvc slices, direct probes, customised containers or
+  firewalls), not a claim that a raw `>` reaches a shipped Tomcat application. Remaining residuals: a
+  value that does not land in the resource URI still flows to the binding layer (A5's 400 for
+  guard-refused terms; a value the guard does not refuse, such as a space bound as an IRI, can still
+  fail at query parsing as a 500), and the document handler's own document URI is not
+  `URI.create`-parsed there.
 
 **Open cell — AC-2.4 (emission order) is not implemented.** The criterion asks `HydraListPage.render`
 and the HTML `collectionView` to show members in the order the query emitted them, on the assumption

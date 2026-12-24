@@ -505,7 +505,10 @@ public class CollectionEndpointHandler {
       ListRequest list,
       String documentUri,
       String collectionUri) {
-    URI uri = URI.create(documentUri);
+    // Feature 087 follow-up of A5: a client value in the request target that makes the document
+    // URI unparseable is refused as a client error (400 invalid-request); a misconfigured base
+    // keeps the server-error mapping (ResourceUriTemplates.parseDocumentUri).
+    URI uri = ResourceUriTemplates.parseDocumentUri(tenant, documentUri);
     String namespace = uri.getScheme() + "://" + uri.getHost();
     String path = uri.getRawPath();
     String pad = path.substring(0, path.lastIndexOf('/'));
@@ -1008,7 +1011,10 @@ public class CollectionEndpointHandler {
    */
   private SpResource toSpResource(
       String resourceUri, Map<String, String> pathVariables, String documentUri) {
-    URI uri = URI.create(resourceUri);
+    // Feature 087 follow-up of A5: a client path value that makes the filled resource URI
+    // unparseable is refused as a client error (400 invalid-request); a misconfigured template
+    // keeps the server-error mapping (ResourceUriTemplates.parseResourceUri).
+    URI uri = ResourceUriTemplates.parseResourceUri(tenant, endpoint, pathVariables, resourceUri);
     String namespace = uri.getScheme() + "://" + uri.getHost();
     String path = uri.getRawPath();
     String pad = path.substring(0, path.lastIndexOf('/'));
