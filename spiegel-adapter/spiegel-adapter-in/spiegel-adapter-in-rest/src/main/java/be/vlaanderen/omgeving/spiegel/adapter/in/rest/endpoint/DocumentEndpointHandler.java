@@ -296,7 +296,7 @@ public class DocumentEndpointHandler {
               + " RDF/XML, RDF/JSON) is acceptable to the client",
           true);
     }
-    String resourceUri = ResourceUriTemplates.fillResourceUri(tenant, endpoint, pathVariables);
+    String resourceUri = ResourceUriResolver.resolve(tenant, endpoint, pathVariables, request);
     rejectFilterSortParameters(request);
     ListRequest list = ListRequest.of(request);
     String documentUri = tenant.base() + request.getRequestURI();

@@ -213,7 +213,7 @@ public class CollectionEndpointHandler {
     // collection configures no filter-sort, so these parameters answer the 400 problem before
     // anything is queried, like a bad _page today.
     rejectFilterSortParameters(request);
-    String resourceUri = ResourceUriTemplates.fillResourceUri(tenant, endpoint, pathVariables);
+    String resourceUri = ResourceUriResolver.resolve(tenant, endpoint, pathVariables, request);
     String documentUri = tenant.base() + request.getRequestURI();
     SpResource spResource = toSpResource(resourceUri, pathVariables, documentUri);
     // FR-AC-01/02 (step 3): the caller's access level and UserContext come from the
