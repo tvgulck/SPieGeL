@@ -86,4 +86,8 @@ Phase 1 (the `uri-parameter` resolver) is implemented in two increments; phase 2
 
 **Known residuals** — pre-existing limitations of the shared ADR 0031 decision-11 split, not introduced by this feature but directly client-reachable through `?uri=`, and therefore referred to the tech-uri residual increment (ADR 0115 follow-ups) rather than fixed here, because the split is shared by every endpoint and deserves its own increment with full regression: `localid` is taken from the raw string after the last `/`, so an accepted URI whose own query contains a `/` (for example `https://host/a/b?x=/y`) splits incorrectly; and `namespace` is scheme + `://` + host, dropping a non-default port.
 
+The known residuals listed above were closed in the tech-uri residual follow-ups (`fa61b8a`,
+`e3ca8bd`): the split is now lossless by construction (port preserved, `localid` from the parsed
+URI), and query parse failures are attributed at the repository.
+
 Open question 46 remains answered by this ADR. The traceability entry for FR-URI-13 and the remaining status fields are updated in a separate docs commit per repository convention.

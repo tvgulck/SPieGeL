@@ -377,3 +377,40 @@ that a raw `>` reaches a shipped Tomcat application. **Remaining residuals:**
 **Amended by feature 098 (ADR 0126).** A repeated `_sort` is now refused with 400 (previously the first value silently won); invalid list parameters answer an HTML-preferring client with a friendly, translated 400 error page via the new `InvalidListParameterException` subtype handled in the same `ContentNegotiationProblemHandler` advice — the machine answer is unchanged; the collection HTML response's CSP gains `form-action 'self'`.
 
 **Amended by feature 099 (ADR 0127 / spec 099).** AC-2.4 emission-order rendering is now implemented for a verified SPARQL data source that explicitly sets `emission-order: true`. The repository captures named member IRIs once in `ListPageGraph.memberOrder`; the cache preserves that carrier; the query-collection handler intersects it with actual named page members and applies it only to HTML and framed JSON-LD. Unlisted members keep their existing suffix order, and absent/empty/over-ceiling carriers retain the previous fallback. The default remains `false`, there is no best-effort mode, and document lists, subject-bound collections, other RDF formats and embedded islands are unchanged. The original unconditional AC-2.4 wording is therefore amended rather than claimed for every source. QLever 0.7.0 evidence is limited to the tested version/dataset/query family; the auxiliary proxy transport remains unverified.
+
+**Amended by the tech-uri residual follow-ups (`fa61b8a`, `e3ca8bd`).** The four remaining
+residuals listed above are closed or reclassified:
+
+- **A client value that does not land in the resource URI (residual a) — closed at the repository
+  (`e3ca8bd`).** Both template-parse sites of `SparqlEndpointRepository` now attribute a parse
+  failure: the template is re-parsed with safe placeholder bindings of the same term kinds, and only
+  when that skeleton parses is the failure translated to `InvalidQueryBindingException` (400
+  invalid-request); a skeleton that itself fails keeps the `QueryParseException` (500), so a
+  malformed server template is never mistaken for a client error. Red-first pinned in
+  `SparqlEndpointRepositoryTest`.
+- **The document URI not parsed at the two `toSpResource` sites (residual b) — closed at the handler
+  (`fa61b8a`).** The document URI is now parsed at every site that lets it travel into the binding
+  layer as the `document` variable; a client-controlled request target that makes it unparseable
+  answers 400 at the handler. Red-first pinned in `ClientUriValidationIntegrationTest` (a `/partial`
+  endpoint whose resource template embeds only `{id}`).
+- **Parseable values returned unchanged (residual c) — partially closed (`fa61b8a`).** The split is
+  now lossless by construction (`ResourceUriTemplates.split`): `namespace` is the scheme and the
+  authority as sent, so a port survives the round trip, and `localid` is taken from the parsed URI —
+  what follows the last `/` of the path, with query and fragment — so a `/` inside the query can no
+  longer truncate it, and a bare authority no longer crashes the pad calculation (it is refused:
+  client values upstream with `NO_PATH`, trusted templates as a misconfiguration). What remains is
+  the template fill itself, which is pure string substitution by design: a decoded `?` or `#` in a
+  client path value still changes the structure of the filled resource URI, a `%`-escape can still
+  be spliced across a value/template boundary, and a literal `{base}` inside a client value is still
+  replaced by the tenant's base. The parse guards now attribute any failure those cause, and the
+  split represents the result losslessly, but the splicing itself is unchanged and remains a
+  documented residual of the fill.
+- **The document-URI trusted skeleton asymmetry (residual d) — closed (`fa61b8a`).** The skeleton
+  now contains the tenant's base, the servlet context path and the endpoint's path template with
+  placeholders, so an illegal character in that trusted static configuration keeps the 500
+  server-error mapping instead of being misattributed to the client as a 400.
+
+One deliberate reading is recorded with the split change: decision 11 of [ADR
+0031](0031-configure-endpoints-by-kind.md) says `namespace` is "the scheme and host", but its
+losslessness clause ("together they are the resource's URI") prevails for port-bearing URIs, so the
+implementation now carries the authority as sent, port included. See ADR 0031's amendment note.

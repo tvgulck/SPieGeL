@@ -185,3 +185,24 @@ flowchart LR
 - The split of a resource's URI loses nothing, so an outbound adapter can always rebuild it. One that does not speak RDF can use the parts by themselves, for example `localid` as a key.
 - The code does not follow this decision yet: `ResourceController` catches every path, and `SpResource` lacks the document's URI, the choice about fragments and the endpoint's key.
 - This decision amends ADRs 0006, 0009, 0020, 0022, 0028 and 0029, and changes feature 001. The earlier plan of that feature is withdrawn; a new one is written before it is built.
+
+## Amendment (tech-uri residual follow-up, `fa61b8a`)
+
+Decision 11's split is now implemented lossless by construction, in one shared helper
+(`ResourceUriTemplates.split`) used by all three split sites, where the three sites previously each
+rolled their own arithmetic and deviated from this decision's text in two ways:
+
+- `localid` was taken from the raw string after its last `/`, not from the path as this decision
+  specifies, so a `/` inside the query or fragment truncated it; it is now what follows the last
+  `/` of the path, with the query and fragment, exactly as decided.
+- `namespace` was the scheme and host, which drops a port; the decision's losslessness clause
+  ("together they are the resource's URI, `namespace` + `pad` + `/` + `localid`") prevails over its
+  "scheme and host" wording, which predates port-bearing bases, so `namespace` is now the scheme and
+  the authority as sent, port included. **Deliberate reading, recorded per repository convention.**
+  For the port-less, userinfo-less URIs of every existing configuration the namespace is
+  byte-identical to before; only port-bearing resource URIs change, and they were reconstructed
+  incorrectly before.
+
+A URI without a path slash (a bare authority) cannot be represented — the reconstruction always
+inserts the `/` before the `localid` — and is refused: client-controlled values upstream with 400
+(`NO_PATH`, ADR 0121), a trusted template that produces one as a misconfiguration (500).
