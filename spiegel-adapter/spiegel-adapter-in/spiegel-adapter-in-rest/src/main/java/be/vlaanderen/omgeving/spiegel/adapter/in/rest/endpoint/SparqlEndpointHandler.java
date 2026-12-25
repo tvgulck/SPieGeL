@@ -5,6 +5,7 @@ import be.vlaanderen.omgeving.spiegel.adapter.in.rest.configuration.EndpointConf
 import be.vlaanderen.omgeving.spiegel.adapter.in.rest.configuration.TenantConfiguration;
 import be.vlaanderen.omgeving.spiegel.adapter.in.rest.mapper.RdfGraphToJenaMapper;
 import be.vlaanderen.omgeving.spiegel.adapter.in.rest.model.exception.NotAcceptableException;
+import be.vlaanderen.omgeving.spiegel.adapter.in.rest.request.EffectiveQuery;
 import be.vlaanderen.omgeving.spiegel.adapter.in.rest.request.LicenceResolver;
 import be.vlaanderen.omgeving.spiegel.application.port.out.QueryResult;
 import be.vlaanderen.omgeving.spiegel.application.port.out.QueryResultStream;
@@ -330,17 +331,12 @@ public class SparqlEndpointHandler {
 
   /**
    * The query of the request: the {@code query} parameter on GET and form POST, the body on a
-   * direct POST.
+   * direct POST. Delegates to {@link EffectiveQuery}, the same effective-query resolution the
+   * licence classification in {@link LicenceResolver#isDefaultFacing} uses; the direct POST body is
+   * cached as a request attribute there, so the body is never consumed twice.
    */
   private static String queryOf(HttpServletRequest request) throws Exception {
-    if (HttpMethod.POST.matches(request.getMethod())) {
-      String contentType = request.getContentType();
-      if (contentType != null && contentType.startsWith(SPARQL_QUERY.toString())) {
-        return new String(request.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
-      }
-      return request.getParameter("query");
-    }
-    return request.getParameter("query");
+    return EffectiveQuery.of(request);
   }
 
   /**

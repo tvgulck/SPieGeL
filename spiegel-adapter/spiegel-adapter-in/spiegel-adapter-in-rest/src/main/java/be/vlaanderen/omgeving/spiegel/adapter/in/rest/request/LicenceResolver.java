@@ -5,6 +5,7 @@ import be.vlaanderen.omgeving.spiegel.adapter.in.rest.configuration.TenantConfig
 import be.vlaanderen.omgeving.spiegel.adapter.in.rest.endpoint.DatasetDescriptionHandler;
 import be.vlaanderen.omgeving.spiegel.adapter.in.rest.tenant.TenantResolver;
 import jakarta.servlet.http.HttpServletRequest;
+import java.io.IOException;
 import java.net.URI;
 
 /**
@@ -47,8 +48,15 @@ public final class LicenceResolver {
    * no-query {@code /sparql} response) keep the tenant default licence in model, header and footer
    * for every caller, so a page never contradicts its own embedded data and its entity tag stays
    * level-independent. Query results on {@code /sparql} are not default-facing.
+   *
+   * <p>The SPARQL classification reads the effective query through {@link EffectiveQuery}: a direct
+   * {@code application/sparql-query} POST body takes precedence over the {@code query} parameter,
+   * and a {@code null} or blank effective query — no parameter, a blank parameter or a blank direct
+   * body — is default-facing, exactly the requests the handler answers with the service
+   * description.
    */
-  public static boolean isDefaultFacing(HttpServletRequest request, TenantConfiguration tenant) {
+  public static boolean isDefaultFacing(HttpServletRequest request, TenantConfiguration tenant)
+      throws IOException {
     String path = request.getRequestURI();
     if (DatasetDescriptionHandler.PATH.equals(path)) {
       return true;
@@ -60,8 +68,7 @@ public final class LicenceResolver {
       if (endpoint.kind() == EndpointConfiguration.Kind.PAGE) {
         return true;
       }
-      if (endpoint.kind() == EndpointConfiguration.Kind.SPARQL
-          && request.getParameter("query") == null) {
+      if (endpoint.kind() == EndpointConfiguration.Kind.SPARQL && EffectiveQuery.isBlank(request)) {
         return true;
       }
     }

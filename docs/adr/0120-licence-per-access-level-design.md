@@ -46,3 +46,27 @@ Five forces shape the decision. **Byte-compatibility**: a tenant without per-lev
 *Extends [ADR 0033](0033-dataset-description-and-operations.md) (the tenant-wide licence of feature 006) and [ADR 0037](0037-authentication-and-access-levels-in-the-web-adapter.md) (the caller's level as a request attribute and cache-key component), and follows the per-level map-with-fallback pattern of [ADR 0047](0047-per-access-level-store-credentials-via-secret-store-keys.md). Designs the per-level clause of FR-META-02 that specs 006 and 010 deferred.*
 
 *Implementation note (feature 092, 2026-12-25).* Implemented per spec 092. The configuration layer (`licence-per-level` appended to `TenantProperties` and `TenantConfiguration`, mapped in `ApplicationConfig`, validated in `ConfigurationValidator`) and the resolver (`TenantConfiguration.licenceFor`: case-insensitive, trimmed, fallback to the tenant default) are pinned by unit, binding and validator tests. The behavioural layer reads decision 4 as follows. Handlers that compose their own Link headers write the resolved licence through `LicenceResolver.licenceOf` (their header replaces the early one, exactly as the default did before), and the new `LicenceLinkFilter` (order -80, immediately after `AuthenticationFilter`) corrects the early `TenantFilter` header for the responses no handler composes a Link header for — static files, redirects, error pages — replacing the licence value and never adding a second one. Default-facing requests (the dataset description at `/.well-known/void`, the tenant's front page and the no-query `/sparql` service description, determined in `LicenceResolver.isDefaultFacing`) are left untouched, so they keep the default in model, header and footer for every caller and their entity tags stay level-independent. HTML footers resolve in `DocumentEndpointHandler`, `CollectionEndpointHandler`, `SparqlEndpointHandler` (query-result and editor branches only) and `HtmlErrorPages`; `DatasetDescriptionHandler`, `PageEndpointHandler`, `TenantFilter` and the service-description branch are unchanged. Early responses that never reach this filter (a security-chain `401`) keep the default, byte-compatible as decision 4 requires. Verified with the new `LicencePerLevelIntegrationTest` (7 tests covering stories 1–5: exactly one licence link, HTML footer, fallback, per-level entity tags, the no-default tenant of AC-2.6 and the default-facing dataset description) and the full reactor green on Java 21 (1,531 tests, 0 failures, 0 errors).
+
+## Amendment (2026-12-25): effective-query classification fixed; SPARQL output gap gated
+
+The default-facing classification now uses one shared `EffectiveQuery` for both `LicenceResolver`
+and `SparqlEndpointHandler`: a direct `application/sparql-query` POST body takes precedence, the
+body is cached as a request attribute so it is read only once, and a null or blank effective query
+(no parameter, blank parameter or blank direct body) stays default-facing. This implements the
+existing decision 5 distinction without changing templates, footer models, composed Link headers,
+ETags or query execution. `EffectiveQueryTest`, `LicenceResolverTest` and
+`SparqlEffectiveQueryLicenceIntegrationTest` add 35 focused tests, including actual direct-POST
+execution and blank-body/blank-parameter controls; the full reactor is green (1,673 tests, 0
+failures/errors, including the concurrent OQ 44 fix).
+
+The earlier implementation note overstated the SPARQL output coverage. `editorPage` currently
+composes only `describedby`, `serviceDescription` composes only alternates, and `sparql.html` has
+no licence footer or licence model attribute. Decision 5 requires the default licence on the
+service description and the resolved licence on query-result/editor pages, in both Link and HTML
+footer. Restoring that output requires handler-Link and template changes, while decision 6,
+decision 9 and spec 092's file ownership explicitly require no template changes and byte-identical
+output for a tenant without overrides. **That conflict is not silently resolved here.** No
+footer/Link change is built in this increment; a narrow ADR/spec amendment and explicit product
+decision are required either to approve the baseline correction or to record a scoped exception.
+Level-aware `dct:license` in configuration-built models remains rejected and is not part of this
+open point.

@@ -207,3 +207,21 @@ branch, `HtmlView`, `HtmlEmbed`, all templates, the cache-key/entity-tag code, a
 behavioural reading of decision 4 (filter corrects the early header; handlers write the resolved
 licence themselves) is documented in ADR 0120's implementation note. Full reactor green on Java 21:
 1,531 tests, 0 failures, 0 errors.
+
+## Amendment (2026-12-25): effective-query classification; output decision remains open
+
+`EffectiveQuery` now supplies the same effective query to licence classification and query
+execution: direct `application/sparql-query` POST body first (cached as a request attribute against
+double consumption), otherwise the `query` parameter; null/blank means default-facing service
+description. This fixes direct-POST and blank-query misclassification within the existing ADR 0120
+decision 5. Thirty-five focused unit/integration tests cover body precedence, single-read caching,
+blank bodies/parameters, GET/form POST preservation and actual query execution; full reactor
+1,673 tests, 0 failures/errors.
+
+The implementation note above also overstated SPARQL editor/service-description output coverage:
+`editorPage` and `serviceDescription` do not currently compose a licence Link and `sparql.html`
+has no licence footer/model attribute. ADR 0120 decisions 5–6 require that output, but this spec's
+no-template-changes/file-ownership and byte-compatibility constraints forbid changing it silently.
+The footer/composed-Link correction is therefore **gated on a narrow ADR/spec amendment and an
+explicit product decision**; it is not implemented by the classification fix. Level-aware
+configuration-built RDF models remain out of scope.
