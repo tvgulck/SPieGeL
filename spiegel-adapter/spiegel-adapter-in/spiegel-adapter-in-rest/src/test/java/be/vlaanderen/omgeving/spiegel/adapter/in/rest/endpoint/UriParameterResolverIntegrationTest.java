@@ -26,8 +26,11 @@ import be.vlaanderen.omgeving.spiegel.model.SpResource;
 import be.vlaanderen.omgeving.spiegel.model.UserContext;
 import be.vlaanderen.omgeving.spiegel.model.exception.ResourceNotFoundException;
 import java.net.URI;
+import java.net.URLDecoder;
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -42,6 +45,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
+import org.springframework.http.HttpHeaders;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.request.RequestPostProcessor;
@@ -57,7 +61,16 @@ import org.springframework.test.web.servlet.request.RequestPostProcessor;
  *
  * <p>MockMvc's {@code .param(...)} sets the already-decoded parameter value, which is exactly the
  * resolver's contract: the servlet has decoded the query parameter once and the resulting string is
- * the resource URI as sent, still percent-encoded.
+ * the resource URI as sent, still percent-encoded. Such a test cannot show two different <em>wire
+ * </em> encodings, so the last tests put raw query strings on the request instead.
+ *
+ * <p>Those wire-level tests pin only the unambiguous AC-1.3 characterization subset: two distinct
+ * raw wire encodings of the query string that the container decodes once to the exact same {@code
+ * uri} string resolve to the same resource, share one cache entry and carry the same non-null weak
+ * ETag for the same variant. Deliberately <em>not</em> pinned here — that part of AC-1.3 is an open
+ * product decision: two <em>different</em> decoded strings that are merely equivalent after
+ * normalisation (an encoded-unreserved or hex-case spelling of the same resource). These tests
+ * neither assert nor lock the current behaviour of that case.
  */
 @SpringBootTest(
     classes = UriParameterResolverIntegrationTest.TestApp.class,
@@ -76,6 +89,9 @@ class UriParameterResolverIntegrationTest {
   private static final String BASE = "https://data.example.org";
   private static final String DOCUMENT = "/doc/organisatie/42";
   private static final String DESCRIBE = "/describe";
+
+  /** The Cache-Control every public 200 description carries (ADR 0020), as on every endpoint. */
+  private static final String CACHE_CONTROL = "public, max-age=0, must-revalidate";
 
   @Autowired private MockMvc mockMvc;
 
@@ -125,6 +141,9 @@ class UriParameterResolverIntegrationTest {
   static class TestApp {
 
     static final AtomicReference<SpResource> LAST_RESOURCE = new AtomicReference<>();
+
+    /** The number of times the stub use case was called, reset between tests. */
+    static final AtomicInteger USECASE_CALLS = new AtomicInteger();
 
     /**
      * The presented URI the stub models as absent at every level, and the one it models as present
@@ -184,6 +203,7 @@ class UriParameterResolverIntegrationTest {
     @Bean
     GetResourceUseCase getResourceUseCase() {
       return (userContext, spResource, profile) -> {
+        USECASE_CALLS.incrementAndGet();
         LAST_RESOURCE.set(spResource);
         String uri = capturedUri();
         if (uri.contains("unknown")
@@ -257,6 +277,7 @@ class UriParameterResolverIntegrationTest {
     // case ever seeing it.
     cache.clear();
     TestApp.LAST_RESOURCE.set(null);
+    TestApp.USECASE_CALLS.set(0);
     TestApp.ABSENT_URI.set(null);
     TestApp.INTERNAL_ONLY_URI.set(null);
   }
@@ -531,5 +552,120 @@ class UriParameterResolverIntegrationTest {
 
     // ...and identical apart from that instance: same status, type, title and detail.
     assertThat(maskInstance(notVisibleBody)).isEqualTo(maskInstance(absentBody));
+  }
+
+  /**
+   * Puts a raw query string on the request verbatim and emulates the servlet container's one-time
+   * query-parameter decode into the parameter map. MockMvc's builder delivers the literal URL query
+   * value as the parameter without decoding it, so a wire-level test needs this seam: the
+   * resolver's contract is the parameter value after the container decoded the query string once
+   * (UTF-8, form semantics: {@code %XX} octets and {@code +}).
+   */
+  private static RequestPostProcessor wireQuery(String rawQuery) {
+    return request -> {
+      request.setQueryString(rawQuery);
+      for (String pair : rawQuery.split("&")) {
+        int equals = pair.indexOf('=');
+        String name = equals < 0 ? pair : pair.substring(0, equals);
+        String value = equals < 0 ? "" : pair.substring(equals + 1);
+        request.setParameter(
+            URLDecoder.decode(name, StandardCharsets.UTF_8),
+            URLDecoder.decode(value, StandardCharsets.UTF_8));
+      }
+      return request;
+    };
+  }
+
+  /** Performs a {@code GET} of the describe endpoint carrying the given raw query string wire. */
+  private MvcResult describeWire(String wire) throws Exception {
+    return mockMvc
+        .perform(
+            get(DESCRIBE + "?" + wire)
+                .with(serverName("data.example.org"))
+                .with(wireQuery(wire))
+                .accept("text/turtle"))
+        .andExpect(status().isOk())
+        .andReturn();
+  }
+
+  /**
+   * AC-1.3 characterization, identical-decoded-string subset: two distinct raw wire encodings of
+   * the query string that the container decodes once to the exact same {@code uri} string resolve
+   * to the same resource, share one cache entry and carry the same non-null weak ETag for the same
+   * variant (media type {@code text/turtle}, default profile, public access level, the same tenant
+   * configuration version and boot id). The control assertions prove the requests really carried
+   * the two distinct wires verbatim and that the one-time decode put the one same string into both.
+   */
+  private void assertWirePairSharesCacheEntryAndETag(String wire1, String wire2, String decoded)
+      throws Exception {
+    assertThat(wire1).isNotEqualTo(wire2);
+    MvcResult first = describeWire(wire1);
+    MvcResult second = describeWire(wire2);
+    // Control: the requests carried the two distinct wires verbatim...
+    assertThat(first.getRequest().getQueryString()).isEqualTo(wire1);
+    assertThat(second.getRequest().getQueryString()).isEqualTo(wire2);
+    // ...and the one-time decode put the exact same uri string into both requests.
+    assertThat(first.getRequest().getParameter("uri")).isEqualTo(decoded);
+    assertThat(second.getRequest().getParameter("uri")).isEqualTo(decoded);
+    // The same resolved resource reached the application layer (the split reconstructs it exactly).
+    assertThat(capturedUri()).isEqualTo(decoded);
+    // One cache entry for both wires: the second was a hit on the first wire's entry, so the use
+    // case ran only once (the ADR 0020 second-identical-GET pattern).
+    assertThat(TestApp.USECASE_CALLS.get()).isEqualTo(1);
+    assertThat(cache.size()).isEqualTo(1);
+    // The same non-null weak ETag for the same variant, and the public Cache-Control on both.
+    String etag1 = first.getResponse().getHeader(HttpHeaders.ETAG);
+    String etag2 = second.getResponse().getHeader(HttpHeaders.ETAG);
+    assertThat(etag1).isNotNull().matches("W/\"[0-9a-f]{16}\"");
+    assertThat(etag2).isNotNull().isEqualTo(etag1);
+    assertThat(first.getResponse().getHeader(HttpHeaders.CACHE_CONTROL)).isEqualTo(CACHE_CONTROL);
+    assertThat(second.getResponse().getHeader(HttpHeaders.CACHE_CONTROL)).isEqualTo(CACHE_CONTROL);
+    // Cross-wire revalidation: the second wire alone, sent with the first wire's tag, is answered
+    // 304 with that same tag and no body, without a query — the tag is computed from the resolved
+    // resource and the variant, not from the wire encoding.
+    MvcResult notModified =
+        mockMvc
+            .perform(
+                get(DESCRIBE + "?" + wire2)
+                    .with(serverName("data.example.org"))
+                    .with(wireQuery(wire2))
+                    .accept("text/turtle")
+                    .header(HttpHeaders.IF_NONE_MATCH, etag1))
+            .andExpect(status().isNotModified())
+            .andExpect(header().string(HttpHeaders.ETAG, etag1))
+            .andExpect(header().string(HttpHeaders.CACHE_CONTROL, CACHE_CONTROL))
+            .andReturn();
+    assertThat(notModified.getResponse().getContentAsString()).isEmpty();
+    assertThat(TestApp.USECASE_CALLS.get()).isEqualTo(1);
+    assertThat(cache.size()).isEqualTo(1);
+  }
+
+  @Test
+  void wireEncodingsThatDifferOnlyInHexCaseShareTheCacheEntryAndETag() throws Exception {
+    // AC-1.3 subset: the two wires are distinct raw spellings (upper- versus lowercase hex) that
+    // the container decodes once to the exact same uri string.
+    assertWirePairSharesCacheEntryAndETag(
+        "uri=https%3A%2F%2Fdata.example.org%2Fid%2F42",
+        "uri=https%3a%2f%2fdata.example.org%2fid%2f42", "https://data.example.org/id/42");
+  }
+
+  @Test
+  void aRawAndAFullyEncodedWireOfTheSameUriShareTheCacheEntryAndETag() throws Exception {
+    // AC-1.3 subset: one wire leaves the URI raw, the other percent-encodes every reserved
+    // character and even the unreserved digits; both decode once to the same uri string.
+    assertWirePairSharesCacheEntryAndETag(
+        "uri=https://data.example.org/id/42",
+        "uri=https%3A%2F%2Fdata.example.org%2Fid%2F%34%32",
+        "https://data.example.org/id/42");
+  }
+
+  @Test
+  void wiresDecodingToTheSameStillEncodedUriShareTheCacheEntryAndETag() throws Exception {
+    // AC-1.3 subset: the once-decoded string is itself still percent-encoded — the resolver
+    // returns it verbatim (ADR 0031, decision 3) — and both wires decode once to exactly that
+    // string, so the still-encoded spelling is the shared resolved resource.
+    assertWirePairSharesCacheEntryAndETag(
+        "uri=https%3A%2F%2Fdata.example.org%2Fid%2F%2536%2532",
+        "uri=https://data.example.org/id/%2536%2532", "https://data.example.org/id/%36%32");
   }
 }
