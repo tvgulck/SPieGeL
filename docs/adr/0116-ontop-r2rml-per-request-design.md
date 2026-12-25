@@ -147,3 +147,13 @@ declaration of ADR 0011, decisions 6–7) are recorded in
 the arbitrary-length property paths are a verified **refusal** (materialise-instead), and both
 PostgreSQL and Trino JDBC are verified, the latter with the caveats recorded in the matrix. The
 operator document is `docs/how-to/ontop-source.md`.
+
+## Amendment (tech-ontop follow-up, work item A option A)
+
+The graph-permissions declaration of ADR 0011, decisions 6–7 — named here as remaining separate
+work — is now implemented in its conservative form: `DataSourceProperties` gains the appended
+`graphPermissions` component (absent = undeclared = today's behaviour), and the validator refuses
+a source that declares `graph-permissions: false` together with `level-credential-keys` for two or
+more access levels. The credential-fallback case and per-level routing (decision 2) remain open,
+with their design settled in
+[the design analysis](../analysis/05-architecture/ontop-per-level-routing-and-graph-permissions-design.md).

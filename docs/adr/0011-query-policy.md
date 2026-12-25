@@ -89,3 +89,22 @@ The implementation includes tests with these queries and configurations. Each te
 - Graph permissions become an explicit, declared property of each data source. A wrong declaration is a configuration error that the loading check cannot detect.
 - Option 3 of question 29 (one store with named graphs, restricted by rewriting) is ruled out for good. Stores without graph permissions are only possible as one instance or index per level.
 - `DESCRIBE` is answered by the store's own algorithm, within the same account, timeout and result limit.
+
+## Amendment (tech-ontop follow-up, work item A option A)
+
+Decisions 6 and 7 are now implemented in their conservative form (Option A of
+[the design analysis](../analysis/05-architecture/ontop-per-level-routing-and-graph-permissions-design.md)):
+
+- Each data source may declare `graph-permissions` (appended to `DataSourceProperties`, after
+  `emissionOrder`, per the insertion-position rule). **Deliberate reading:** absent means
+  *undeclared* and keeps today's behaviour; the declaration becomes enforceable per source as
+  tenants declare it, and making it mandatory is a later, breaking change of its own.
+- The start-up validator refuses a data source that declares `graph-permissions: false` **and**
+  names two or more access levels in `level-credential-keys` — the unambiguous case of a source
+  without graph permissions explicitly shared by several levels on one URL. Red-first pinned in
+  `ConfigurationValidatorTest`; binding and compatibility pinned in
+  `DataSourcePropertiesGraphPermissionsTest`; a commented example sits in `application.yml`.
+- **Residual (Option B):** the credential-fallback case — unmapped levels of a multi-level tenant
+  reaching the source through the default credential (`authorizationFor` falls back to
+  `defaultCredentialKey`) — is not yet refused. It needs the tenant → level → source model that
+  the per-level routing phase (ADR 0116, decision 2) introduces, and is scheduled with it.

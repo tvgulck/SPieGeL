@@ -1,6 +1,6 @@
 # Ontop per-level routing and the graph-permissions declaration — design analysis (gated)
 
-- **Status:** Design analysis only. **No code is changed and no build is started.** [ADR 0116](../../adr/0116-ontop-r2rml-per-request-design.md) names per-level routing "an explicit later phase" (decision 2) and the graph-permissions declaration "separate work" (Consequences); both are designed here so the build can start from a settled design.
+- **Status:** Design analysis, partially implemented. **Work item A option A is implemented** (the `graphPermissions` declaration and the conservative validator rule — see ADR 0011's amendment note); work item A option B and work item B (per-level routing) remain design-only and gated on the product decisions in §4. [ADR 0116](../../adr/0116-ontop-r2rml-per-request-design.md) names per-level routing "an explicit later phase" (decision 2) and the graph-permissions declaration "separate work" (Consequences).
 - **Date:** 2026-12-25
 - **Context:** feature 088 phase 1 realised and verified the Ontop route as an ordinary `kind: sparql` data source ([spec 088](../../specs/088-ontop-r2rml-per-request/spec.md), operator guide `docs/how-to/ontop-source.md`). Two points of [ADR 0009](../../adr/0009-ontop-for-relational-sources.md) remain open in code: per-level routing (one Ontop endpoint holds one JDBC account, so each access level needs its own endpoint and named data source) and the graph-permissions declaration of [ADR 0011](../../adr/0011-query-policy.md), decisions 6–7.
 
