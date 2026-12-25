@@ -233,7 +233,7 @@ nav:
       - 0124 A self-built SPARQL editor island on a pinned, self-hosted library: adr/0124-sparql-editor-island-design.md
       - 0125 Temporal and uuid Trino id columns declare explicit casts and use validated string binding: adr/0125-trino-temporal-uuid-casts.md
       - 0126 The query collection page offers an HTML filter/sort form, with friendly HTML errors for browsers: adr/0126-collection-filter-form-design.md
-      - 0127 Query-collection emission order is captured and rendered only for a verified, opted-in SPARQL data source: adr/0127-verified-emission-order-for-query-collections.md
+      - 0127 List-page emission order (query collections and document lists) is captured and rendered only for a verified, opted-in SPARQL data source: adr/0127-verified-emission-order-for-query-collections.md
       - Template: adr/template.md
   - Specifications:
       - 001 Dereference a resource as RDF:
@@ -435,5 +435,5 @@ nav:
           - Specification: specs/097-trino-temporal-uuid-casts/spec.md
       - 098 Collection filter form (FR-EP-06, FR-HTML-05):
           - Specification: specs/098-collection-filter-form/spec.md
-      - 099 Verified opt-in emission order for query collections (FR-EP-06):
+      - 099 Verified opt-in list-page emission order for query collections and document lists (FR-EP-06):
           - Specification: specs/099-emission-order/spec.md
