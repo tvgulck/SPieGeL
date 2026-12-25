@@ -99,6 +99,7 @@ nav:
       - Open questions: analysis/06-open-questions.md
   - Operator guides:
       - Ontop source: how-to/ontop-source.md
+      - Label extract CI job: how-to/label-extract-ci-job.md
   - Decisions:
       - adr/README.md
       - 0001 Record architecture decisions: adr/0001-record-architecture-decisions.md

@@ -24,7 +24,7 @@ import org.apache.jena.rdf.model.RDFNode;
 import org.apache.jena.sparql.exec.http.QueryExecutionHTTP;
 
 /**
- * The cross-domain label extraction of feature 094 phase 1 (ADR 0122, spec 093 story 2): runs one
+ * The cross-domain label extraction of feature 094 phase 1 (ADR 0122, spec 094 story 2): runs one
  * configured, bounded {@code SELECT} against the source tenant's <b>public</b> endpoint and writes
  * a sorted, diff-readable Turtle extract ahead of time — never while a request is handled
  * (NFR-SEC-06). The extract is an ordinary {@code label-sources.files} entry consumed by the

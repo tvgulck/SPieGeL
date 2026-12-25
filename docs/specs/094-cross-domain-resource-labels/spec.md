@@ -1,6 +1,6 @@
 # Feature 094: Labels of resources of other domains (FR-HTML-10/11, open question 42; ADR 0122)
 
-**Status:** Draft (per repository convention; phase 1 accepted for implementation on 2026-12-25 — ADR 0122 Accepted; phases 2/3 remain gated)
+**Status:** Draft (per repository convention; phase 1 accepted for implementation on 2026-12-25 — ADR 0122 Accepted; phases 2/3 remain gated). Phase 1 is implemented (the `spiegel-tools` extraction tool, the consumption proof in `VocabularyLabelsIntegrationTest`, the CI-job operator guide); the CI job itself and the first real extract live in the configuration repository and need an owner. See the implementation note at the end.
 **Created:** 2026-12-23
 **Branch:** `feature/094-cross-domain-labels-design` (feature 094)
 
@@ -61,10 +61,10 @@ The predecessor's logs show the operational risk of the lookup route: most of it
 
 **Acceptance criteria:**
 
-- [ ] **AC-1.1** Given a tenant with `label-sources.files` holding a cross-domain extract that labels `https://data.omgeving.vlaanderen.be/id/concept/…` and a description graph without a label for that IRI, when a client requests `GET /doc/…` with `Accept: text/html`, then the link text is the extract's label chosen by the tenant's language priority (FR-HTML-12), and the link still points to the concept's IRI
-- [ ] **AC-1.2** When the description graph holds a label for the same IRI, the graph's label wins over the extract (FR-HTML-11 order, unchanged)
-- [ ] **AC-1.3** An IRI with no label in the graph, the extracts or any cross-domain source shows the prefixed name when the prefix map knows the namespace, else the full IRI — the link text is never empty (FR-HTML-10)
-- [ ] **AC-1.4** RDF responses (`text/turtle`, JSON-LD, …) are byte-identical with and without the extract: cross-domain labels never enter them (ADR 0021, decision 8)
+- [x] **AC-1.1** Given a tenant with `label-sources.files` holding a cross-domain extract that labels `https://data.omgeving.vlaanderen.be/id/concept/…` and a description graph without a label for that IRI, when a client requests `GET /doc/…` with `Accept: text/html`, then the link text is the extract's label chosen by the tenant's language priority (FR-HTML-12), and the link still points to the concept's IRI
+- [x] **AC-1.2** When the description graph holds a label for the same IRI, the graph's label wins over the extract (FR-HTML-11 order, unchanged)
+- [x] **AC-1.3** An IRI with no label in the graph, the extracts or any cross-domain source shows the prefixed name when the prefix map knows the namespace, else the full IRI — the link text is never empty (FR-HTML-10)
+- [x] **AC-1.4** RDF responses (`text/turtle`, JSON-LD, …) are byte-identical with and without the extract: cross-domain labels never enter them (ADR 0021, decision 8)
 
 ### Story 2 (phase 1): The extraction tool produces a reviewed extract ahead of time
 
@@ -74,10 +74,10 @@ The predecessor's logs show the operational risk of the lookup route: most of it
 
 **Acceptance criteria:**
 
-- [ ] **AC-2.1** The tool runs a configured, bounded label query against the source tenant's endpoint with the source's **public** credentials only; it never runs while a request is handled (NFR-SEC-06)
-- [ ] **AC-2.2** The extract is sorted Turtle holding per resource IRI only its labels (`rdfs:label`, `skos:prefLabel`, `dct:title`) in the interface languages and untagged literals, and records its source tenant, source endpoint and retrieval date (ADR 0021, decision 4)
-- [ ] **AC-2.3** An extract holds at most the configured maximum number of resources; a source that exceeds it fails the refresh with a clear message instead of producing an unbounded extract (size bound; Open Choices 2)
-- [ ] **AC-2.4** When the source is down or the query fails, the previous extract stays and the refresh report names the failure (ADR 0021, decision 5 consequences)
+- [x] **AC-2.1** The tool runs a configured, bounded label query against the source tenant's endpoint with the source's **public** credentials only; it never runs while a request is handled (NFR-SEC-06)
+- [x] **AC-2.2** The extract is sorted Turtle holding per resource IRI only its labels (`rdfs:label`, `skos:prefLabel`, `dct:title`) in the interface languages and untagged literals, and records its source tenant, source endpoint and retrieval date (ADR 0021, decision 4)
+- [x] **AC-2.3** An extract holds at most the configured maximum number of resources; a source that exceeds it fails the refresh with a clear message instead of producing an unbounded extract (size bound; Open Choices 2)
+- [x] **AC-2.4** When the source is down or the query fails, the previous extract stays and the refresh report names the failure (ADR 0021, decision 5 consequences)
 - [ ] **AC-2.5** A refresh changes the configuration version, so description caches and entity tags follow (ADR 0020; ADR 0021 consequences)
 
 ### Story 3 (phase 1): A tenant without cross-domain extracts is byte-identical
@@ -88,8 +88,8 @@ The predecessor's logs show the operational risk of the lookup route: most of it
 
 **Acceptance criteria:**
 
-- [ ] **AC-3.1** Given a tenant whose `label-sources.files` holds only vocabulary extracts (or none), every page, cache key and entity tag is exactly as before feature 094
-- [ ] **AC-3.2** All existing `VocabularyLabelsIntegrationTest` and HTML rendering assertions stay green unchanged
+- [x] **AC-3.1** Given a tenant whose `label-sources.files` holds only vocabulary extracts (or none), every page, cache key and entity tag is exactly as before feature 094
+- [x] **AC-3.2** All existing `VocabularyLabelsIntegrationTest` and HTML rendering assertions stay green unchanged
 
 ### Story 4 (phase 2): A lookup source resolves labels in one batched query per render
 
@@ -230,3 +230,27 @@ Product decisions to settle **before** each phase's implementation (ADR 0122, Co
 6. **Lookup cache key:** (source name, IRI) + source data version or TTL, caller level excluded while public-only (**recommended**, ADR 0122, decision 8) versus always including the caller's level (fragments the cache without changing what is served).
 7. **Lookup query:** the shipped default bounded `SELECT` with a `VALUES` clause, overridable per source (**recommended**) versus a fully tenant-written query per source (allowed as the override, not as the only option).
 8. **Build gates:** phase 1 on first tenant demand, phase 2 on demonstrated need plus load measurement, phase 3 on structural load (**recommended**) versus building all phases now regardless of evidence.
+
+## Implementation Note (phase 1)
+
+Phase 1 is implemented in three commits on branch `001-dereference-resource-as-rdf`: the `spiegel-tools` module with the extraction tool (`17631fa`), the consumption proof in `VocabularyLabelsIntegrationTest` (`f53273d`), and this note with the CI-job operator guide (`docs/how-to/label-extract-ci-job.md`). **No runtime production code changed** — a cross-domain extract is an ordinary `label-sources.files` entry, as designed.
+
+**Evidence per acceptance criterion:**
+
+- **AC-1.1, AC-1.2, AC-1.4** — `VocabularyLabelsIntegrationTest` gained a cross-domain extract in the tool's exact output format (`src/test/resources/labels/algemeen-code-list.ttl`, header included) as a second `label-sources.files` entry, plus three tests: the extract's label shows as link text by language priority with the link target unchanged; a graph label wins over the extract; extract-only labels never enter RDF responses. **AC-1.3** is pinned by the pre-existing tests (`knownPrefixWithoutLabelShowsThePrefixedName`, `unknownIriShowsTheFullIri`), unchanged and green.
+- **AC-2.1** — the tool runs one configured `SELECT` against the source's public endpoint, off-line, and is anonymous on purpose (no credentials accepted; public labels only, NFR-SEC-02/07).
+- **AC-2.2** — the extract is sorted Turtle (subject, predicate, language, text), holds only the three label predicates in the interface languages or untagged, and its header records source tenant, source endpoint and retrieval date; `LabelExtractorTest` pins the byte-exact output and round-trips it through Jena's Turtle reader.
+- **AC-2.3** — the distinct-resource bound (default 10 000) fails the refresh with a clear message; tested with a previous extract in place, which stays byte-identical.
+- **AC-2.4** — an unreachable source fails with a report naming the failure; the previous extract stays untouched (atomic write); tested, and the CLI exit codes (0/1/2) are verified both in-JVM and as a real process.
+- **AC-3.1, AC-3.2** — the full existing suite stays green unchanged (1.591 tests over 18 modules from the root, 0 failures); the five original `VocabularyLabelsIntegrationTest` tests are untouched.
+- **AC-2.5 stays unticked**: the configuration-version follow-through of a refresh belongs to the configuration repository and the CI job landing (the config-version mechanism itself is existing ADR 0020 behaviour).
+
+**Deliberate readings** (recorded per repository convention):
+
+1. **Default bound 10 000 resources** (Open Choices 2 recommendation); configurable via `--max-resources`.
+2. **Query contract `?resource ?predicate ?label`** — three columns, so the tool can enforce the label-predicate set itself whatever the query returns; the configured query should carry its own `LIMIT` as defence in depth (documented in the operator guide with a reviewed example).
+3. **Anonymous tool** — no credentials accepted in phase 1; authenticated extraction is a decision of its own.
+4. **Default languages `en,nl`** (the interface languages), configurable via `--languages`.
+5. **CI invocation** — `mvn -pl spiegel-tools -am package` plus `maven-dependency-plugin:copy-dependencies` and a plain `java -cp` run; verified in this environment for build, classpath assembly, CLI wiring and exit codes. A live success run against an external endpoint was not possible in the development sandbox (process-isolated loopback); the HTTP path itself is covered by the in-JVM tests against a stub SPARQL/JSON endpoint.
+
+**Remaining for phase 1 to be fully landed:** the CI job in the configuration repository and the first reviewed real extract — both need an owner outside this repository (ADR 0026 consequences; spec 094 Implementation Order step 2). Phases 2 and 3 remain gated as designed.
