@@ -2197,4 +2197,87 @@ class ConfigurationValidatorTest {
                         "/describe", null, "uri-parameter", List.of("not a uri")))));
     assertThat(ConfigurationValidator.validate(props)).anyMatch(v -> v.contains("accept prefix"));
   }
+
+  /** A data source with the given graph-permissions declaration and level credential keys. */
+  private static DataSourceProperties storeWithGraphPermissions(
+      Boolean graphPermissions, Map<String, String> levelCredentialKeys) {
+    return new DataSourceProperties(
+        "sparql",
+        URI.create("https://example.org/sparql"),
+        null,
+        null,
+        levelCredentialKeys,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        graphPermissions);
+  }
+
+  private static List<String> validateStore(DataSourceProperties store) {
+    return ConfigurationValidator.validate(
+        new SpiegelProperties(
+            Map.of("store", store), Map.of("example", tenant(Map.of())), List.of(), null, null));
+  }
+
+  @Test
+  void graphPermissionsFalseWithSeveralLevelKeysIsRefused() {
+    // ADR 0011, decisions 6-7 (tech-ontop follow-up, Option A): a source that declares it does
+    // not enforce graph permissions and is explicitly configured for several access levels on one
+    // URL is refused at start-up, naming the source.
+    List<String> violations =
+        validateStore(
+            storeWithGraphPermissions(false, Map.of("PUBLIC", "pub-key", "INTERNAL", "int-key")));
+
+    assertThat(violations)
+        .anyMatch(
+            v ->
+                v.contains("data source 'store'")
+                    && v.contains("graph-permissions is false")
+                    && v.contains("ADR 0011"));
+  }
+
+  @Test
+  void graphPermissionsFalseWithOneLevelKeyIsAccepted() {
+    // PIN: a source without graph permissions serving exactly one explicitly mapped level is the
+    // permitted single-level case (ADR 0011, decision 7).
+    assertThat(validateStore(storeWithGraphPermissions(false, Map.of("PUBLIC", "pub-key"))))
+        .isEmpty();
+  }
+
+  @Test
+  void graphPermissionsFalseWithoutLevelKeysIsAccepted() {
+    // PIN (deliberate reading, Option A): the credential-fallback case — unmapped levels of a
+    // multi-level tenant reaching the default credential — is Option B, scheduled with per-level
+    // routing; no level keys means the conservative rule does not fire.
+    assertThat(validateStore(storeWithGraphPermissions(false, Map.of()))).isEmpty();
+  }
+
+  @Test
+  void graphPermissionsTrueWithSeveralLevelKeysIsAccepted() {
+    // PIN: a store that enforces graph permissions may serve several levels on one URL.
+    assertThat(
+            validateStore(
+                storeWithGraphPermissions(
+                    true, Map.of("PUBLIC", "pub-key", "INTERNAL", "int-key"))))
+        .isEmpty();
+  }
+
+  @Test
+  void undeclaredGraphPermissionsWithSeveralLevelKeysIsAccepted() {
+    // PIN (deliberate reading): undeclared keeps today's behaviour; the rule applies only to an
+    // explicit false.
+    assertThat(
+            validateStore(
+                storeWithGraphPermissions(
+                    null, Map.of("PUBLIC", "pub-key", "INTERNAL", "int-key"))))
+        .isEmpty();
+  }
 }

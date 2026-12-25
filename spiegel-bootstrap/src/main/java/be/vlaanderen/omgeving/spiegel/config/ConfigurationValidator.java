@@ -150,6 +150,22 @@ public class ConfigurationValidator {
               }
             }
           }
+          if (Boolean.FALSE.equals(dataSource.graphPermissions())
+              && dataSource.levelCredentialKeys() != null
+              && dataSource.levelCredentialKeys().size() >= 2) {
+            // ADR 0011, decisions 6-7, as implemented in the tech-ontop follow-up (Option A of
+            // the design analysis): a source that declares it does NOT enforce graph permissions
+            // and is explicitly configured for several access levels on one URL is refused. The
+            // undeclared case keeps today's behaviour, and the credential-fallback case (unmapped
+            // levels of a multi-level tenant) is Option B, scheduled with per-level routing.
+            violations.add(
+                "data source '"
+                    + name
+                    + "': graph-permissions is false but level-credential-keys names "
+                    + dataSource.levelCredentialKeys().size()
+                    + " access levels; a source without graph permissions serves one access"
+                    + " level only (ADR 0011, decisions 6-7)");
+          }
           if (dataSource.url() == null) {
             violations.add("data source '" + name + "' has no url");
           }

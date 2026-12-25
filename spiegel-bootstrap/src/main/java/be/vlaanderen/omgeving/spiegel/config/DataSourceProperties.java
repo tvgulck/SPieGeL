@@ -78,6 +78,12 @@ import org.springframework.boot.context.properties.bind.ConstructorBinding;
  *     query-collection member order; {@code null} and {@code false} mean unverified and keep the
  *     existing behaviour. Only meaningful for {@code kind: sparql}. Appended at the END of the
  *     record, per the insertion-position rule
+ * @param graphPermissions whether this data source enforces graph permissions (ADR 0011, decisions
+ *     6-7): {@code true} for a store whose account per level reads only that level's graphs, {@code
+ *     false} for a store without them. {@code null} means undeclared and keeps today's behaviour;
+ *     the start-up rule that refuses a source without graph permissions shared by several access
+ *     levels applies only to an explicit {@code false}. Appended at the END of the record, per the
+ *     insertion-position rule
  */
 public record DataSourceProperties(
     String kind,
@@ -95,7 +101,8 @@ public record DataSourceProperties(
     TrinoPoolProperties trinoPool,
     Integer csvMaxInMemoryRows,
     Long jsonStreamThresholdBytes,
-    Boolean emissionOrder) {
+    Boolean emissionOrder,
+    Boolean graphPermissions) {
 
   @ConstructorBinding
   public DataSourceProperties {
@@ -108,10 +115,13 @@ public record DataSourceProperties(
     if (emissionOrder == null) {
       emissionOrder = false;
     }
+    // graphPermissions is deliberately NOT defaulted: null means undeclared and keeps today's
+    // behaviour (ADR 0011, decisions 6-7, as implemented in the tech-ontop follow-up).
   }
 
   /**
-   * Kept so existing callers compile unchanged: emission order is unverified and therefore false.
+   * Kept so existing callers compile unchanged: emission order is unverified and therefore false,
+   * and graph permissions are undeclared.
    */
   public DataSourceProperties(
       String kind,
@@ -145,6 +155,48 @@ public record DataSourceProperties(
         trinoPool,
         csvMaxInMemoryRows,
         jsonStreamThresholdBytes,
+        null,
+        null);
+  }
+
+  /**
+   * Kept so existing callers of the previous canonical signature compile unchanged: graph
+   * permissions are undeclared.
+   */
+  public DataSourceProperties(
+      String kind,
+      URI url,
+      String credentialKey,
+      Duration timeout,
+      Map<String, String> levelCredentialKeys,
+      CsvMapping mapping,
+      JsonMapping jsonMapping,
+      PostgresqlMapping postgresqlMapping,
+      Integer reloadSeconds,
+      TrinoMapping trinoMapping,
+      XmlMapping xmlMapping,
+      PostgresqlPoolProperties postgresqlPool,
+      TrinoPoolProperties trinoPool,
+      Integer csvMaxInMemoryRows,
+      Long jsonStreamThresholdBytes,
+      Boolean emissionOrder) {
+    this(
+        kind,
+        url,
+        credentialKey,
+        timeout,
+        levelCredentialKeys,
+        mapping,
+        jsonMapping,
+        postgresqlMapping,
+        reloadSeconds,
+        trinoMapping,
+        xmlMapping,
+        postgresqlPool,
+        trinoPool,
+        csvMaxInMemoryRows,
+        jsonStreamThresholdBytes,
+        emissionOrder,
         null);
   }
 

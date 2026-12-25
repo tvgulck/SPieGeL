@@ -84,6 +84,12 @@ spiegel:
       # source's response-serialisation order. False (the default) means unverified and keeps the
       # existing behaviour; there is no best-effort mode. Only valid for kind: sparql.
       # emission-order: false
+      # Optional graph-permissions declaration (ADR 0011, decisions 6-7): true when this store's
+      # account per level reads only that level's graphs, false when it does not (QLever,
+      # Oxigraph). Absent means undeclared and keeps today's behaviour. A source declared false
+      # may not be configured with level-credential-keys for several access levels; the
+      # credential-fallback case is validated with per-level routing (tech-ontop follow-up).
+      # graph-permissions: true
       # Read-only credentials per access level (feature 020, FR-AC-03): level name to a key in
       # the platform's secret store (resolved from SPIEGEL_SECRET_<KEY>); credential-key is the
       # fallback for the public level and levels without their own key.
