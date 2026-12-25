@@ -1,0 +1,8 @@
+# Cross-domain label extract (feature 094 phase 1, ADR 0122; format of ADR 0021, decision 4).
+# Source tenant: algemeen
+# Source endpoint: https://data.algemeen.example.org/sparql
+# Retrieved: 2026-12-25T00:00:00Z
+# Resources: 2, bound: 10000
+<https://data.algemeen.example.org/id/concept/123> <http://www.w3.org/2000/01/rdf-schema#label> "Milieuvergunning"@nl .
+<https://data.algemeen.example.org/id/concept/123> <http://www.w3.org/2000/01/rdf-schema#label> "Environment permit"@en .
+<https://data.algemeen.example.org/id/concept/456> <http://www.w3.org/2004/02/skos/core#prefLabel> "Afvalstof"@nl .

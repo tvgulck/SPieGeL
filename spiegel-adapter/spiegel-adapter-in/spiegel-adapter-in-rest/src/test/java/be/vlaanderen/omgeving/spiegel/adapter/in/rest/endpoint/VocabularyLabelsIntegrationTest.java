@@ -98,7 +98,8 @@ class VocabularyLabelsIntegrationTest {
               TenantConfiguration.DEFAULT_PAGE_SIZE,
               Map.of("dct", DCT, "skos", SKOS),
               List.of("nl", "en"),
-              new TenantConfiguration.LabelSources(List.of("vocabularies/test-vocabulary.ttl")));
+              new TenantConfiguration.LabelSources(
+                  List.of("vocabularies/test-vocabulary.ttl", "labels/algemeen-code-list.ttl")));
       return new WebAdapterConfiguration(List.of(example), List.of());
     }
 
@@ -137,6 +138,22 @@ class VocabularyLabelsIntegrationTest {
         // An object whose IRI is in the extract: the extract's label shows as the link text.
         graph.add(
             root, rdf.createIRI("http://example.org/related"), rdf.createIRI(SKOS + "prefLabel"));
+        // Feature 094 phase 1 (ADR 0122): two objects of ANOTHER domain, labelled only in the
+        // cross-domain extract (labels/algemeen-code-list.ttl, the tool's format). The first has
+        // no label in the graph, so the extract's nl label shows; the second has a graph label,
+        // which wins over the extract (FR-HTML-11 order, unchanged).
+        graph.add(
+            root,
+            rdf.createIRI("http://example.org/relatedCodeList"),
+            rdf.createIRI("https://data.algemeen.example.org/id/concept/123"));
+        graph.add(
+            root,
+            rdf.createIRI("http://example.org/relatedCodeListNamed"),
+            rdf.createIRI("https://data.algemeen.example.org/id/concept/456"));
+        graph.add(
+            rdf.createIRI("https://data.algemeen.example.org/id/concept/456"),
+            label,
+            rdf.createLiteral("Afvalstof (graph)", "nl"));
         return graph;
       };
     }
@@ -194,5 +211,43 @@ class VocabularyLabelsIntegrationTest {
   void objectInTheExtractShowsItsLabelAsLinkText() throws Exception {
     // The object skos:prefLabel has no label in the graph; the extract's nl label shows.
     assertThat(html()).contains("<a href=\"" + SKOS + "prefLabel\">voorkeurslabel</a>");
+  }
+
+  @Test
+  void crossDomainObjectInTheExtractShowsItsLabelAsLinkText() throws Exception {
+    // Feature 094 phase 1, AC-1.1: the linked concept of the other domain (algemeen) has no label
+    // in the description graph; the cross-domain extract — an ordinary label-sources.files entry
+    // in the extraction tool's format — supplies it, chosen by the tenant's language priority
+    // (nl before en), and the link still points to the concept's IRI.
+    assertThat(html())
+        .contains(
+            "<a href=\"https://data.algemeen.example.org/id/concept/123\">Milieuvergunning</a>")
+        .doesNotContain(">Environment permit</a>");
+  }
+
+  @Test
+  void crossDomainLabelInTheGraphWinsOverTheExtract() throws Exception {
+    // AC-1.2: the graph holds "Afvalstof (graph)"@nl for the second concept; the extract's
+    // "Afvalstof"@nl must not win (FR-HTML-11 order, unchanged by feature 094).
+    assertThat(html())
+        .contains(
+            "<a href=\"https://data.algemeen.example.org/id/concept/456\">Afvalstof (graph)</a>")
+        .doesNotContain(
+            "<a href=\"https://data.algemeen.example.org/id/concept/456\">Afvalstof</a>");
+  }
+
+  @Test
+  void crossDomainLabelsNeverEnterRdfResponses() throws Exception {
+    // AC-1.4 (ADR 0021, decision 8): cross-domain labels are presentation only. The RDF response
+    // carries the graph's own triples but none of the extract-only labels.
+    MvcResult result =
+        mockMvc
+            .perform(
+                get(DOCUMENT).with(serverName("data.example.org")).header("Accept", "text/turtle"))
+            .andExpect(status().isOk())
+            .andReturn();
+    String turtle = result.getResponse().getContentAsString();
+    assertThat(turtle).contains("Organisatie 42");
+    assertThat(turtle).doesNotContain("Milieuvergunning").doesNotContain("Environment permit");
   }
 }
