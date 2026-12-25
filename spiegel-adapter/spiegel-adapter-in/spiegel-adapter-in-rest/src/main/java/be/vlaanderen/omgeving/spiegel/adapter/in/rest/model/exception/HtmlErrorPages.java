@@ -3,6 +3,7 @@ package be.vlaanderen.omgeving.spiegel.adapter.in.rest.model.exception;
 import be.vlaanderen.omgeving.spiegel.adapter.in.rest.configuration.TenantConfiguration;
 import be.vlaanderen.omgeving.spiegel.adapter.in.rest.endpoint.InterfaceTexts;
 import be.vlaanderen.omgeving.spiegel.adapter.in.rest.endpoint.LanguageNegotiator;
+import be.vlaanderen.omgeving.spiegel.adapter.in.rest.request.LicenceResolver;
 import be.vlaanderen.omgeving.spiegel.adapter.in.rest.tenant.TenantResolver;
 import jakarta.servlet.http.HttpServletRequest;
 import java.util.LinkedHashMap;
@@ -43,15 +44,12 @@ public final class HtmlErrorPages {
     return accept == null || accept.isBlank() || accept.contains(MediaType.TEXT_HTML_VALUE);
   }
 
-  /** The licence of the request's tenant (FR-META-02), or {@code null} when it configures none. */
+  /**
+   * The licence of the request's caller (FR-META-02, feature 092, ADR 0120): the per-level override
+   * with fallback to the tenant default, or {@code null} when none applies.
+   */
   public static String licenceOf(HttpServletRequest request) {
-    Object attribute = request.getAttribute(TenantResolver.TENANT_ATTRIBUTE);
-    if (attribute instanceof TenantConfiguration tenant
-        && tenant.dataset() != null
-        && tenant.dataset().licence() != null) {
-      return tenant.dataset().licence().toString();
-    }
-    return null;
+    return LicenceResolver.licenceOf(request);
   }
 
   /**

@@ -11,6 +11,7 @@ import be.vlaanderen.omgeving.spiegel.adapter.in.rest.model.exception.HtmlErrorP
 import be.vlaanderen.omgeving.spiegel.adapter.in.rest.model.exception.InvalidRequestException;
 import be.vlaanderen.omgeving.spiegel.adapter.in.rest.model.exception.NotAcceptableException;
 import be.vlaanderen.omgeving.spiegel.adapter.in.rest.request.AuthenticationFilter;
+import be.vlaanderen.omgeving.spiegel.adapter.in.rest.request.LicenceResolver;
 import be.vlaanderen.omgeving.spiegel.adapter.in.rest.request.RequestIdFilter;
 import be.vlaanderen.omgeving.spiegel.application.port.in.GetResourceUseCase;
 import be.vlaanderen.omgeving.spiegel.application.port.out.DescriptionCache;
@@ -461,13 +462,6 @@ public class DocumentEndpointHandler {
     return HeadContentLength.respond(response, request, model, variant.mediaType());
   }
 
-  /** The tenant's licence IRI as a string (FR-META-02), or {@code null} when it configures none. */
-  private String licenceOfTenant() {
-    return tenant.dataset() != null && tenant.dataset().licence() != null
-        ? tenant.dataset().licence().toString()
-        : null;
-  }
-
   /**
    * The tenant's context URI: its base followed by the configured context path, or {@code null}
    * when the tenant configures no JSON-LD context.
@@ -779,7 +773,7 @@ public class DocumentEndpointHandler {
             model,
             rootUri,
             documentUri,
-            licenceOfTenant(),
+            LicenceResolver.licenceOf(request),
             tenant.languages(),
             language.language(),
             tenant.imageProperties(),
@@ -1013,7 +1007,7 @@ public class DocumentEndpointHandler {
   private List<String> linkHeaders(
       HttpServletRequest request, RdfFormat.Variant variant, String contextUri, String listQuery) {
     List<String> links = new ArrayList<>(alternateLinks(request, listQuery));
-    String licence = licenceOfTenant();
+    String licence = LicenceResolver.licenceOf(request);
     if (licence != null) {
       // FR-META-02: the licence rides along in the Link header (the filter's own licence header is
       // replaced when this header is written, so it is repeated here).

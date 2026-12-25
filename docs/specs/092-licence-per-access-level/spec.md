@@ -1,6 +1,6 @@
 # Feature 092: Licence per access level — tenant default with optional per-level overrides (FR-META-02, per-level clause; ADR 0120)
 
-**Status:** Draft (per repository convention; accepted for implementation on 2026-12-25 — ADR 0120 Accepted, open question 2 answered positively)
+**Status:** Draft (per repository convention; implemented 2026-12-25 — ADR 0120 Accepted, see the implementation note at the end)
 **Created:** 2026-12-23
 **Branch:** `feature/092-license-levels-design` (feature 092)
 
@@ -186,3 +186,24 @@ Product decisions to settle **before** implementation (ADR 0120, Consequences); 
 2. **A PUBLIC key in `licence-per-level`:** allowed but redundant, map wins (recommended, mirrors ADR 0047's level-agnostic map) versus refused at validation so that `licence` is the only way to set the public licence.
 3. **Catalogue-metadata pages** (front page, `/.well-known/void`, SPARQL service description): stay default-facing in model, header and footer (**recommended**) versus fully level-resolved like document pages.
 4. **One licence IRI per level** (**recommended**) versus a list of IRIs per level (repeated `rel="license"` links) as a later extension.
+
+---
+
+## Implementation note (2026-12-25)
+
+Implemented in three increments (config layer, its tests, behavioural layer). The Open Choices were
+settled with the recommendations: open question 2 answered positively, a PUBLIC key allowed but
+redundant, catalogue-metadata pages default-facing, one IRI per level. New files:
+`request/LicenceResolver.java` (level, resolved licence, default-facing determination),
+`request/LicenceLinkFilter.java` (order -80, corrects the early `TenantFilter` header when an
+override applies and the request is not default-facing), and
+`endpoint/LicencePerLevelIntegrationTest.java` (7 tests, stories 1–5). Changed:
+`TenantProperties`, `TenantConfiguration` (+`licenceFor`), `ApplicationConfig`,
+`ConfigurationValidator`, `DocumentEndpointHandler`, `CollectionEndpointHandler`,
+`SparqlEndpointHandler` (query-result and editor branches only), `HtmlErrorPages`; 82 canonical
+constructor call sites gained the trailing argument. Unchanged as designed: `TenantFilter`,
+`AuthenticationFilter`, `DatasetDescriptionHandler`, `PageEndpointHandler`, the service-description
+branch, `HtmlView`, `HtmlEmbed`, all templates, the cache-key/entity-tag code, all POMs. The
+behavioural reading of decision 4 (filter corrects the early header; handlers write the resolved
+licence themselves) is documented in ADR 0120's implementation note. Full reactor green on Java 21:
+1,531 tests, 0 failures, 0 errors.

@@ -15,6 +15,7 @@ import be.vlaanderen.omgeving.spiegel.adapter.in.rest.model.exception.InvalidLis
 import be.vlaanderen.omgeving.spiegel.adapter.in.rest.model.exception.InvalidRequestException;
 import be.vlaanderen.omgeving.spiegel.adapter.in.rest.model.exception.NotAcceptableException;
 import be.vlaanderen.omgeving.spiegel.adapter.in.rest.request.AuthenticationFilter;
+import be.vlaanderen.omgeving.spiegel.adapter.in.rest.request.LicenceResolver;
 import be.vlaanderen.omgeving.spiegel.adapter.in.rest.request.RequestIdFilter;
 import be.vlaanderen.omgeving.spiegel.application.port.in.GetResourceUseCase;
 import be.vlaanderen.omgeving.spiegel.application.port.out.DescriptionCache;
@@ -769,7 +770,14 @@ public class CollectionEndpointHandler {
     LanguageNegotiator.Selection language = languageNegotiator.negotiate(request, tenant);
     Map<String, Object> view =
         collectionView(
-            model, resourceUri, members, language.language(), list, documentUri, memberOrder);
+            model,
+            resourceUri,
+            members,
+            language.language(),
+            list,
+            documentUri,
+            memberOrder,
+            LicenceResolver.licenceOf(request));
     // FR-HTML-04 (feature 017): the page carries its data — subject IRI, alternate links, JSON-LD.
     HtmlEmbed.enrich(view, model, request, resourceUri, tenant);
     String html = templateEngine.process("collection", new Context(Locale.ENGLISH, view));
@@ -842,7 +850,8 @@ public class CollectionEndpointHandler {
       String pageLang,
       ListRequest list,
       String documentUri,
-      List<String> memberOrder) {
+      List<String> memberOrder,
+      String licence) {
     Map<String, Object> view = new LinkedHashMap<>();
     List<String> priority = tenant.languages();
     Resource collection = model.createResource(resourceUri);
@@ -851,7 +860,7 @@ public class CollectionEndpointHandler {
     view.put(
         "title",
         HtmlView.labelOf(model, collection, priority, vocabularyLabels, tenant.prefixes()));
-    view.put("licence", licenceOfTenant());
+    view.put("licence", licence);
     InterfaceTexts texts = InterfaceTexts.of(pageLang);
     Map<String, String> textLabels = new LinkedHashMap<>();
     textLabels.put("membersLabel", texts.text(InterfaceTexts.MEMBERS_LABEL));
@@ -1018,13 +1027,6 @@ public class CollectionEndpointHandler {
       case "date" -> "date";
       default -> "text";
     };
-  }
-
-  /** The tenant's licence IRI as a string (FR-META-02), or {@code null} when it configures none. */
-  private String licenceOfTenant() {
-    return tenant.dataset() != null && tenant.dataset().licence() != null
-        ? tenant.dataset().licence().toString()
-        : null;
   }
 
   /**
@@ -1195,7 +1197,7 @@ public class CollectionEndpointHandler {
   private List<String> linkHeaders(
       HttpServletRequest request, RdfFormat.Variant variant, String contextUri, String listQuery) {
     List<String> links = new ArrayList<>(alternateLinks(request, listQuery));
-    String licence = licenceOfTenant();
+    String licence = LicenceResolver.licenceOf(request);
     if (licence != null) {
       // FR-META-02: the licence rides along in the Link header (the filter's own licence header is
       // replaced when this header is written, so it is repeated here).

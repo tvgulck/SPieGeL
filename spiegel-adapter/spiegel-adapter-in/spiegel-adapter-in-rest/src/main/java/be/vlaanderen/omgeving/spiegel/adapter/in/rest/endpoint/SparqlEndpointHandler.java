@@ -5,6 +5,7 @@ import be.vlaanderen.omgeving.spiegel.adapter.in.rest.configuration.EndpointConf
 import be.vlaanderen.omgeving.spiegel.adapter.in.rest.configuration.TenantConfiguration;
 import be.vlaanderen.omgeving.spiegel.adapter.in.rest.mapper.RdfGraphToJenaMapper;
 import be.vlaanderen.omgeving.spiegel.adapter.in.rest.model.exception.NotAcceptableException;
+import be.vlaanderen.omgeving.spiegel.adapter.in.rest.request.LicenceResolver;
 import be.vlaanderen.omgeving.spiegel.application.port.out.QueryResult;
 import be.vlaanderen.omgeving.spiegel.application.port.out.QueryResultStream;
 import be.vlaanderen.omgeving.spiegel.application.port.out.StreamingQueryPort;
@@ -484,7 +485,7 @@ public class SparqlEndpointHandler {
               model,
               serviceUri,
               serviceUri,
-              licenceOfTenant(),
+              LicenceResolver.licenceOf(request),
               List.of(),
               language.language(),
               tenant.imageProperties(),
@@ -913,12 +914,6 @@ public class SparqlEndpointHandler {
     return attribute instanceof UserContext userContext
         ? userContext
         : UserContext.of("anonymous", Set.of());
-  }
-
-  private String licenceOfTenant() {
-    return tenant.dataset() != null && tenant.dataset().licence() != null
-        ? tenant.dataset().licence().toString()
-        : null;
   }
 
   private List<String> alternateLinks(HttpServletRequest request) {
