@@ -486,6 +486,14 @@ public final class HtmlView {
    * ADR 0038). A {@code null} mapper keeps the raw successor URI, and so does a successor that
    * matches no template (the mapper returns the URI itself, or {@code null}, in which case the raw
    * URI is kept). Every other behaviour is as on the overload above.
+   *
+   * <p>This overload keeps the interactive map island eligible, exactly as before the page-
+   * eligibility decision of ADR 0081 (decisions 1 and 4, and the 2026-12-24 amendment, decision 3)
+   * was made explicit: it delegates to the overload below with {@code mapIslandEligible} {@code
+   * true}, so every existing caller renders exactly as before. The non-list invariant of the
+   * overload below applies to this overload too: a list page never carries an island, whatever the
+   * eligibility. The document endpoint calls the overload below with the eligibility it decides
+   * after layout selection.
    */
   public static Map<String, Object> of(
       Model model,
@@ -502,6 +510,57 @@ public final class HtmlView {
       TenantConfiguration.MapSettings mapSettings,
       TenantConfiguration.WithdrawnStatus withdrawnStatus,
       Function<String, String> successorDocumentUrl) {
+    return of(
+        model,
+        rootUri,
+        documentUri,
+        licence,
+        languages,
+        pageLang,
+        imageProperties,
+        imageUrlTemplate,
+        prefixes,
+        vocabularyLabels,
+        renderRules,
+        mapSettings,
+        withdrawnStatus,
+        successorDocumentUrl,
+        true);
+  }
+
+  /**
+   * The template model of the description or list page of {@code rootUri}, with the page-
+   * eligibility decision for the interactive map island of feature 053 next to the successor-URL
+   * mapping: when {@code mapIslandEligible} is {@code false}, the island pre-pass is skipped and
+   * the page-level map keys ({@code mapGeoJson}, {@code mapLibraryUrl}, {@code mapTileUrl}, {@code
+   * mapStylesheetUrl}) stay {@code null}, so the page gains no island and no island-only
+   * Content-Security-Policy host (ADR 0081, decisions 1 and 4, and the 2026-12-24 amendment,
+   * decision 3). Approved reading (product decision, 2026-12-25, ADR 0081 amendment of 2026-12-25):
+   * ONLY the ordinary document template ({@link PageLayouts#DEFAULT_TEMPLATE}) is eligible — the
+   * document endpoint passes {@code false} for list pages, the shipped compact layout, every other
+   * shipped template and every tenant-supplied custom template, which fail closed to no-island; a
+   * future explicit capability contract may add templates later and is deliberately not built now.
+   * Independently of the eligibility, the pre-pass never runs on a list page ({@link
+   * HydraListPage#isListPage}): the non-list invariant is enforced here so that no caller can
+   * produce an island on a list page whose collection root carries a supported geometry. Every
+   * other behaviour is as on the overload above.
+   */
+  public static Map<String, Object> of(
+      Model model,
+      String rootUri,
+      String documentUri,
+      String licence,
+      List<String> languages,
+      String pageLang,
+      List<String> imageProperties,
+      String imageUrlTemplate,
+      Map<String, String> prefixes,
+      VocabularyLabels vocabularyLabels,
+      TenantConfiguration.RenderRules renderRules,
+      TenantConfiguration.MapSettings mapSettings,
+      TenantConfiguration.WithdrawnStatus withdrawnStatus,
+      Function<String, String> successorDocumentUrl,
+      boolean mapIslandEligible) {
     TenantConfiguration.MapSettings maps =
         mapSettings == null ? TenantConfiguration.MapSettings.EMPTY : mapSettings;
     TenantConfiguration.WithdrawnStatus withdrawn =
@@ -560,10 +619,17 @@ public final class HtmlView {
     // second half, ADR 0119): when the WKT grammar does not parse the value, the CRS-tagged
     // coordinate-pair form is tried next — the first geometry value that parses, WKT or pair,
     // becomes the map target; a bare or invalid pair returns null too, so the value keeps its map
-    // viewer link only, never a wrong map.
+    // viewer link only, never a wrong map. ADR 0081 (decisions 1 and 4, and the 2026-12-24
+    // amendment, decision 3), with the 2026-12-25 allow-list product decision: the pre-pass runs
+    // only when the caller admits the island (mapIslandEligible — the document endpoint decides
+    // that after layout selection, admitting only the ordinary document template) AND the page is
+    // not a list page. The non-list invariant is enforced here, in the view itself, so no caller —
+    // including the legacy overloads that keep the island eligible — can produce an island, a
+    // GeoJSON block or an island-only CSP host on a list page whose collection root carries a
+    // supported geometry.
     Statement mapTarget = null;
     String mapGeoJson = null;
-    if (maps.interactiveEnabled()) {
+    if (maps.interactiveEnabled() && mapIslandEligible && !HydraListPage.isListPage(model)) {
       for (Statement statement : model.listStatements(root, null, (RDFNode) null).toList()) {
         if (statement.getObject().isLiteral() && isGeometry(statement, geometryIris)) {
           String lexicalForm = statement.getObject().asLiteral().getString();

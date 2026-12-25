@@ -18,8 +18,10 @@ import org.junit.jupiter.api.Test;
  * TenantConfiguration.MapSettings} — the map viewer link of feature 032 plus the interactive map
  * settings (tile host, pinned library URL, enabled flag, pinned stylesheet URL) — disabled with the
  * pinned default library and stylesheet URLs when the tenant configures none, the configured values
- * when it does, the default pins when it omits the URLs — and an unpinned, non-https or malformed
- * library or stylesheet URL fails the boot at the mapping.
+ * when it does, the default pins when it omits the URLs — and a moving ({@code latest}), non-https
+ * or malformed library or stylesheet URL fails the boot at the mapping, while a deliberately
+ * configured unversioned https URL is accepted under the 2026-12-25 operator pin contract (the
+ * operator chooses the immutable artifact).
  */
 class ApplicationConfigMapSettingsTest {
 
@@ -200,5 +202,43 @@ class ApplicationConfigMapSettingsTest {
                     tenantWith(
                         new TenantProperties.MapSettingsProperties(
                             null, List.of(), null, null, true, "not a url"))));
+  }
+
+  @Test
+  void anUnversionedHttpsLibraryUrlIsAcceptedUnderTheOperatorPinContract() {
+    // 2026-12-25 product decision: a deliberately configured absolute https URL with a host IS the
+    // approved meaning of pinned — the operator chooses the immutable or version-fixed artifact —
+    // so an unversioned URL is allowed; only moving latest, non-https and malformed URLs fail.
+    TenantConfiguration.MapSettings mapSettings =
+        map(
+            tenantWith(
+                new TenantProperties.MapSettingsProperties(
+                    null,
+                    List.of(),
+                    null,
+                    "https://unpkg.com/leaflet/dist/leaflet.js",
+                    true,
+                    null)));
+    assertThat(mapSettings.libraryUrl()).isEqualTo("https://unpkg.com/leaflet/dist/leaflet.js");
+    assertThat(mapSettings.interactiveEnabled()).isTrue();
+  }
+
+  @Test
+  void anUnversionedHttpsStylesheetUrlIsAcceptedUnderTheOperatorPinContract() {
+    // The same approved pin contract for the stylesheet URL (ADR 0081, 2026-12-25 amendment): an
+    // unversioned configured https URL maps through, alongside the existing latest/http/malformed
+    // refusals above.
+    TenantConfiguration.MapSettings mapSettings =
+        map(
+            tenantWith(
+                new TenantProperties.MapSettingsProperties(
+                    null,
+                    List.of(),
+                    null,
+                    null,
+                    true,
+                    "https://unpkg.com/leaflet/dist/leaflet.css")));
+    assertThat(mapSettings.stylesheetUrl()).isEqualTo("https://unpkg.com/leaflet/dist/leaflet.css");
+    assertThat(mapSettings.interactiveEnabled()).isTrue();
   }
 }

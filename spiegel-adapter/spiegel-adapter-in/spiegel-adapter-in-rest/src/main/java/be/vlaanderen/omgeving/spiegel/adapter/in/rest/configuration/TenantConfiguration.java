@@ -616,6 +616,15 @@ public record TenantConfiguration(
      * Whether a library URL is a pinned {@code https} URL: an absolute https URL with a host, and
      * not a moving target such as {@code latest} — an update of the pin is a deliberate
      * configuration change, like any other dependency (ADR 0079).
+     *
+     * <p>Approved reading (product decision, 2026-12-25, ADR 0081 amendment of 2026-12-25): this
+     * operational pin contract IS the approved meaning of "pinned" — a deliberately configured
+     * absolute {@code https} URL with a host, excluding moving {@code latest}, non-https and
+     * malformed URLs. The operator is responsible for choosing an immutable or explicitly
+     * version-fixed artifact; an unversioned URL such as {@code
+     * https://unpkg.com/leaflet/dist/leaflet.js} is allowed under this contract, and existing
+     * unversioned https configurations remain valid. No version grammar (semver, {@code @version}
+     * segment, query pin, host rule) is imposed.
      */
     private static boolean isPinnedHttpsUrl(String url) {
       if (url.contains("latest")) {

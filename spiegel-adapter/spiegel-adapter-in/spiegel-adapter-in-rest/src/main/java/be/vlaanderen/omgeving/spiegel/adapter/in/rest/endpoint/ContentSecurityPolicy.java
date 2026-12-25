@@ -21,8 +21,10 @@ import java.util.Set;
  * the library's stylesheet from the tenant's pinned {@code stylesheetUrl}, so the stylesheet host
  * joins the policy in {@code style-src} (the {@code <link rel="stylesheet">} itself) and in {@code
  * img-src} — Leaflet resolves its marker images relative to the CSS URL. The library host stays in
- * {@code script-src} and the tile host in {@code img-src}; no host source appears twice within one
- * directive, and a page without an island keeps its policy byte-identical.
+ * {@code script-src} and the tile host in {@code img-src}; on an island page no host source appears
+ * twice within one directive (first-seen deduplication across the image hosts, the tile host and
+ * the stylesheet host), and a page without an island keeps its policy byte-identical — the legacy
+ * image-host append behaviour, duplicates and whitespace handling included.
  */
 public final class ContentSecurityPolicy {
 
@@ -54,26 +56,36 @@ public final class ContentSecurityPolicy {
           .append(hostSource(tenant.mapSettings().stylesheetUrl()));
     }
     policy.append("; img-src 'self'");
-    // The host sources already present in img-src, so the stylesheet host is not appended twice
-    // when it is also an image host or the tile host (no duplicate source within the directive).
-    // The image hosts and the tile host themselves are appended exactly as before this phase.
+    if (!interactiveMap) {
+      // The legacy no-island branch, verbatim: the tenant's image hosts are appended exactly as
+      // before feature 053 — null and blank hosts skipped, every other host trimmed and appended
+      // in configuration order, duplicates included — and no map host is ever added. A page
+      // without an island keeps its policy byte-identical to HEAD.
+      for (String host : tenant.imageHosts()) {
+        if (host != null && !host.isBlank()) {
+          policy.append(' ').append(host.trim());
+        }
+      }
+      return policy.toString();
+    }
+    // The island path: first-seen deduplication across the image hosts, the tile host and the
+    // stylesheet host (ADR 0081, 2026-12-24 amendment, decision 3: no host source appears twice
+    // within one directive). The first occurrence of a host is appended in order — image hosts
+    // first, then the tile host, then the stylesheet host — and every repeat is skipped.
     Set<String> imgSources = new HashSet<>();
     imgSources.add("'self'");
     for (String host : tenant.imageHosts()) {
-      if (host != null && !host.isBlank()) {
+      if (host != null && !host.isBlank() && imgSources.add(host.trim())) {
         policy.append(' ').append(host.trim());
-        imgSources.add(host.trim());
       }
     }
-    if (interactiveMap && tenant.mapSettings().tileHost() != null) {
+    if (tenant.mapSettings().tileHost() != null
+        && imgSources.add(tenant.mapSettings().tileHost())) {
       policy.append(' ').append(tenant.mapSettings().tileHost());
-      imgSources.add(tenant.mapSettings().tileHost());
     }
-    if (interactiveMap) {
-      String stylesheetHost = hostSource(tenant.mapSettings().stylesheetUrl());
-      if (imgSources.add(stylesheetHost)) {
-        policy.append(' ').append(stylesheetHost);
-      }
+    String stylesheetHost = hostSource(tenant.mapSettings().stylesheetUrl());
+    if (imgSources.add(stylesheetHost)) {
+      policy.append(' ').append(stylesheetHost);
     }
     return policy.toString();
   }

@@ -160,4 +160,91 @@ class ContentSecurityPolicyTest {
                 + " style-src 'self' https://unpkg.com;"
                 + " img-src 'self' https://unpkg.com");
   }
+
+  @Test
+  void anImageHostThatIsAlsoTheTileHostAppearsOnceInImgSrc() {
+    // Island path: the tenant lists its tile host as an image host too — the first-seen
+    // deduplication guards every island append, so the host appears once, at its first position
+    // among the image hosts, and the stylesheet host follows in first-seen order.
+    TenantConfiguration tenant =
+        tenant(List.of(TILE_HOST), mapSettings(TILE_HOST, LIBRARY_URL, STYLESHEET_URL));
+    assertThat(ContentSecurityPolicy.of(tenant, true))
+        .isEqualTo(
+            "default-src 'self'; script-src 'unsafe-inline' https://unpkg.com;"
+                + " style-src 'self' https://unpkg.com;"
+                + " img-src 'self' "
+                + TILE_HOST
+                + " https://unpkg.com");
+  }
+
+  @Test
+  void aRepeatedImageHostAppearsOnceInImgSrc() {
+    // Island path: the tenant's image-host list repeats a host — the first occurrence is
+    // appended, the repeat is skipped, and the tile and stylesheet hosts keep their first-seen
+    // order behind it.
+    TenantConfiguration tenant =
+        tenant(
+            List.of("https://images.example.org", "https://images.example.org"),
+            mapSettings(TILE_HOST, LIBRARY_URL, STYLESHEET_URL));
+    assertThat(ContentSecurityPolicy.of(tenant, true))
+        .isEqualTo(
+            "default-src 'self'; script-src 'unsafe-inline' https://unpkg.com;"
+                + " style-src 'self' https://unpkg.com;"
+                + " img-src 'self' https://images.example.org "
+                + TILE_HOST
+                + " https://unpkg.com");
+  }
+
+  @Test
+  void anIslandPageWithImageHostTileHostAndStylesheetHostAllEqualAppearsOnceInImgSrc() {
+    // Island control: image host = tile host = stylesheet host — the host appears exactly once in
+    // img-src (at its first position, among the image hosts) and once in style-src.
+    TenantConfiguration tenant =
+        tenant(
+            List.of(TILE_HOST),
+            mapSettings(TILE_HOST, LIBRARY_URL, TILE_HOST + "/leaflet/leaflet.css"));
+    assertThat(ContentSecurityPolicy.of(tenant, true))
+        .isEqualTo(
+            "default-src 'self'; script-src 'unsafe-inline' https://unpkg.com;"
+                + " style-src 'self' "
+                + TILE_HOST
+                + "; img-src 'self' "
+                + TILE_HOST);
+  }
+
+  @Test
+  void aPageWithoutAnIslandKeepsItsPolicyByteIdenticalWithATileHostConfigured() {
+    // Non-island control: distinct image hosts and a configured tile host change nothing without
+    // an island — the policy is exactly the one before the no-duplicate guard, on both overloads.
+    TenantConfiguration tenant =
+        tenant(
+            List.of("https://images.example.org", "https://cdn.example.org"),
+            mapSettings(TILE_HOST, LIBRARY_URL, STYLESHEET_URL));
+    String expected =
+        "default-src 'self'; script-src 'unsafe-inline'; img-src 'self'"
+            + " https://images.example.org https://cdn.example.org";
+    assertThat(ContentSecurityPolicy.of(tenant)).isEqualTo(expected);
+    assertThat(ContentSecurityPolicy.of(tenant, false)).isEqualTo(expected);
+  }
+
+  @Test
+  void aPageWithoutAnIslandKeepsTheLegacyDuplicateAndWhitespaceHandling() {
+    // Non-island control: the legacy branch is verbatim — a repeated image host is appended
+    // twice, a padded host is trimmed, a blank host is skipped, and no map host is added, exactly
+    // as on HEAD. (Null hosts cannot reach this code: the tenant configuration copies the list
+    // with List.copyOf, which refuses nulls.)
+    TenantConfiguration tenant =
+        tenant(
+            List.of(
+                "https://images.example.org",
+                "https://images.example.org",
+                "  https://padded.example.org  ",
+                ""),
+            mapSettings(TILE_HOST, LIBRARY_URL, STYLESHEET_URL));
+    String expected =
+        "default-src 'self'; script-src 'unsafe-inline'; img-src 'self'"
+            + " https://images.example.org https://images.example.org https://padded.example.org";
+    assertThat(ContentSecurityPolicy.of(tenant)).isEqualTo(expected);
+    assertThat(ContentSecurityPolicy.of(tenant, false)).isEqualTo(expected);
+  }
 }

@@ -84,6 +84,16 @@ import org.springframework.test.web.servlet.request.RequestPostProcessor;
  * #ISLAND_CSP} pins the exact policy. Pages without an island keep {@link #PLAIN_CSP} and gain no
  * stylesheet link; the focused {@link MapStylesheetIntegrationTest} and {@link
  * ContentSecurityPolicyTest} pin the link presence and absence and the exact directives.
+ *
+ * <p>ADR 0081 (decisions 1 and 4, and the 2026-12-24 amendment, decision 3), with the 2026-12-25
+ * allow-list product decision: the island — and with it the island-only CSP hosts — belongs only to
+ * pages rendered with the ordinary document template. The document endpoint makes that one
+ * eligibility decision after layout selection, so a page whose layout rule selects the compact
+ * template of ADR 0055 keeps the map model null: the third tenant below enables the interactive map
+ * and serves a supported {@code POINT}, but its compact-layout page gets no island, no GeoJSON, no
+ * stylesheet link and {@link #PLAIN_CSP}, byte-identical to a page without a supported geometry.
+ * The full template-case matrix (default, compact, list, custom and other shipped templates) lives
+ * in {@link MapIslandPageEligibilityIntegrationTest}.
  */
 @SpringBootTest(
     classes = InteractiveMapsIntegrationTest.TestApp.class,
@@ -97,6 +107,7 @@ class InteractiveMapsIntegrationTest {
 
   private static final String BASE = "https://maps.example.org";
   private static final String PLAIN_BASE = "https://plain.example.org";
+  private static final String COMPACT_BASE = "https://compact.example.org";
   private static final String DOCUMENT = "/doc/organisatie/42";
   private static final String POLYGON_DOCUMENT = "/doc/organisatie/43";
   private static final String LINE_DOCUMENT = "/doc/organisatie/44";
@@ -301,7 +312,63 @@ class InteractiveMapsIntegrationTest {
               null,
               null,
               null);
-      return new WebAdapterConfiguration(List.of(maps, plain), List.of());
+      // A third tenant with the same interactive map settings as "maps" (enabled, a tile host), but
+      // a layout rule that selects the compact template of ADR 0055 for its document pages. The
+      // island is deliberately not wired on the compact layout (ADR 0081, decision 1), so these
+      // pages must keep the map model null and gain no island-only CSP host.
+      TenantConfiguration compact =
+          new TenantConfiguration(
+              "compact",
+              URI.create(COMPACT_BASE),
+              "compact.example.org",
+              null,
+              List.of(
+                  new EndpointConfiguration(
+                      EndpointConfiguration.Kind.DOCUMENT,
+                      "/doc/{concept}/{id}",
+                      null,
+                      0,
+                      "{base}/id/{concept}/{id}")),
+              null,
+              List.of(),
+              List.of(),
+              TenantConfiguration.DEFAULT_PAGE_SIZE,
+              Map.of(
+                  "ex", "http://example.org/",
+                  "geo", "http://www.opengis.net/ont/geosparql#"),
+              null,
+              null,
+              null,
+              null,
+              null,
+              null,
+              null,
+              null,
+              null,
+              List.of(),
+              null,
+              List.of(),
+              null,
+              new TenantConfiguration.Layouts(
+                  List.of(
+                      new TenantConfiguration.LayoutRule(
+                          "description-compact",
+                          null,
+                          "https://compact\\.example\\.org/id/organisatie/.*"))),
+              null,
+              null,
+              new TenantConfiguration.MapSettings(
+                  TEMPLATE, List.of("ex:geometry"), TILE_HOST, null, true, null),
+              null,
+              null,
+              null,
+              null,
+              null,
+              null,
+              null,
+              null,
+              null);
+      return new WebAdapterConfiguration(List.of(maps, plain, compact), List.of());
     }
 
     @Bean
@@ -697,6 +764,35 @@ class InteractiveMapsIntegrationTest {
         .contains("Bekijk op kaart")
         .contains(POINT)
         .doesNotContain("id=\"map\"")
+        .doesNotContain("map-geojson")
+        .doesNotContain("data-tiles")
+        .doesNotContain(LIBRARY_URL)
+        .doesNotContain(STYLESHEET_URL)
+        .doesNotContain("rel=\"stylesheet\"");
+  }
+
+  @Test
+  void aCompactLayoutPageWithASupportedGeometryGetsNoIslandAndNoIslandCspHosts() throws Exception {
+    // The interactive map is enabled and the resource carries a supported POINT geometry, but the
+    // tenant's layout rule selects the compact template (ADR 0055), which deliberately carries no
+    // island (ADR 0081, decision 1). The one eligibility decision after layout selection keeps the
+    // map model null, so the page gains no island, no GeoJSON, no library or stylesheet link — and
+    // no island-only CSP host (ADR 0081, decision 4, and the 2026-12-24 amendment, decision 3).
+    MvcResult result =
+        mockMvc
+            .perform(
+                get(DOCUMENT).with(serverName("compact.example.org")).header("Accept", "text/html"))
+            .andExpect(status().isOk())
+            .andExpect(content().contentTypeCompatibleWith("text/html"))
+            // The policy is exactly the one of a page without an island, byte-identical.
+            .andExpect(header().string("Content-Security-Policy", PLAIN_CSP))
+            .andReturn();
+    String body = bodyOf(result);
+    // The compact layout was selected, and the geometry value still renders as readable text.
+    assertThat(body).contains("class=\"description-compact\"").contains(POINT);
+    assertThat(body)
+        .doesNotContain("id=\"map\"")
+        .doesNotContain("class=\"map-island\"")
         .doesNotContain("map-geojson")
         .doesNotContain("data-tiles")
         .doesNotContain(LIBRARY_URL)

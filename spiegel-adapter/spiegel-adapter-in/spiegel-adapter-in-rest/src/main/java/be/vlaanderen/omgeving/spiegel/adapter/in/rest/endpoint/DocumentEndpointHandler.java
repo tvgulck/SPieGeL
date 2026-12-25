@@ -824,6 +824,27 @@ public class DocumentEndpointHandler {
     // FR-HTML-12 (step 7a): the page language comes from ?lang=, then Accept-Language, then the
     // tenant's default; it affects rendering only, never the cache key.
     LanguageNegotiator.Selection language = languageNegotiator.negotiate(request, tenant);
+    // Feature 028 (FR-HTML-03): the tenant's layout rules give a kind of resource or a URI
+    // pattern its own page layout — the first matching rule selects the template; a list page
+    // keeps the default template. The selection happens BEFORE the view is built, because it
+    // feeds the one page-eligibility decision for the interactive map island of feature 053
+    // (ADR 0081, decisions 1 and 4, and the 2026-12-24 amendment, decision 3).
+    //
+    // 2026-12-25 product decision (allow-list, fail-closed; ADR 0081 amendment of 2026-12-25):
+    // ONLY the ordinary document template {@link PageLayouts#DEFAULT_TEMPLATE} may build the map
+    // model, render the island and receive the island-only Content-Security-Policy hosts. List
+    // pages, the shipped compact layout of ADR 0055, every other shipped template and every
+    // tenant-supplied custom template get no map model and no island CSP — unknown and custom
+    // templates fail closed to no-island. A future explicit capability contract may add templates
+    // later; it is deliberately not built now. Those denied pages keep the map model null, so
+    // their policy and body stay byte-identical to a page without a supported geometry. HtmlView
+    // additionally enforces the non-list invariant itself, so no caller can produce an island on
+    // a list page.
+    String template =
+        HydraListPage.isListPage(model)
+            ? PageLayouts.DEFAULT_TEMPLATE
+            : PageLayouts.selectTemplate(tenant.layouts(), model, rootUri, tenant.prefixes());
+    boolean mapIslandEligible = list == null && PageLayouts.DEFAULT_TEMPLATE.equals(template);
     Map<String, Object> view =
         HtmlView.of(
             model,
@@ -848,7 +869,12 @@ public class DocumentEndpointHandler {
             // successor link points at the successor's document URL, mapped with this endpoint's
             // URI and path templates like a move's Location (FR-URI-08, ADR 0038), then with the
             // other endpoints of the tenant in configuration order.
-            this::successorDocumentUrl);
+            this::successorDocumentUrl,
+            // ADR 0081, decisions 1 and 4, and the 2026-12-24 amendment, decision 3, with the
+            // 2026-12-25 allow-list product decision: the island pre-pass runs only when this one
+            // eligibility decision admits it (a non-list page rendered with the ordinary document
+            // template) — and HtmlView additionally enforces the non-list invariant itself.
+            mapIslandEligible);
     // Feature 023 (FR-HTML-05): the inverse-relations block of a document page.
     view.put("inverseRelations", inverseRelations);
     // Feature 041 (FR-HTML-05): the search form of a list page — the current keyword in the
@@ -911,13 +937,8 @@ public class DocumentEndpointHandler {
     // resource is an article, a list page a website.
     HtmlEmbed.enrichFindability(
         view, model, request, rootUri, tenant, listQuery == null ? "article" : "website");
-    // Feature 028 (FR-HTML-03): the tenant's layout rules give a kind of resource or a URI
-    // pattern its own page layout — the first matching rule selects the template; a list page
-    // keeps the default template.
-    String template =
-        HydraListPage.isListPage(model)
-            ? PageLayouts.DEFAULT_TEMPLATE
-            : PageLayouts.selectTemplate(tenant.layouts(), model, rootUri, tenant.prefixes());
+    // Feature 028 (FR-HTML-03): the template was selected before the view was built, together
+    // with the island-eligibility decision it feeds (see above).
     String html = templateEngine.process(template, new Context(Locale.ENGLISH, view));
     // Feature 036 (FR-HTML-13): the Link header of the HTML response also carries an alternate
     // per matching distribution rule with a media type.
@@ -940,6 +961,12 @@ public class DocumentEndpointHandler {
             // host in script-src, the tile host in img-src and — since the 2026-12-24
             // marker-stylesheet/CSP amendment — the pinned stylesheet host in style-src and
             // img-src (the marker images resolve relative to the CSS URL), only on that page.
+            // The island keys are non-null exactly when the one eligibility decision above
+            // admitted the island pre-pass and it found a supported geometry, so a page that
+            // renders no island — no geometry, a degraded geometry, a disabled tenant, a list
+            // page, or any template other than the ordinary document template (the 2026-12-25
+            // allow-list decision: compact, other shipped and custom templates fail closed) —
+            // keeps its policy byte-identical.
             .header(
                 "Content-Security-Policy",
                 ContentSecurityPolicy.of(tenant, view.get("mapGeoJson") != null))

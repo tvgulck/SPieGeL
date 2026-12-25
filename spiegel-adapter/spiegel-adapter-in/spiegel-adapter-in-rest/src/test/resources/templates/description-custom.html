@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<!-- Test-only tenant-supplied custom layout (template name 'description-custom'): the marker of
+     this layout is the class "description-custom" on the table. It renders no map island and
+     references no map model key. The map page-eligibility tests use it to pin that a
+     tenant-supplied custom template fails closed to no island under the approved 2026-12-25
+     allow-list reading: only the ordinary description template is island-capable for now, and
+     custom or other templates get no map model and no island CSP unless a future explicit
+     capability contract adds them. This comment is prototype-only: it never reaches the
+     rendered page. -->
+<html th:attr="lang=${pageLang}" xmlns:th="http://www.thymeleaf.org">
+<head>
+  <meta charset="utf-8">
+  <title th:text="${title}">Resource</title>
+  <link rel="canonical" th:attr="href=${canonicalUri}">
+</head>
+<body th:attr="about=${subjectUri}">
+  <main id="main-content">
+    <h1 th:text="${title}">Resource</h1>
+    <table class="description-custom">
+      <tbody>
+        <tr th:each="row : ${rows}">
+          <th scope="row" th:text="${row.predicate}">predicate</th>
+          <td><span th:each="value : ${row.values}" th:text="${value.text}">value</span></td>
+        </tr>
+      </tbody>
+    </table>
+  </main>
+</body>
+</html>

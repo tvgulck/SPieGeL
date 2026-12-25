@@ -508,13 +508,19 @@ spiegel:
       #   comunica-version: "5.2.0"
       #   script-url: "https://data.example.org/comunica/comunica-browser.js"
       # Interactive map (feature 053, FR-HTML-06 phase 1, ADR 0081; marker-stylesheet/CSP
-      # amendment of 2026-12-24): when interactive-enabled is true, the HTML document page of a
-      # resource that carries a geometry value shows an interactive map island next to the map
-      # viewer link — the geometry embedded in the page as GeoJSON derived from its WKT literal
-      # (POINT and POLYGON in phase 1; other WKT forms keep the link only), rendered in the
+      # amendment of 2026-12-24; allow-list and operator pin contract of 2026-12-25): when
+      # interactive-enabled is true, the HTML document page of a resource that carries a geometry
+      # value shows an interactive map island next to the map viewer link — only on pages rendered
+      # with the ordinary description template (2026-12-25 allow-list decision: list pages, the
+      # compact layout, other shipped templates and custom templates get no island and no
+      # island-only CSP hosts) — the geometry embedded in the page as GeoJSON derived from its WKT
+      # literal (POINT and POLYGON in phase 1; other WKT forms keep the link only), rendered in the
       # visitor's browser with a map library loaded from the pinned library-url (default
-      # https://unpkg.com/leaflet@1.9.4/dist/leaflet.js; an unpinned or non-https URL fails the
-      # boot) and the library's stylesheet loaded from the pinned stylesheet-url (default
+      # https://unpkg.com/leaflet@1.9.4/dist/leaflet.js; a moving "latest", non-https or malformed
+      # URL fails the boot, while an unversioned https URL is allowed: under the 2026-12-25
+      # operator pin contract the configured absolute https URL with host IS the approved pin and
+      # the operator chooses the immutable artifact) and the library's stylesheet loaded from the
+      # pinned stylesheet-url (default
       # https://unpkg.com/leaflet@1.9.4/dist/leaflet.css; the same validation). The stylesheet
       # positions the tiles and the markers, and Leaflet resolves its marker images relative to
       # the CSS URL, so the stylesheet host joins the page's Content-Security-Policy in style-src
