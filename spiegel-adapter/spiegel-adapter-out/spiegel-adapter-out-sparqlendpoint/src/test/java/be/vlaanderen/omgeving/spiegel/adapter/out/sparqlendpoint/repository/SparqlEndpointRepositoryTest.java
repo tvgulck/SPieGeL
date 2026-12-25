@@ -594,6 +594,53 @@ class SparqlEndpointRepositoryTest {
         .isNotInstanceOf(InvalidQueryBindingException.class);
   }
 
+  @Test
+  void aRequestValueThatBreaksTheQueryParseIsReportedAsAnInvalidQueryBinding() {
+    // ADR 0115 residual, closed: a request value the injection guard does not refuse — a space
+    // bound as an IRI — is substituted into the template text and breaks the parse. The template
+    // re-parsed with safe placeholder bindings of the same term kinds parses, so the request
+    // values necessarily caused the failure: a client error (InvalidQueryBindingException, answered
+    // 400 invalid-request at the web layer), not an untranslated QueryParseException answered 500.
+    // Red-first: before the parse attribution this surfaced as the raw QueryParseException.
+    QueryCatalog catalog =
+        (resource, profile) -> List.of("CONSTRUCT { ?concept ?p ?o } WHERE { ?concept ?p ?o }");
+    SparqlEndpointRepository repository =
+        new SparqlEndpointRepository(
+            URI.create("http://127.0.0.1:1/sparql"), null, catalog, Duration.ofSeconds(1));
+    SpResource resource = listResource(Map.of("concept", "https://data.example.org/id/foo bar"));
+
+    assertThatThrownBy(
+            () ->
+                repository.findByResource(
+                    UserContext.of("test", Set.of()), resource, new Profile("describe")))
+        .isInstanceOf(InvalidQueryBindingException.class)
+        .hasCauseInstanceOf(QueryParseException.class);
+  }
+
+  @Test
+  void aMalformedServerTemplateKeepsTheServerErrorEvenWhenARequestValueIsAlsoDirty() {
+    // Preservation for the parse attribution: the template does not parse even with safe
+    // placeholder bindings, so the template itself is misconfigured and the original
+    // QueryParseException propagates as a server error — no parse failure is blanket-mapped to a
+    // client error, also not when a request value is dirty at the same time.
+    QueryCatalog malformedTemplate =
+        (resource, profile) -> List.of("CONSTRUCT { ?concept ?p } WHERE { ??? }");
+    SparqlEndpointRepository repository =
+        new SparqlEndpointRepository(
+            URI.create("http://127.0.0.1:1/sparql"),
+            null,
+            malformedTemplate,
+            Duration.ofSeconds(1));
+    SpResource resource = listResource(Map.of("concept", "https://data.example.org/id/foo bar"));
+
+    assertThatThrownBy(
+            () ->
+                repository.findByResource(
+                    UserContext.of("test", Set.of()), resource, new Profile("describe")))
+        .isInstanceOf(QueryParseException.class)
+        .isNotInstanceOf(InvalidQueryBindingException.class);
+  }
+
   /**
    * A query-collection page query (feature 087) with the filter variable, the {@code ORDER BY
    * ?sort} placeholder and the paging window, modelled on the shipped list templates: the inner

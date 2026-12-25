@@ -31,8 +31,10 @@ import org.apache.jena.query.ParameterizedSparqlString;
 import org.apache.jena.query.Query;
 import org.apache.jena.query.QueryExecution;
 import org.apache.jena.query.QueryFactory;
+import org.apache.jena.query.QueryParseException;
 import org.apache.jena.query.QuerySolutionMap;
 import org.apache.jena.query.Syntax;
+import org.apache.jena.rdf.model.Literal;
 import org.apache.jena.rdf.model.Model;
 import org.apache.jena.rdf.model.ModelFactory;
 import org.apache.jena.rdf.model.RDFNode;
@@ -372,7 +374,7 @@ public class SparqlEndpointRepository implements ResourceRepository {
       throw new InvalidQueryBindingException(
           "A value of the request could not be bound into the query.", e);
     }
-    Query parsedQuery = QueryFactory.create(substituted, Syntax.syntaxARQ);
+    Query parsedQuery = parseAttributed(query, bindings, substituted);
     executeConstructTriplesQuery(parsedQuery, new QuerySolutionMap(), accessLevel, capture);
   }
 
@@ -456,7 +458,7 @@ public class SparqlEndpointRepository implements ResourceRepository {
       throw new InvalidQueryBindingException(
           "A value of the request could not be bound into the query.", e);
     }
-    Query parsedQuery = QueryFactory.create(substituted, Syntax.syntaxARQ);
+    Query parsedQuery = parseAttributed(query, bindings, substituted);
     return executeConstructQuery(parsedQuery, new QuerySolutionMap(), accessLevel);
   }
 
@@ -478,6 +480,74 @@ public class SparqlEndpointRepository implements ResourceRepository {
     String substituted = substituteWindowVariables(query, bindings);
     substituted = substituteSortVariable(substituted, bindings);
     return new ParameterizedSparqlString(substituted, termBindingsOf(bindings)).toString();
+  }
+
+  /**
+   * Parses the substituted query template, attributing a parse failure to its cause (ADR 0115
+   * residual): the bindings are substituted into the template text before parsing, so a request
+   * value the injection guard does not refuse — a space bound as an IRI, for example — can still
+   * break the parse and previously surfaced as an untranslated {@link QueryParseException} answered
+   * with a 500. The attribution mirrors the handler-side URI guards of feature 087 follow-up A5:
+   * when the template re-parsed with safe placeholder bindings of the same term kinds parses, the
+   * template is well-formed and the request values necessarily caused the failure — a client error,
+   * translated to {@link InvalidQueryBindingException} (400 invalid-request), and the query is
+   * never run. When the skeleton itself does not parse, the server-side template is misconfigured
+   * and the original {@link QueryParseException} propagates as a server error (500); no parse
+   * failure is blanket-mapped to a client error.
+   */
+  private static Query parseAttributed(
+      String template, QuerySolutionMap bindings, String substituted) {
+    try {
+      return QueryFactory.create(substituted, Syntax.syntaxARQ);
+    } catch (QueryParseException e) {
+      if (parsesWithSafeBindings(template, bindings)) {
+        throw new InvalidQueryBindingException(
+            "A value of the request could not be bound into the query.", e);
+      }
+      throw e;
+    }
+  }
+
+  /** Whether the template parses once every binding is replaced by a safe placeholder term. */
+  private static boolean parsesWithSafeBindings(String template, QuerySolutionMap bindings) {
+    try {
+      QueryFactory.create(substituteBindings(template, safeBindingsOf(bindings)), Syntax.syntaxARQ);
+      return true;
+    } catch (RuntimeException e) {
+      return false;
+    }
+  }
+
+  /**
+   * The safe placeholder bindings of the attribution skeleton: every binding replaced by a term of
+   * the same kind that cannot break query parsing — an IRI by a placeholder IRI, a literal by a
+   * literal with the same datatype, the numeric window variables by the integer 1 (they are
+   * substituted into the text as bare integers) and the reserved {@code sort} clause by a
+   * shape-matching clause text.
+   */
+  private static QuerySolutionMap safeBindingsOf(QuerySolutionMap bindings) {
+    QuerySolutionMap safe = new QuerySolutionMap();
+    Iterator<String> names = bindings.varNames();
+    while (names.hasNext()) {
+      String name = names.next();
+      RDFNode node = bindings.get(name);
+      if (node == null) {
+        continue;
+      }
+      if (node.isLiteral()) {
+        Literal literal = node.asLiteral();
+        if (SORT_VARIABLE.equals(name)) {
+          safe.add(name, ResourceFactory.createPlainLiteral("?x"));
+        } else if (WINDOW_VARIABLES.contains(name)) {
+          safe.add(name, ResourceFactory.createTypedLiteral(1L));
+        } else {
+          safe.add(name, ResourceFactory.createTypedLiteral("placeholder", literal.getDatatype()));
+        }
+      } else {
+        safe.add(name, ResourceFactory.createResource("https://example.org/placeholder"));
+      }
+    }
+    return safe;
   }
 
   /**
