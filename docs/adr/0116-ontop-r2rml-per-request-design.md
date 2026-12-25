@@ -10,15 +10,15 @@
 > reachability rule over the configured endpoints (work item A option B — the "full single-level
 > rule" label is qualified: it is the configured-endpoint rule WITH the recorded residuals of
 > readings 3–4, not residual-free). **Open residuals remain and are recorded, not closed:** the
-> PUBLIC non-endpoint query paths (front page, events, sitemap, thesaurus, portal,
+> PUBLIC query paths (front page, events, sitemap, thesaurus, portal,
 > dataset-description statistics) are explicitly deferred and not counted by the validator
 > (work-item-A option-B amendment, deliberate reading 3, "Residual, recorded not fixed" — lines
-> 246-257 of this ADR before this header, lines 279-296 in the current file); the all-level search
+> 246-257 of this ADR before this header, lines 279-300 in the current file); the all-level search
 > count is a conservative
 > over-approximation (deliberate reading 4, still open and product-gated). The cross-source fan-out
 > omission recorded in reading 4 is **historical**: the validator now counts configured SPARQL
 > sources named by `search-settings.sources` like the primary source and skips unconfigured and
-> non-SPARQL sources (matching `ApplicationConfig:911-926`) — implemented in this increment, with
+> non-SPARQL sources (matching `ApplicationConfig.crossSourceSearchServices`) — implemented in this increment, with
 > parent integration evidence in the current verification entry below. Relaxing the search count and adding the
 > deferred paths remain product decisions. Statements below that describe unimplemented, gated or
 > decision-needed state are marked as state at writing time; the decision text and amendment history
@@ -277,15 +277,19 @@ force next to this one, and undeclared `graph-permissions` never fires either ru
    cross-tenant sharing of one source by the same level name is a separate concern, not smuggled
    in here.
 3. **Residual, recorded not fixed (wording corrected 2026-12-25; path list completed
-   2026-12-25):** query-executing features that
-   are not endpoint-driven — the dataset-description (void) statistics (`DatasetStatistics`),
+   2026-12-25):** the deferred PUBLIC query paths —
+   the dataset-description (void) statistics (`DatasetStatistics`),
    sitemap (`SitemapHandler`), portal (`PortalEndpointHandler`), front-page blocks
    (`PageEndpointHandler`), events (`EventsEndpointHandler`) and thesaurus
    (`ThesaurusHierarchy`) — are not counted by the rule. The original wording said they run on
    the tenant's default source "with the requesting caller's context"; the code shows they
    execute as **anonymous/public** — `UserContext.of("anonymous", Set.of())`, the public access
-   level — on the tenant's default source (the front-page blocks on the page endpoint's own
-   source). **These paths sit outside the validator's reachability count and can combine with the
+   level — on the tenant's default source, except the front-page blocks and the events query,
+   which run on their endpoint's own data source first, falling back to the tenant default
+   when the endpoint names none (`EndpointRouteRegistrar.registerPage`/`registerEvents`); sitemap,
+   portal, statistics and thesaurus (the hierarchy via the document endpoint's registration)
+   use the default alone. **These paths sit outside the validator's reachability count and
+   can combine with the
    counted routes to share one source across levels**: a source reached by exactly one level
    through the counted endpoint routes can still be reached by PUBLIC through these uncounted
    paths at runtime, so passing validation is not proof of single-level exclusivity (see the
@@ -308,16 +312,19 @@ force next to this one, and undeclared `graph-permissions` never fires either ru
    counts configured SPARQL sources named by `search-settings.sources` like the primary source —
    each is counted for all of the tenant's levels exactly like the search endpoint's own source —
    while unconfigured and non-SPARQL sources are skipped and count for nothing, matching the
-   runtime wiring of `ApplicationConfig:911-926`. Adding the still-deferred public paths
-   (reading 3) to the count remains a product decision, not made here.
+   runtime wiring of `ApplicationConfig.crossSourceSearchServices`. Adding the still-deferred
+   public paths (reading 3) to the count remains a product decision, not made here.
 
-**Operator warning (2026-12-25).** The PUBLIC non-endpoint paths — front page
+**Operator warning (2026-12-25).** The PUBLIC query paths — front page
 (`PageEndpointHandler`), events (`EventsEndpointHandler`), sitemap (`SitemapHandler`), thesaurus
 (`ThesaurusHierarchy`), portal (`PortalEndpointHandler`) and dataset-description statistics
-(`DatasetStatistics`) — execute as anonymous/public on the tenant's default source (the front-page
-blocks on the page endpoint's own source) and are explicitly deferred by the recorded residual
+(`DatasetStatistics`) — execute as anonymous/public: the front-page blocks and the events query
+run on their endpoint's own data source first, falling back to the tenant default when the
+endpoint names none (`EndpointRouteRegistrar.registerPage`/`registerEvents`), while sitemap,
+thesaurus, portal and statistics run on the tenant's default source alone (the hierarchy via
+the document endpoint's registration) — and are explicitly deferred by the recorded residual
 above (deliberate reading 3; lines 246-257 of this ADR before the 2026-12-25 status header,
-lines 279-296 in the current file) and **not counted** by
+lines 279-300 in the current file) and **not counted** by
 `validateGraphPermissionsReachability`. A configuration that passes the validator — including a
 valid per-level `data-sources-per-level` mapping — can therefore still share one source across
 levels through these paths: a passing validation is not proof of single-level exclusivity. The
@@ -331,7 +338,7 @@ source, acceptance when each level resolves to its own source, refusal via a sha
 endpoint, and a pin that undeclared `graph-permissions` never fires. Full reactor: 1.617 tests,
 0 failures at that amendment. With this increment the three design steps of the tech-ontop design
 analysis are implemented; its section 6 records the status. The residuals recorded at this
-amendment — the uncounted PUBLIC non-endpoint paths (deliberate reading 3) and the conservative
+amendment — the uncounted PUBLIC query paths (deliberate reading 3) and the conservative
 all-level search count (deliberate reading 4) — remain open and product-gated; the fan-out
 omission also recorded in reading 4 was historical and is addressed by the change implemented in
 this increment, described there.
@@ -349,7 +356,7 @@ working tree:** full offline reactor BUILD SUCCESS in 01:03 — 1,780 tests, 0 f
 `DocumentListEmissionOrderIntegrationTest` 8/8, all zero failures/errors. Independent Ontop
 reviewer turn3 reported NO BLOCKERS. Supplementary worker evidence, not a substitute for the
 parent runs: a direct config-package run of 200/200 tests and a red-on-HEAD check failing exactly
-on the new regression test. The deferred PUBLIC non-endpoint paths (reading 3) and the SEARCH
+on the new regression test. The deferred PUBLIC query paths (reading 3) and the SEARCH
 all-level over-approximation (reading 4) remain explicitly open and product-gated; they are not
 claimed fixed.
 

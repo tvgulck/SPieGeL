@@ -322,10 +322,18 @@ record change, no validator kind-list change — exactly ADR 0116, decision 1.
   probe/monitoring, limitations).
 
 **Explicitly open (later phases, not cells of this matrix):** none of the phases named here remains
-open — see the implementation note below. The only recorded residual is the counting of
-non-endpoint-driven query paths (void statistics, sitemap, portal, examples) in the single-level
-rule, documented in the ADR 0116 amendment. Navigation entries (`mkdocs.yml`, `docs/adr/README.md`)
-stay with central integration.
+open — see the implementation note below. The recorded residuals of the configured-endpoint
+single-level rule are documented in the ADR 0116 amendment (current-status header, deliberate
+readings 3–4): the PUBLIC query paths — front page, events, sitemap, thesaurus,
+portal and dataset-description (void) statistics — are explicitly deferred and not counted (the
+front-page blocks and the events query run on their endpoint's own data source first, else the
+tenant default; sitemap, portal, statistics and thesaurus run on the tenant default alone), and
+the all-level search count remains a conservative over-approximation, still open and product-gated;
+adding the deferred paths and relaxing the search count remain product decisions. Example queries
+are not a separate residual path — the editor opens them on the already-counted `/sparql` endpoint
+— and the cross-source fan-out omission is historical: configured SPARQL sources named by
+`search-settings.sources` are now counted like the primary search source. Navigation entries
+(`mkdocs.yml`, `docs/adr/README.md`) stay with central integration.
 
 ## Implementation note (tech-ontop follow-up, work items A and B)
 
@@ -338,7 +346,15 @@ Two of the later phases named above are now implemented, on branch
   or more levels (option A), and — since the per-level routing increment — also when two or more
   access levels reach the source through the configured endpoints: document and collection
   routing per level, and sparql and search endpoints for every level with credential fallback
-  (option B, `validateGraphPermissionsReachability`).
+  (option B, `validateGraphPermissionsReachability`). Since the cross-source search increment the
+  count also covers every configured SPARQL source named by the tenant's `search-settings.sources`,
+  counted like the search endpoint's own source, with unconfigured and non-SPARQL names skipped
+  (`ApplicationConfig.crossSourceSearchServices`). The recorded residuals stay open and
+  product-gated — the deferred PUBLIC query paths (endpoint-first for the front-page blocks
+  and the events query, tenant-default alone for sitemap, portal, dataset-description statistics
+  and thesaurus) and the conservative all-level search count — see the status paragraph above and
+  ADR 0116 readings 3–4; adding the deferred paths and relaxing the search count remain product
+  decisions.
 - **Per-level data-source routing (work item B, option 2, ADR 0116 decision 2).** A document or
   collection endpoint may declare `data-sources-per-level` (access-level name to data-source
   name); `RoutingResourceRepository` selects the repository by the caller's `UserContext`
@@ -347,8 +363,9 @@ Two of the later phases named above are now implemented, on branch
   already carried the access level (ADR 0020), so no cache change was needed. The validator
   enforces known level names, configured sources, document/collection kinds only, no duplicate
   normalized levels, and that every level of the tenant resolves to a source; the boot fails on
-  an unconfigured per-level source. Verified by `RoutingResourceRepositoryTest`,
+  an unconfigured per-level source. At that increment, verified by `RoutingResourceRepositoryTest`,
   `ApplicationConfigRoutingTest`, `ConfigurationValidatorTest` and
-  `EndpointPropertiesPerLevelBindingTest`; full reactor 1.612 tests, 0 failures. The amendment of
+  `EndpointPropertiesPerLevelBindingTest`; full reactor 1.612 tests, 0 failures *(evidence at the
+  per-level-routing increment only; later increments changed the total)*. The amendment of
   [ADR 0116](../../adr/0116-ontop-r2rml-per-request-design.md) records the deliberate readings,
   including the `@ConstructorBinding` rule for records that gain a convenience constructor.

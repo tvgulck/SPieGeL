@@ -196,13 +196,15 @@ public class ConfigurationValidator {
    * SPARQL data source is queried on its own URL with its own credentials, and a named source that
    * is not a configured SPARQL data source is skipped at boot and counts for nothing here. The
    * conservative option-A rule (explicit {@code level-credential-keys} for several levels) stays in
-   * force next to this one; undeclared {@code graph-permissions} never fires here. Query-executing
-   * features that are not endpoint-driven actually run anonymously at the public level on the
-   * tenant's default source and are not counted (the dataset-description statistics, the front-page
-   * blocks and the portal catalogue query); the example queries run through the already-counted
-   * {@code /sparql} endpoint. Explicitly deferred to separate product scope, and therefore not
-   * counted either: the public page, events, sitemap and thesaurus paths, which likewise run
-   * anonymously at the public level.
+   * force next to this one; undeclared {@code graph-permissions} never fires here. Six further
+   * query paths form a recorded residual: all run anonymously at the public level, all are
+   * explicitly deferred to separate product scope and not counted — the front-page blocks and the
+   * events query on their endpoint's own data source first and on the tenant's default only when
+   * the endpoint names none ({@code EndpointRouteRegistrar.registerPage} and {@code
+   * registerEvents}), and the sitemap, portal catalogue, dataset-description statistics and
+   * thesaurus paths on the tenant's default source alone, the hierarchy through the document
+   * endpoint's registration. Adding these deferred PUBLIC query paths to the count remains a
+   * product decision. Example queries run through the already-counted {@code /sparql} endpoint.
    */
   private static void validateGraphPermissionsReachability(
       Map<String, DataSourceProperties> dataSources,

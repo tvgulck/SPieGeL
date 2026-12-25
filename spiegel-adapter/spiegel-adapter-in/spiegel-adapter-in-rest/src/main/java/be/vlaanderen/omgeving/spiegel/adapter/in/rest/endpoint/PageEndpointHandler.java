@@ -39,10 +39,11 @@ import org.thymeleaf.spring6.SpringTemplateEngine;
  * title, description and licence (from the dataset metadata, feature 006), links to the dataset
  * description, the SPARQL endpoints and the document scheme, the tenant's example queries (feature
  * 014) and the discovered content blocks (FR-HTML-09, feature 015): each block's configured query
- * runs at the public access level on the tenant's data source, bounded by its limit, cached for the
- * boot; empty blocks are not shown and a failed block shows a note while the other blocks still
- * render. In an RDF format the page serves the same dataset description as {@code
- * /.well-known/void}. The page language is negotiated like any HTML page (feature 012).
+ * runs at the public access level on the endpoint's data source (endpoint override, otherwise the
+ * tenant default), bounded by its limit, cached for the boot; empty blocks are not shown and a
+ * failed block shows a note while the other blocks still render. In an RDF format the page serves
+ * the same dataset description as {@code /.well-known/void}. The page language is negotiated like
+ * any HTML page (feature 012).
  *
  * <p>FR-META-02 (feature 092, ADR 0120 decision 5; product-owner approval of 2026-12-25): the page
  * is default-facing, so the HTML answer composes the tenant default licence as exactly one {@code
@@ -321,11 +322,11 @@ public class PageEndpointHandler implements AutoCloseable {
   }
 
   /**
-   * Runs the tenant's front-page blocks (FR-HTML-09) at the public access level on the tenant's
-   * data source, bounded by each block's limit and cached for the boot. A block that fails is
-   * reported as failed; the others still render. Without a data source every block is empty.
-   * Package-private so a test can drive the serving path directly with a manual clock (feature
-   * 059).
+   * Runs the tenant's front-page blocks (FR-HTML-09) at the public access level on the endpoint's
+   * data source (endpoint override, otherwise the tenant default), bounded by each block's limit
+   * and cached for the boot. A block that fails is reported as failed; the others still render.
+   * Without an endpoint or default data source every block is reported as failed. Package-private
+   * so a test can drive the serving path directly with a manual clock (feature 059).
    */
   List<Map<String, Object>> blocksOf() {
     List<Map<String, Object>> blocks = new ArrayList<>();

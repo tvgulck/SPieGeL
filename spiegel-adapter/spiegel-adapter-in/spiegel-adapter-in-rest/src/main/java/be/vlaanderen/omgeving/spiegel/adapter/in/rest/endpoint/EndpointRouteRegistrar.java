@@ -436,8 +436,9 @@ public class EndpointRouteRegistrar implements SmartInitializingSingleton {
   }
 
   private void registerDocument(TenantConfiguration tenant, EndpointConfiguration endpoint) {
-    // Feature 030 (FR-HTML-05): the thesaurus hierarchy of concept scheme pages runs on the
-    // tenant's default data source, like the front-page blocks; without one no section is shown.
+    // Feature 030 (FR-HTML-05): the thesaurus hierarchy of concept scheme pages uses only the
+    // tenant's default data source; page blocks and events instead honour an endpoint override.
+    // Without a default source no section is shown.
     DataSourceBinding binding =
         tenant.defaultDataSource() != null ? dataSources.get(tenant.defaultDataSource()) : null;
     DocumentEndpointHandler handler =

@@ -7,14 +7,14 @@ item B option 2 (per-level routing through `data-sources-per-level`) and work it
 (the single-level reachability rule over the configured endpoints — the "full single-level rule"
 label qualified: with recorded residuals, not residual-free — `validateGraphPermissionsReachability`) — recorded in the amendments
 of [ADR 0116](../../adr/0116-ontop-r2rml-per-request-design.md); the product decisions of §4 are
-settled by those implementations. **Implementation is not residual-free:** the PUBLIC non-endpoint
+settled by those implementations. **Implementation is not residual-free:** the PUBLIC
 query paths (front page, events, sitemap, thesaurus, portal, void statistics) are explicitly
 deferred and not counted, and the all-level search count is a conservative over-approximation —
 both still open and product-gated. The cross-source fan-out omission is **historical**: the
 validator now counts configured SPARQL sources named by
 `search-settings.sources` like the primary source and skips unconfigured and non-SPARQL sources
-(matching `ApplicationConfig:911-926`) — implemented in this increment with parent integration
-evidence — see §6 and the ADR 0116
+(matching `ApplicationConfig.crossSourceSearchServices`) — implemented in this increment with
+parent integration evidence — see §6 and the ADR 0116
 work-item-A option-B amendment (deliberate readings 3–4 and the operator warning). Two §1
 statements are specifically overtaken:
 `DataSourceProperties` has since gained the appended `graphPermissions` component (work item A
@@ -92,7 +92,8 @@ Each step is a separate coherent increment with its own tests, ADR 0116/spec 088
   `RouteTargets` in `RoutingResourceRepository` with level-aware selection and default fallback,
   boot-time and validator enforcement, commented `application.yml` example, and tests
   (`RoutingResourceRepositoryTest`, `ApplicationConfigRoutingTest`, `ConfigurationValidatorTest`,
-  `EndpointPropertiesPerLevelBindingTest`). Full reactor 1.612 tests, 0 failures. Deliberate
+  `EndpointPropertiesPerLevelBindingTest`). Full reactor 1.612 tests, 0 failures *(evidence at the
+  per-level-routing increment only; later increments changed the total)*. Deliberate
   readings — mandatory default source, normalized level keys, cache safety via the existing
   `CacheKey.accessLevel`, and the `@ConstructorBinding` rule for records with convenience
   constructors — are recorded in the amendment of
@@ -105,12 +106,12 @@ Each step is a separate coherent increment with its own tests, ADR 0116/spec 088
   with credential fallback), with the default endpoint set applied when a tenant configures none.
   Five validator tests; full reactor 1.617 tests, 0 failures *(evidence at the option-B amendment
   of 2026-12-25 only, not current)*. Deliberate readings — the sparql and
-  search paths count, levels are distinct names unioned over tenants, and the non-endpoint-driven
+  search paths count, levels are distinct names unioned over tenants, and the deferred PUBLIC
   query paths (void statistics, sitemap, portal, front page, events, thesaurus) are a recorded
   residual, while example queries use the counted `/sparql` endpoint — are in the
   amendment of [ADR 0116](../../adr/0116-ontop-r2rml-per-request-design.md). The three design
   steps are implemented; the analysis is **not residual-free**. Recorded residuals (ADR 0116,
-  work-item-A option-B amendment, deliberate readings 3–4): the PUBLIC non-endpoint query paths —
+  work-item-A option-B amendment, deliberate readings 3–4): the PUBLIC query paths —
   front page, events, sitemap, thesaurus, portal, void statistics — run anonymous/public
   (`UserContext.of("anonymous", Set.of())`) and are explicitly deferred and not counted — they can
   combine with counted routes to share a source across levels; the
@@ -120,7 +121,7 @@ Each step is a separate coherent increment with its own tests, ADR 0116/spec 088
   sources (`searchSettings.sources`, FR-SRCH-02, feature 054) were omitted from the count.)*
   **Current status (implemented in this increment; parent evidence below):** the validator now
   counts configured SPARQL sources named by `search-settings.sources` like the primary source, and
-  skips unconfigured and non-SPARQL sources, matching `ApplicationConfig:911-926`.
+  skips unconfigured and non-SPARQL sources, matching `ApplicationConfig.crossSourceSearchServices`.
   **Operator warning:** a valid per-level configuration can still share a source across
   levels through the deferred paths — passing the validator is not proof of single-level
   exclusivity. Relaxing the search count and adding the deferred paths remain product decisions;
