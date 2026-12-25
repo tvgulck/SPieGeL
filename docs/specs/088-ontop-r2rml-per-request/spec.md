@@ -321,20 +321,24 @@ record change, no validator kind-list change — exactly ADR 0116, decision 1.
   document `docs/how-to/ontop-source.md` (two credential hops, one endpoint per level,
   probe/monitoring, limitations).
 
-**Explicitly open (later phases, not cells of this matrix):** the full single-level rule of ADR
-0011, decisions 6–7 in its option-B form (work item A of the design analysis) — see the
-implementation note below for what has since been implemented. Navigation entries (`mkdocs.yml`,
-`docs/adr/README.md`) stay with central integration.
+**Explicitly open (later phases, not cells of this matrix):** none of the phases named here remains
+open — see the implementation note below. The only recorded residual is the counting of
+non-endpoint-driven query paths (void statistics, sitemap, portal, examples) in the single-level
+rule, documented in the ADR 0116 amendment. Navigation entries (`mkdocs.yml`, `docs/adr/README.md`)
+stay with central integration.
 
 ## Implementation note (tech-ontop follow-up, work items A and B)
 
 Two of the later phases named above are now implemented, on branch
 `001-dereference-resource-as-rdf`:
 
-- **The graph-permissions declaration (work item A, option A).** `DataSourceProperties` carries
-  the appended `graphPermissions` component (absent = undeclared = today's behaviour) and the
-  validator refuses `graph-permissions: false` together with `level-credential-keys` for two or
-  more levels. The credential-fallback case (option B) remains open.
+- **The graph-permissions declaration (work item A, options A and B).** `DataSourceProperties`
+  carries the appended `graphPermissions` component (absent = undeclared = today's behaviour).
+  The validator refuses `graph-permissions: false` together with `level-credential-keys` for two
+  or more levels (option A), and — since the per-level routing increment — also when two or more
+  access levels reach the source through the configured endpoints: document and collection
+  routing per level, and sparql and search endpoints for every level with credential fallback
+  (option B, `validateGraphPermissionsReachability`).
 - **Per-level data-source routing (work item B, option 2, ADR 0116 decision 2).** A document or
   collection endpoint may declare `data-sources-per-level` (access-level name to data-source
   name); `RoutingResourceRepository` selects the repository by the caller's `UserContext`

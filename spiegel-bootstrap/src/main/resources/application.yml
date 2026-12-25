@@ -87,8 +87,10 @@ spiegel:
       # Optional graph-permissions declaration (ADR 0011, decisions 6-7): true when this store's
       # account per level reads only that level's graphs, false when it does not (QLever,
       # Oxigraph). Absent means undeclared and keeps today's behaviour. A source declared false
-      # may not be configured with level-credential-keys for several access levels; the
-      # credential-fallback case is validated with per-level routing (tech-ontop follow-up).
+      # may not be configured with level-credential-keys for several access levels, and may be
+      # reached by at most one access level through the configured endpoints (document and
+      # collection routing per level, sparql and search endpoints for every level) — the full
+      # single-level rule of the tech-ontop follow-up, work item A option B.
       # graph-permissions: true
       # Read-only credentials per access level (feature 020, FR-AC-03): level name to a key in
       # the platform's secret store (resolved from SPIEGEL_SECRET_<KEY>); credential-key is the

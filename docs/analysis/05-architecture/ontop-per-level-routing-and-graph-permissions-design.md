@@ -68,7 +68,12 @@ Each step is a separate coherent increment with its own tests, ADR 0116/spec 088
   `CacheKey.accessLevel`, and the `@ConstructorBinding` rule for records with convenience
   constructors — are recorded in the amendment of
   [ADR 0116](../../adr/0116-ontop-r2rml-per-request-design.md).
-- **Step 3 (work item A, option B) — open.** The full single-level rule (refuse a
-  `graph-permissions: false` source that two or more levels reach, counting the credential
-  fallback) reuses the tenant → level → source model that step 2 introduced; it is the next
-  increment.
+- **Step 3 (work item A, option B) — done.** `validateGraphPermissionsReachability` refuses a
+  `graph-permissions: false` source that two or more access levels reach through the configured
+  endpoints (document/collection routing per level; sparql and search endpoints for every level
+  with credential fallback), with the default endpoint set applied when a tenant configures none.
+  Five validator tests; full reactor 1.617 tests, 0 failures. Deliberate readings — the sparql and
+  search paths count, levels are distinct names unioned over tenants, and the non-endpoint-driven
+  query paths (void statistics, sitemap, portal, examples) are a recorded residual — are in the
+  amendment of [ADR 0116](../../adr/0116-ontop-r2rml-per-request-design.md). The design analysis
+  is now fully implemented.

@@ -212,3 +212,46 @@ per-level source), `ConfigurationValidatorTest` (five refusal rules plus an acce
 live `@SpringBootTest` check that the real `application.yml` endpoint set still binds. Full
 reactor: 1.612 tests, 0 failures. The full single-level rule (work item A, option B) remains open
 and is sequenced next in the design analysis.
+
+## Amendment (tech-ontop follow-up, work item A option B: the full single-level rule)
+
+The credential-fallback case left open by the option-A amendment is now validated:
+`ConfigurationValidator.validateGraphPermissionsReachability` refuses a data source that declares
+`graph-permissions: false` when **two or more access levels reach it** through the configured
+endpoints. The reaching levels are counted over the query paths the configuration determines:
+
+- every document or collection endpoint resolves a source per level — its `data-sources-per-level`
+  entry, else its `data-source`, else the tenant's default — for each level of the tenant (the
+  distinct values of its `access-levels` role mapping plus PUBLIC);
+- every `sparql` or `search` endpoint is queried by **every** level of the tenant on one URL with
+  credential fallback (`SparqlQueryPort.authorizationFor`), so all of the tenant's levels reach
+  that endpoint's source.
+
+The effective endpoint set is the configured one, or the default set of ADR 0031, decision 13 when
+a tenant configures none — the same fallback `ApplicationConfig.endpointsOf` applies at runtime.
+The conservative option-A rule (explicit `level-credential-keys` for several levels) stays in
+force next to this one, and undeclared `graph-permissions` never fires either rule.
+
+**Deliberate readings.**
+
+1. **The sparql and search paths count.** The approved design counted document/collection
+   routing only; the wiring shows the `/sparql` and search endpoints reach their source for every
+   level of the tenant with credential fallback on one URL, which is exactly the sharing the ADR
+   targets, so they are counted. A multi-level tenant that declares `graph-permissions: false` on
+   a source must therefore give each level its own source and endpoint, or drop the shared
+   `/sparql`/`search` endpoint on that source.
+2. **Levels are counted as distinct level names, unioned over tenants** (the approved definition);
+   cross-tenant sharing of one source by the same level name is a separate concern, not smuggled
+   in here.
+3. **Residual, recorded not fixed:** query-executing features that are not endpoint-driven — the
+   dataset-description (void) statistics, sitemap, portal and example queries — run on the
+   tenant's default source with the requesting caller's context and are not counted. A tenant
+   that declares `graph-permissions: false` on its default source while serving several levels
+   should route every level explicitly; counting those paths is a possible later tightening.
+
+**Verification.** Five validator tests in `ConfigurationValidatorTest`: refusal via the default
+endpoint set of a multi-level tenant, refusal via per-level routing that maps two levels to one
+source, acceptance when each level resolves to its own source, refusal via a shared `/sparql`
+endpoint, and a pin that undeclared `graph-permissions` never fires. Full reactor: 1.617 tests,
+0 failures. With this increment the tech-ontop design analysis is fully implemented; its section 6
+records the status.

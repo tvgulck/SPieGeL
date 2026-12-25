@@ -2254,9 +2254,10 @@ class ConfigurationValidatorTest {
 
   @Test
   void graphPermissionsFalseWithoutLevelKeysIsAccepted() {
-    // PIN (deliberate reading, Option A): the credential-fallback case — unmapped levels of a
-    // multi-level tenant reaching the default credential — is Option B, scheduled with per-level
-    // routing; no level keys means the conservative rule does not fire.
+    // PIN (deliberate readings, options A and B): no level keys means the conservative option-A
+    // rule does not fire, and this tenant has a single level (PUBLIC), so the option-B
+    // reachability rule counts one level and does not fire either. The multi-level
+    // credential-fallback case is refused by validateGraphPermissionsReachability.
     assertThat(validateStore(storeWithGraphPermissions(false, Map.of()))).isEmpty();
   }
 
@@ -2458,5 +2459,125 @@ class ConfigurationValidatorTest {
     assertThat(validateTenant(tenant))
         .noneMatch(
             v -> v.contains("data-sources-per-level") || v.contains("resolves no data source"));
+  }
+
+  // --- The full single-level rule (ADR 0011, decisions 6-7; work item A, option B) ---
+
+  @Test
+  void graphPermissionsFalseReachedByTwoLevelsViaDefaultEndpointsIsRefused() {
+    // A multi-level tenant without explicit endpoints: the default document and sparql endpoints
+    // reach the default source for every level, so a source without graph permissions is shared
+    // by PUBLIC and INTERNAL and is refused.
+    SpiegelProperties properties =
+        new SpiegelProperties(
+            Map.of("store", storeWithGraphPermissions(false, Map.of())),
+            Map.of("example", tenantWithLevels(Map.of(), "store", Map.of("employee", "INTERNAL"))),
+            List.of(),
+            null,
+            null);
+
+    assertThat(ConfigurationValidator.validate(properties))
+        .anyMatch(
+            v ->
+                v.contains("data source 'store'")
+                    && v.contains("graph-permissions is false but 2 access levels reach it"));
+  }
+
+  @Test
+  void graphPermissionsFalseReachedByTwoLevelsViaPerLevelRoutingIsRefused() {
+    // Both levels resolve to the same source through data-sources-per-level: refused.
+    SpiegelProperties properties =
+        new SpiegelProperties(
+            Map.of("store", storeWithGraphPermissions(false, Map.of())),
+            Map.of(
+                "example",
+                tenantWithLevels(
+                    Map.of(
+                        "doc",
+                        endpointWithLevels(
+                            Kind.DOCUMENT,
+                            "/doc/{concept}/{id}",
+                            null,
+                            Map.of("PUBLIC", "store", "INTERNAL", "store"))),
+                    "store",
+                    Map.of("employee", "INTERNAL"))),
+            List.of(),
+            null,
+            null);
+
+    assertThat(ConfigurationValidator.validate(properties))
+        .anyMatch(v -> v.contains("graph-permissions is false but 2 access levels reach it"));
+  }
+
+  @Test
+  void graphPermissionsFalseReachedByOneLevelViaPerLevelRoutingIsAccepted() {
+    // Each level resolves to its own source; the source without graph permissions serves PUBLIC
+    // only, which is the permitted single-level case.
+    SpiegelProperties properties =
+        new SpiegelProperties(
+            Map.of("store", storeWithGraphPermissions(false, Map.of()), "other", SPARQL_STORE),
+            Map.of(
+                "example",
+                tenantWithLevels(
+                    Map.of(
+                        "doc",
+                        endpointWithLevels(
+                            Kind.DOCUMENT,
+                            "/doc/{concept}/{id}",
+                            null,
+                            Map.of("PUBLIC", "store", "INTERNAL", "other"))),
+                    "other",
+                    Map.of("employee", "INTERNAL"))),
+            List.of(),
+            null,
+            null);
+
+    assertThat(ConfigurationValidator.validate(properties))
+        .noneMatch(v -> v.contains("access levels reach it"));
+  }
+
+  @Test
+  void graphPermissionsFalseReachedViaSparqlEndpointByAllLevelsIsRefused() {
+    // A sparql endpoint is queried by every level of the tenant on one URL with credential
+    // fallback, so all levels reach its source even when the document endpoints route per level.
+    SpiegelProperties properties =
+        new SpiegelProperties(
+            Map.of("store", storeWithGraphPermissions(false, Map.of()), "other", SPARQL_STORE),
+            Map.of(
+                "example",
+                tenantWithLevels(
+                    Map.of(
+                        "doc",
+                        endpointWithLevels(
+                            Kind.DOCUMENT,
+                            "/doc/{concept}/{id}",
+                            null,
+                            Map.of("PUBLIC", "store", "INTERNAL", "other")),
+                        "sparql",
+                        endpointWithLevels(Kind.SPARQL, "/sparql", "store", Map.of())),
+                    "other",
+                    Map.of("employee", "INTERNAL"))),
+            List.of(),
+            null,
+            null);
+
+    assertThat(ConfigurationValidator.validate(properties))
+        .anyMatch(v -> v.contains("graph-permissions is false but 2 access levels reach it"));
+  }
+
+  @Test
+  void graphPermissionsUndeclaredReachedBySeveralLevelsIsAccepted() {
+    // PIN: the rule fires only on an explicit graph-permissions: false; undeclared keeps today's
+    // behaviour even when several levels reach the source.
+    SpiegelProperties properties =
+        new SpiegelProperties(
+            Map.of("store", SPARQL_STORE),
+            Map.of("example", tenantWithLevels(Map.of(), "store", Map.of("employee", "INTERNAL"))),
+            List.of(),
+            null,
+            null);
+
+    assertThat(ConfigurationValidator.validate(properties))
+        .noneMatch(v -> v.contains("access levels reach it"));
   }
 }

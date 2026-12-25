@@ -156,8 +156,9 @@ public class ConfigurationValidator {
             // ADR 0011, decisions 6-7, as implemented in the tech-ontop follow-up (Option A of
             // the design analysis): a source that declares it does NOT enforce graph permissions
             // and is explicitly configured for several access levels on one URL is refused. The
-            // undeclared case keeps today's behaviour, and the credential-fallback case (unmapped
-            // levels of a multi-level tenant) is Option B, scheduled with per-level routing.
+            // undeclared case keeps today's behaviour. The credential-fallback case (unmapped
+            // levels of a multi-level tenant reaching one source) is Option B, implemented below
+            // in validateGraphPermissionsReachability now that per-level routing exists.
             violations.add(
                 "data source '"
                     + name
@@ -172,7 +173,124 @@ public class ConfigurationValidator {
         });
     tenants.forEach(
         (tenantName, tenant) -> validateTenant(tenantName, tenant, dataSources, violations));
+    validateGraphPermissionsReachability(dataSources, tenants, violations);
     return violations;
+  }
+
+  /**
+   * The full single-level rule of ADR 0011, decisions 6-7 (tech-ontop follow-up, work item A,
+   * option B): a data source that declares {@code graph-permissions: false} may be reached by at
+   * most one access level. The reaching levels are counted over the query paths the configuration
+   * determines: every document or collection endpoint resolves a source per level (its {@code
+   * data-sources-per-level} entry, else its {@code data-source}, else the tenant's default), and
+   * every {@code sparql} or {@code search} endpoint is queried by every level of the tenant on one
+   * URL with credential fallback ({@code SparqlQueryPort.authorizationFor}), so all of the tenant's
+   * levels reach that endpoint's source. The conservative option-A rule (explicit {@code
+   * level-credential-keys} for several levels) stays in force next to this one; undeclared {@code
+   * graph-permissions} never fires here. Query-executing features that are not endpoint-driven (the
+   * dataset-description statistics, sitemap, portal and example queries) run on the tenant's
+   * default source with the requesting caller's context and are not counted — recorded as a
+   * residual in the ADR 0116 amendment.
+   */
+  private static void validateGraphPermissionsReachability(
+      Map<String, DataSourceProperties> dataSources,
+      Map<String, TenantProperties> tenants,
+      List<String> violations) {
+    dataSources.forEach(
+        (name, dataSource) -> {
+          if (!Boolean.FALSE.equals(dataSource.graphPermissions())) {
+            return;
+          }
+          Set<String> levels = new java.util.HashSet<>();
+          tenants.forEach(
+              (tenantName, tenant) -> {
+                Set<String> tenantLevels = levelsOf(tenant);
+                endpointsOf(tenant)
+                    .forEach(
+                        (endpointName, endpoint) -> {
+                          if (endpoint.kind() == Kind.DOCUMENT
+                              || endpoint.kind() == Kind.COLLECTION) {
+                            for (String level : tenantLevels) {
+                              if (name.equals(resolveSource(endpoint, level, tenant))) {
+                                levels.add(level);
+                              }
+                            }
+                          } else if (endpoint.kind() == Kind.SPARQL
+                              || endpoint.kind() == Kind.SEARCH) {
+                            String source =
+                                endpoint.dataSource() != null
+                                    ? endpoint.dataSource()
+                                    : tenant.defaultDataSource();
+                            if (name.equals(source)) {
+                              levels.addAll(tenantLevels);
+                            }
+                          }
+                        });
+              });
+          if (levels.size() >= 2) {
+            violations.add(
+                "data source '"
+                    + name
+                    + "': graph-permissions is false but "
+                    + levels.size()
+                    + " access levels reach it through the configured endpoints: "
+                    + levels.stream().sorted().toList()
+                    + "; a source without graph permissions serves one access level only (ADR"
+                    + " 0011, decisions 6-7; ADR 0116, work item A option B)");
+          }
+        });
+  }
+
+  /**
+   * The access levels of a tenant: the distinct values of its role-to-level mapping, normalized to
+   * upper case, plus PUBLIC, which anonymous callers always have (FR-AC-02).
+   */
+  private static Set<String> levelsOf(TenantProperties tenant) {
+    Set<String> levels = new java.util.HashSet<>();
+    levels.add("PUBLIC");
+    if (tenant.accessLevels() != null) {
+      tenant.accessLevels().values().stream()
+          .filter(java.util.Objects::nonNull)
+          .map(level -> level.trim().toUpperCase(java.util.Locale.ROOT))
+          .forEach(levels::add);
+    }
+    return levels;
+  }
+
+  /**
+   * The effective endpoints of a tenant: the configured ones, or the default set of ADR 0031,
+   * decision 13 when none are configured — the same fallback {@code ApplicationConfig.endpointsOf}
+   * applies at runtime.
+   */
+  private static Map<String, EndpointProperties> endpointsOf(TenantProperties tenant) {
+    return tenant.endpoints() == null || tenant.endpoints().isEmpty()
+        ? Map.of(
+            "id", DEFAULT_REDIRECT,
+            "doc", DEFAULT_DOCUMENT,
+            "sparql", DEFAULT_SPARQL,
+            "page", DEFAULT_PAGE)
+        : tenant.endpoints();
+  }
+
+  /**
+   * The data source a document or collection endpoint resolves for one access level (ADR 0116, work
+   * item B): the {@code data-sources-per-level} entry for the level (keys compared normalized),
+   * else the endpoint's {@code data-source}, else the tenant's default.
+   */
+  private static String resolveSource(
+      EndpointProperties endpoint, String level, TenantProperties tenant) {
+    String mapped = null;
+    for (Map.Entry<String, String> entry : endpoint.dataSourcesPerLevel().entrySet()) {
+      if (entry.getKey() != null
+          && entry.getKey().trim().toUpperCase(java.util.Locale.ROOT).equals(level)) {
+        mapped = entry.getValue();
+        break;
+      }
+    }
+    if (mapped != null) {
+      return mapped;
+    }
+    return endpoint.dataSource() != null ? endpoint.dataSource() : tenant.defaultDataSource();
   }
 
   /**
