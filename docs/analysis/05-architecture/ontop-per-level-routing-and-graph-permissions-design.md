@@ -1,0 +1,54 @@
+# Ontop per-level routing and the graph-permissions declaration — design analysis (gated)
+
+- **Status:** Design analysis only. **No code is changed and no build is started.** [ADR 0116](../../adr/0116-ontop-r2rml-per-request-design.md) names per-level routing "an explicit later phase" (decision 2) and the graph-permissions declaration "separate work" (Consequences); both are designed here so the build can start from a settled design.
+- **Date:** 2026-12-25
+- **Context:** feature 088 phase 1 realised and verified the Ontop route as an ordinary `kind: sparql` data source ([spec 088](../../specs/088-ontop-r2rml-per-request/spec.md), operator guide `docs/how-to/ontop-source.md`). Two points of [ADR 0009](../../adr/0009-ontop-for-relational-sources.md) remain open in code: per-level routing (one Ontop endpoint holds one JDBC account, so each access level needs its own endpoint and named data source) and the graph-permissions declaration of [ADR 0011](../../adr/0011-query-policy.md), decisions 6–7.
+
+## 1. Current state (verified in the code)
+
+- **Data sources** (`DataSourceProperties`, spiegel-bootstrap): 15 record components ending in `emissionOrder` (appended per the insertion-position rule, with a kept convenience constructor). `levelCredentialKeys` maps an access-level name to a credential key (FR-AC-03); the validator checks that each key names a known access level, nothing more.
+- **Credential fallback** (`SparqlEndpointRepository.authorizationFor`): `credentialKeysByLevel.getOrDefault(level, defaultCredentialKey)` — a level not explicitly mapped is served by the **default** credential on the same URL.
+- **Routing** (`RoutingResourceRepository`, ADR 0029/feature 073): the only `ResourceRepository` bean; selects the target by `resource.configid()` = `tenantId:endpointPath` (ADR 0031, decision 11); one repository per data source, several routes may share one. The port method is `findByResource(UserContext, SpResource, Profile)`.
+- **The caller's level travels in `UserContext`** (`UserContext.accessLevel`, default `"public"`) — so the router already receives the level without any port change.
+- **Tenants** declare `accessLevels` (role → level name); endpoints name their `dataSource` (the tenant's default when omitted).
+
+## 2. Work item A — the graph-permissions declaration (ADR 0011, decisions 6–7)
+
+**Configuration.** Append `graphPermissions` (Boolean) to `DataSourceProperties`, **after** `emissionOrder`, per the insertion-position rule, with a kept convenience constructor. `null` means **undeclared**.
+
+**Deliberate reading (proposed):** undeclared keeps today's behaviour — no validation change. The ADR's mandatory declaration becomes enforceable per source as tenants declare it; making the declaration mandatory for every source is a later, breaking change of its own. This reading exists because defaulting to either `true` or `false` would silently change the validation outcome for every existing configuration.
+
+**The validator rule (decision 7) and its operationalization.** "A data source that does not enforce graph permissions is shared by more than one access level" admits two readings, because of the credential fallback in §1:
+
+- **Option A (conservative, unambiguous):** refuse when `graph-permissions: false` **and** `level-credential-keys` names **two or more** levels — the source is explicitly configured to serve several levels on one URL, which a store without graph permissions cannot honour.
+- **Option B (full):** also refuse when a tenant with two or more access levels uses the source and some of those levels are **not** separately mapped — they fall back to the default credential and therefore share one account's graph visibility. This requires the validator to cross-reference tenants → endpoints → data sources and to model the fallback; it is the reading that actually prevents the leak the ADR targets.
+
+**Recommendation:** implement **Option A now** (unambiguous, and harmless to existing configurations because the declaration is opt-in), and fold **Option B** into the per-level routing phase (§3), which needs the same tenant → level → source model. Both options need validator tests; Option A needs none of the routing machinery.
+
+## 3. Work item B — per-level routing (ADR 0116, decision 2)
+
+**Problem.** An Ontop endpoint holds one JDBC account, so each access level needs its own Ontop endpoint, declared as its own named data source. Today the router selects by `configid` only, so a caller's level cannot pick that level's data source; `levelCredentialKeys` varies credentials on one URL, which is exactly what an Ontop endpoint cannot honour.
+
+**Design options:**
+
+- **Option 1 — level in the opaque route key.** The web adapter appends the caller's level to the `configid` it fills in (`tenantId:endpointPath:level`); the router holds one repository per (route, level). The port is unchanged (the key is opaque to the core), but the meaning of `configid` — defined by ADR 0031, decision 11 as `tenantId:endpointPath` — changes, and every consumer of `configid` (cache keys, metrics, logs) must be reviewed.
+- **Option 2 — level-aware selection inside the router (recommended).** The router holds, per route, a map from access level to repository and selects with `userContext.accessLevel()` — which §1 verified already travels in the port method. `configid` keeps its defined meaning; the port is unchanged; the cache key already includes the level (NFR-SEC-03). Configuration: an endpoint gains an **appended** per-level data-source map (level name → data source name, with the existing `dataSource` as the default), and the validator enforces that every level of the tenant resolves to a source.
+
+**Recommendation: Option 2**, sequenced after work item A so the validator can also enforce the single-level rule per routed source (a level-routed endpoint's sources each serve exactly one level — which is what makes an Ontop source without graph permissions safe to route).
+
+**Verification.** The Docker Compose Ontop profile (`docker compose --profile ontop up ontop`) provides a real Ontop service over PostgreSQL for integration evidence; per-level routing itself can be pinned with two stub repositories in a `RoutingResourceRepository` test (level A → repository A, level B → repository B, unmapped level → default), plus validator tests for the new endpoint component.
+
+## 4. Product decisions needed before any build
+
+1. **Declaration default:** undeclared = no validation change (recommended, §2) versus mandatory declaration now (breaking).
+2. **Validator rule:** Option A now, Option B with the routing phase (recommended) versus Option B immediately.
+3. **Per-level routing:** Option 2, level-aware selection inside the router (recommended) versus Option 1, level in the route key.
+4. **Endpoint configuration:** appended per-level data-source map with the existing `dataSource` as default (recommended) versus a new endpoint kind or a tenant-level map.
+
+## 5. Sequencing proposal
+
+1. Work item A, Option A: declaration component + mapping + conservative validator rule + tests (small, no runtime behaviour change for undeclared sources).
+2. Work item B, Option 2: per-level endpoint configuration + level-aware router + tests (the ADR 0116 later phase).
+3. Work item A, Option B: the full single-level rule, reusing the tenant → level → source model from step 2.
+
+Each step is a separate coherent increment with its own tests, ADR 0116/spec 088 notes and full-reactor verification.
