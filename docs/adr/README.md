@@ -120,7 +120,7 @@ Use [`template.md`](template.md) for new records.
 | [0112](0112-remaining-template-texts.md) | The remaining template families render their interface texts in the negotiated language | Accepted |
 | [0113](0113-cross-endpoint-successor-mapping.md) | Cross-endpoint successor mapping, with document endpoints only | Accepted |
 | [0114](0114-shared-file-reader-module.md) | Shared file-reader module for the CSV and JSON sources | Accepted |
-| [0115](0115-collection-filter-and-sort-design.md) | Collection filter and sort design, configured per query-collection endpoint | Proposed |
+| [0115](0115-collection-filter-and-sort-design.md) | Collection filter and sort design, configured per query-collection endpoint | Accepted (amends [0069](0069-query-collection.md)) |
 | [0116](0116-ontop-r2rml-per-request-design.md) | Ontop/R2RML per request through the existing SPARQL source port | Accepted |
 | [0117](0117-accessibility-checks-and-language-fixes.md) | Accessibility checks and language fixes, starting with structural MockMvc assertions | Accepted |
 | [0118](0118-admin-endpoints-not-public.md) | Diagnostic and administration endpoints bind to loopback on a separate management port | Accepted |

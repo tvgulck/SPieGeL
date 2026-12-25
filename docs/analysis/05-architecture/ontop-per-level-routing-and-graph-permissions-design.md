@@ -1,15 +1,28 @@
 # Ontop per-level routing and the graph-permissions declaration — design analysis (gated)
 
-- **Status:** Design analysis, partially implemented. **Work item A option A is implemented** (the `graphPermissions` declaration and the conservative validator rule — see ADR 0011's amendment note); work item A option B and work item B (per-level routing) remain design-only and gated on the product decisions in §4. [ADR 0116](../../adr/0116-ontop-r2rml-per-request-design.md) names per-level routing "an explicit later phase" (decision 2) and the graph-permissions declaration "separate work" (Consequences).
+*Implementation-status note (2026-12-25):* the header block and §1 below record the state at
+writing time and are kept as history. **All three design steps are now implemented** (§6): work
+item A option A (the `graphPermissions` declaration and the conservative validator rule), work
+item B option 2 (per-level routing through `data-sources-per-level`) and work item A option B
+(the full single-level rule, `validateGraphPermissionsReachability`) — recorded in the amendments
+of [ADR 0116](../../adr/0116-ontop-r2rml-per-request-design.md); the product decisions of §4 are
+settled by those implementations. Two §1 statements are specifically overtaken:
+`DataSourceProperties` has since gained the appended `graphPermissions` component (work item A
+option A), and the `UserContext` propagation bug — `AuthenticationFilter` built the outbound
+context before recomputing the caller's level, so it stayed `public` — was fixed in commit
+`845eb86` (OQ 44; ADR 0116 amendment of 2026-12-25), so the caller's level now actually travels
+in `UserContext`.
+
+- **Status:** Design analysis, partially implemented. **Work item A option A is implemented** (the `graphPermissions` declaration and the conservative validator rule — see ADR 0011's amendment note); work item A option B and work item B (per-level routing) remain design-only and gated on the product decisions in §4. [ADR 0116](../../adr/0116-ontop-r2rml-per-request-design.md) names per-level routing "an explicit later phase" (decision 2) and the graph-permissions declaration "separate work" (Consequences). *(State at writing time, 2026-12-25 — all three steps are now implemented; see the implementation-status note above and §6.)*
 - **Date:** 2026-12-25
-- **Context:** feature 088 phase 1 realised and verified the Ontop route as an ordinary `kind: sparql` data source ([spec 088](../../specs/088-ontop-r2rml-per-request/spec.md), operator guide `docs/how-to/ontop-source.md`). Two points of [ADR 0009](../../adr/0009-ontop-for-relational-sources.md) remain open in code: per-level routing (one Ontop endpoint holds one JDBC account, so each access level needs its own endpoint and named data source) and the graph-permissions declaration of [ADR 0011](../../adr/0011-query-policy.md), decisions 6–7.
+- **Context:** feature 088 phase 1 realised and verified the Ontop route as an ordinary `kind: sparql` data source ([spec 088](../../specs/088-ontop-r2rml-per-request/spec.md), operator guide `docs/how-to/ontop-source.md`). Two points of [ADR 0009](../../adr/0009-ontop-for-relational-sources.md) remain open in code: per-level routing (one Ontop endpoint holds one JDBC account, so each access level needs its own endpoint and named data source) and the graph-permissions declaration of [ADR 0011](../../adr/0011-query-policy.md), decisions 6–7. *(State at writing time, 2026-12-25 — both points are now implemented; see §6.)*
 
-## 1. Current state (verified in the code)
+## 1. Current state (verified in the code at writing time, 2026-12-25)
 
-- **Data sources** (`DataSourceProperties`, spiegel-bootstrap): 15 record components ending in `emissionOrder` (appended per the insertion-position rule, with a kept convenience constructor). `levelCredentialKeys` maps an access-level name to a credential key (FR-AC-03); the validator checks that each key names a known access level, nothing more.
+- **Data sources** (`DataSourceProperties`, spiegel-bootstrap): 15 record components ending in `emissionOrder` (appended per the insertion-position rule, with a kept convenience constructor). `levelCredentialKeys` maps an access-level name to a credential key (FR-AC-03); the validator checks that each key names a known access level, nothing more. *(State at writing time; `graphPermissions` has since been appended — work item A option A, §6.)*
 - **Credential fallback** (`SparqlEndpointRepository.authorizationFor`): `credentialKeysByLevel.getOrDefault(level, defaultCredentialKey)` — a level not explicitly mapped is served by the **default** credential on the same URL.
 - **Routing** (`RoutingResourceRepository`, ADR 0029/feature 073): the only `ResourceRepository` bean; selects the target by `resource.configid()` = `tenantId:endpointPath` (ADR 0031, decision 11); one repository per data source, several routes may share one. The port method is `findByResource(UserContext, SpResource, Profile)`.
-- **The caller's level travels in `UserContext`** (`UserContext.accessLevel`, default `"public"`) — so the router already receives the level without any port change.
+- **The caller's level travels in `UserContext`** (`UserContext.accessLevel`, default `"public"`) — so the router already receives the level without any port change. *(State at writing time; the propagation bug that kept the outbound context `public` for every caller was fixed in commit `845eb86` — OQ 44, ADR 0116 amendment of 2026-12-25.)*
 - **Tenants** declare `accessLevels` (role → level name); endpoints name their `dataSource` (the tenant's default when omitted).
 
 ## 2. Work item A — the graph-permissions declaration (ADR 0011, decisions 6–7)

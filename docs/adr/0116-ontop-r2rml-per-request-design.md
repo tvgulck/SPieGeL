@@ -243,11 +243,18 @@ force next to this one, and undeclared `graph-permissions` never fires either ru
 2. **Levels are counted as distinct level names, unioned over tenants** (the approved definition);
    cross-tenant sharing of one source by the same level name is a separate concern, not smuggled
    in here.
-3. **Residual, recorded not fixed:** query-executing features that are not endpoint-driven — the
-   dataset-description (void) statistics, sitemap, portal and example queries — run on the
-   tenant's default source with the requesting caller's context and are not counted. A tenant
-   that declares `graph-permissions: false` on its default source while serving several levels
-   should route every level explicitly; counting those paths is a possible later tightening.
+3. **Residual, recorded not fixed (wording corrected 2026-12-25):** query-executing features that
+   are not endpoint-driven — the dataset-description (void) statistics (`DatasetStatistics`),
+   sitemap (`SitemapHandler`), portal (`PortalEndpointHandler`) and front-page blocks
+   (`PageEndpointHandler`) — are not counted by the rule. The original wording said they run on
+   the tenant's default source "with the requesting caller's context"; the code shows they
+   execute as **anonymous/public** — `UserContext.of("anonymous", Set.of())`, the public access
+   level — on the tenant's default source (the front-page blocks on the page endpoint's own
+   source), so they open no multi-level path today and no current leak is claimed. Example
+   queries are not a separate path at all: the editor opens them as `?query=` URLs on the
+   tenant's `/sparql` endpoint, which the rule already counts for every level. The residual that
+   remains is that these public-level paths sit outside the validator's reachability count;
+   counting them explicitly is a possible later tightening.
 
 **Verification.** Five validator tests in `ConfigurationValidatorTest`: refusal via the default
 endpoint set of a multi-level tenant, refusal via per-level routing that maps two levels to one
