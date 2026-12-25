@@ -1,0 +1,272 @@
+package be.vlaanderen.omgeving.spiegel.tools.labels;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import com.sun.net.httpserver.HttpServer;
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.PrintStream;
+import java.net.InetSocketAddress;
+import java.net.URI;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.ZoneOffset;
+import org.apache.jena.rdf.model.Model;
+import org.apache.jena.rdf.model.ModelFactory;
+import org.apache.jena.riot.Lang;
+import org.apache.jena.riot.RDFDataMgr;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+/**
+ * Tests of the cross-domain label extraction tool (feature 094 phase 1, ADR 0122, spec 094 story 2)
+ * against a stub SPARQL endpoint that answers SELECT queries with SPARQL/JSON results.
+ */
+class LabelExtractorTest {
+
+  private static final String RDFS_LABEL = "http://www.w3.org/2000/01/rdf-schema#label";
+  private static final String SKOS_PREF = "http://www.w3.org/2004/02/skos/core#prefLabel";
+  private static final String DCT_TITLE = "http://purl.org/dc/terms/title";
+  private static final String RDF_TYPE = "http://www.w3.org/1999/02/22-rdf-syntax-ns#type";
+  private static final String A = "https://data.algemeen.example.org/id/concept/A";
+  private static final String B = "https://data.algemeen.example.org/id/concept/B";
+  private static final String QUERY =
+      "SELECT ?resource ?predicate ?label WHERE { ?resource ?predicate ?label } LIMIT 500";
+
+  @TempDir Path dir;
+
+  private HttpServer server;
+
+  @AfterEach
+  void stopServer() {
+    if (server != null) {
+      server.stop(0);
+    }
+  }
+
+  /** Starts a stub endpoint that answers every query with the given SPARQL/JSON result. */
+  private URI stubEndpoint(String bindingsJson) throws IOException {
+    server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+    server.createContext(
+        "/sparql",
+        exchange -> {
+          byte[] body =
+              ("{\"head\":{\"vars\":[\"resource\",\"predicate\",\"label\"]},\"results\":{\"bindings\":["
+                      + bindingsJson
+                      + "]}}")
+                  .getBytes(StandardCharsets.UTF_8);
+          exchange.getRequestBody().readAllBytes();
+          exchange.getResponseHeaders().set("Content-Type", "application/sparql-results+json");
+          exchange.sendResponseHeaders(200, body.length);
+          exchange.getResponseBody().write(body);
+          exchange.close();
+        });
+    server.start();
+    return URI.create("http://127.0.0.1:" + server.getAddress().getPort() + "/sparql");
+  }
+
+  private static String uriBinding(String name, String value) {
+    return "\"" + name + "\":{\"type\":\"uri\",\"value\":\"" + value + "\"}";
+  }
+
+  private static String literalBinding(String name, String text, String language) {
+    String escaped = text.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n");
+    return "\""
+        + name
+        + "\":{\"type\":\"literal\""
+        + (language == null ? "" : ",\"xml:lang\":\"" + language + "\"")
+        + ",\"value\":\""
+        + escaped
+        + "\"}";
+  }
+
+  private static String row(String resource, String predicate, String labelJson) {
+    return "{"
+        + uriBinding("resource", resource)
+        + ","
+        + uriBinding("predicate", predicate)
+        + ","
+        + labelJson
+        + "}";
+  }
+
+  private static String label(String text, String language) {
+    return literalBinding("label", text, language);
+  }
+
+  private static LabelExtractor.Options options(URI endpoint, Path out, int maxResources) {
+    return new LabelExtractor.Options(
+        endpoint,
+        QUERY,
+        out,
+        maxResources,
+        "algemeen",
+        endpoint,
+        LabelExtractor.DEFAULT_LANGUAGES,
+        LabelExtractor.DEFAULT_TIMEOUT);
+  }
+
+  @Test
+  void theExtractIsSortedTurtleWithHeaderAndContractFilters() throws Exception {
+    // Rows in scrambled order, with rows outside the extract contract mixed in: a non-label
+    // predicate, a language outside the interface languages, a non-literal label and a duplicate.
+    String bindings =
+        String.join(
+            ",",
+            row(B, RDFS_LABEL, label("Beta", "nl")),
+            row(A, SKOS_PREF, label("Alpha", "en")),
+            row(A, RDFS_LABEL, label("Alpha", "nl")),
+            row(A, RDFS_LABEL, label("Alpha untagged", null)),
+            row(A, RDF_TYPE, label("Ding", "nl")),
+            row(A, RDFS_LABEL, label("Alphá", "fr")),
+            row(A, RDFS_LABEL, uriBinding("label", "https://example.org/x")),
+            row(A, RDFS_LABEL, label("Alpha", "nl")),
+            row(B, SKOS_PREF, label("Beta", "en")),
+            row(A, DCT_TITLE, label("Heer \"Lucht\"", "nl")));
+    URI endpoint = stubEndpoint(bindings);
+    Path out = dir.resolve("labels/algemeen.ttl");
+    Clock clock = Clock.fixed(Instant.parse("2026-12-25T00:00:00Z"), ZoneOffset.UTC);
+
+    LabelExtractor.Result result = LabelExtractor.run(options(endpoint, out, 10_000), clock);
+
+    assertThat(result.resources()).isEqualTo(2);
+    assertThat(result.labels()).isEqualTo(6);
+    String content = Files.readString(out);
+    assertThat(content)
+        .startsWith(
+            "# Cross-domain label extract (feature 094 phase 1, ADR 0122; format of ADR 0021,"
+                + " decision 4).\n"
+                + "# Source tenant: algemeen\n"
+                + "# Source endpoint: "
+                + endpoint
+                + "\n"
+                + "# Retrieved: 2026-12-25T00:00:00Z\n"
+                + "# Resources: 2, bound: 10000\n");
+    // The triple section is byte-exact and sorted by subject, predicate, language (untagged
+    // first), text; the quote in the dct:title label is escaped.
+    assertThat(content.lines().filter(line -> !line.startsWith("#")).toList())
+        .containsExactly(
+            "<" + A + "> <" + DCT_TITLE + "> \"Heer \\\"Lucht\\\"\"@nl .",
+            "<" + A + "> <" + RDFS_LABEL + "> \"Alpha untagged\" .",
+            "<" + A + "> <" + RDFS_LABEL + "> \"Alpha\"@nl .",
+            "<" + A + "> <" + SKOS_PREF + "> \"Alpha\"@en .",
+            "<" + B + "> <" + RDFS_LABEL + "> \"Beta\"@nl .",
+            "<" + B + "> <" + SKOS_PREF + "> \"Beta\"@en .");
+    assertThat(content).doesNotContain("Ding").doesNotContain("fr");
+    // The extract is valid Turtle that the runtime's VocabularyLabels.parse can read back.
+    Model model = ModelFactory.createDefaultModel();
+    RDFDataMgr.read(model, new java.io.StringReader(content), null, Lang.TURTLE);
+    assertThat(
+            model
+                .listStatements(
+                    null,
+                    model.createProperty(RDFS_LABEL),
+                    (org.apache.jena.rdf.model.RDFNode) null)
+                .toList())
+        .hasSize(3);
+  }
+
+  @Test
+  void aSourceExceedingTheBoundFailsAndLeavesThePreviousExtract() throws Exception {
+    String bindings =
+        String.join(
+            ",",
+            row(A, RDFS_LABEL, label("Alpha", "nl")),
+            row(B, RDFS_LABEL, label("Beta", "nl")),
+            row(
+                "https://data.algemeen.example.org/id/concept/C",
+                RDFS_LABEL,
+                label("Gamma", "nl")));
+    URI endpoint = stubEndpoint(bindings);
+    Path out = dir.resolve("labels/algemeen.ttl");
+    Files.createDirectories(out.getParent());
+    Files.writeString(out, "previous extract\n");
+
+    assertThatThrownBy(() -> LabelExtractor.run(options(endpoint, out, 2)))
+        .isInstanceOf(ExtractFailedException.class)
+        .hasMessageContaining("bound of 2 resources");
+    assertThat(Files.readString(out)).isEqualTo("previous extract\n");
+  }
+
+  @Test
+  void anUnreachableSourceFailsAndLeavesThePreviousExtract() throws Exception {
+    Path out = dir.resolve("labels/algemeen.ttl");
+    Files.createDirectories(out.getParent());
+    Files.writeString(out, "previous extract\n");
+
+    assertThatThrownBy(
+            () -> LabelExtractor.run(options(URI.create("http://127.0.0.1:1/sparql"), out, 10_000)))
+        .isInstanceOf(ExtractFailedException.class)
+        .hasMessageContaining("could not be queried");
+    assertThat(Files.readString(out)).isEqualTo("previous extract\n");
+  }
+
+  @Test
+  void theCliReportsUsageErrorsFailuresAndSuccess() throws Exception {
+    ByteArrayOutputStream outBytes = new ByteArrayOutputStream();
+    ByteArrayOutputStream errBytes = new ByteArrayOutputStream();
+    PrintStream out = new PrintStream(outBytes, true, StandardCharsets.UTF_8);
+    PrintStream err = new PrintStream(errBytes, true, StandardCharsets.UTF_8);
+
+    // Usage error: no arguments.
+    assertThat(LabelExtractTool.run(new String[] {}, out, err)).isEqualTo(1);
+    assertThat(errBytes.toString(StandardCharsets.UTF_8)).contains("usage:");
+
+    // Usage error: a query that does not project the contract variables.
+    Path badQuery = dir.resolve("bad.rq");
+    Files.writeString(badQuery, "SELECT ?resource WHERE { ?resource ?p ?o }");
+    errBytes.reset();
+    assertThat(
+            LabelExtractTool.run(
+                new String[] {
+                  "--endpoint", "http://127.0.0.1:1/sparql",
+                  "--query-file", badQuery.toString(),
+                  "--out", dir.resolve("x.ttl").toString()
+                },
+                out,
+                err))
+        .isEqualTo(1);
+    assertThat(errBytes.toString(StandardCharsets.UTF_8)).contains("?predicate");
+
+    // Extraction failure: the source is unreachable; the report names the failure.
+    Path query = dir.resolve("labels.rq");
+    Files.writeString(query, QUERY);
+    errBytes.reset();
+    assertThat(
+            LabelExtractTool.run(
+                new String[] {
+                  "--endpoint", "http://127.0.0.1:1/sparql",
+                  "--query-file", query.toString(),
+                  "--out", dir.resolve("x.ttl").toString()
+                },
+                out,
+                err))
+        .isEqualTo(2);
+    assertThat(errBytes.toString(StandardCharsets.UTF_8)).contains("Label extract failed");
+
+    // Success against the stub endpoint.
+    URI endpoint = stubEndpoint(row(A, RDFS_LABEL, label("Alpha", "nl")));
+    Path extract = dir.resolve("labels/algemeen.ttl");
+    outBytes.reset();
+    errBytes.reset();
+    assertThat(
+            LabelExtractTool.run(
+                new String[] {
+                  "--endpoint", endpoint.toString(),
+                  "--query-file", query.toString(),
+                  "--out", extract.toString(),
+                  "--source-tenant", "algemeen",
+                  "--max-resources", "100"
+                },
+                out,
+                err))
+        .isEqualTo(0);
+    assertThat(outBytes.toString(StandardCharsets.UTF_8)).contains("Wrote").contains("1 resources");
+    assertThat(Files.readString(extract)).contains("\"Alpha\"@nl");
+  }
+}

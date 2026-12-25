@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+  <modelVersion>4.0.0</modelVersion>
+
+  <parent>
+    <groupId>be.vlaanderen.omgeving.spiegel</groupId>
+    <artifactId>spiegel-parent</artifactId>
+    <version>0.1.1-SNAPSHOT</version>
+  </parent>
+
+  <artifactId>spiegel-tools</artifactId>
+  <name>SPieGeL :: Tools</name>
+  <description>Off-line tools of the SPieGeL project (ADR 0026, decision 2): the cross-domain label extraction tool of feature 094 phase 1 (ADR 0122). Tools never run while a request is handled (NFR-SEC-06); they produce reviewed configuration artefacts ahead of time.</description>
+
+  <dependencies>
+    <!-- The same SPARQL client stack the outbound adapters use (jena-arq, version managed by the parent). -->
+    <dependency>
+      <groupId>org.apache.jena</groupId>
+      <artifactId>jena-arq</artifactId>
+    </dependency>
+    <!-- jena-arq excludes commons-io in the parent's dependencyManagement; the HTTP client needs it. -->
+    <dependency>
+      <groupId>commons-io</groupId>
+      <artifactId>commons-io</artifactId>
+      <version>2.22.0</version>
+    </dependency>
+  </dependencies>
+
+</project>
