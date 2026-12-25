@@ -178,19 +178,31 @@ public class ConfigurationValidator {
   }
 
   /**
-   * The full single-level rule of ADR 0011, decisions 6-7 (tech-ontop follow-up, work item A,
-   * option B): a data source that declares {@code graph-permissions: false} may be reached by at
-   * most one access level. The reaching levels are counted over the query paths the configuration
-   * determines: every document or collection endpoint resolves a source per level (its {@code
-   * data-sources-per-level} entry, else its {@code data-source}, else the tenant's default), and
-   * every {@code sparql} or {@code search} endpoint is queried by every level of the tenant on one
-   * URL with credential fallback ({@code SparqlQueryPort.authorizationFor}), so all of the tenant's
-   * levels reach that endpoint's source. The conservative option-A rule (explicit {@code
-   * level-credential-keys} for several levels) stays in force next to this one; undeclared {@code
-   * graph-permissions} never fires here. Query-executing features that are not endpoint-driven (the
-   * dataset-description statistics, sitemap, portal and example queries) run on the tenant's
-   * default source with the requesting caller's context and are not counted — recorded as a
-   * residual in the ADR 0116 amendment.
+   * The configured-endpoint single-level rule with the recorded residuals (ADR 0011, decisions 6-7,
+   * tech-ontop follow-up, work item A, option B): a data source that declares {@code
+   * graph-permissions: false} may be reached by at most one access level. The reaching levels are
+   * counted over the query paths the configuration determines: every document or collection
+   * endpoint resolves a source per level (its {@code data-sources-per-level} entry, else its {@code
+   * data-source}, else the tenant's default), and every {@code sparql} endpoint is queried by every
+   * level of the tenant on one URL with credential fallback ({@code
+   * SparqlQueryPort.authorizationFor}), so all of the tenant's levels reach that endpoint's source.
+   * A {@code search} endpoint is counted the same way — all of the tenant's levels reach its source
+   * — as the recorded conservative over-approximation, not as proof of actual internal handler use
+   * (the handler runs one keyword anonymously at the public level, {@code
+   * SearchEndpointHandler.runSearch}); the counting is deliberately not relaxed to PUBLIC only.
+   * Since FR-SRCH-02 (feature 054, ADR 0082) the same counting covers every cross-source fan-out
+   * source the runtime wires from {@code search-settings.sources} next to the endpoint's own source
+   * ({@code ApplicationConfig.crossSourceSearchServices}): each named source that is a configured
+   * SPARQL data source is queried on its own URL with its own credentials, and a named source that
+   * is not a configured SPARQL data source is skipped at boot and counts for nothing here. The
+   * conservative option-A rule (explicit {@code level-credential-keys} for several levels) stays in
+   * force next to this one; undeclared {@code graph-permissions} never fires here. Query-executing
+   * features that are not endpoint-driven actually run anonymously at the public level on the
+   * tenant's default source and are not counted (the dataset-description statistics, the front-page
+   * blocks and the portal catalogue query); the example queries run through the already-counted
+   * {@code /sparql} endpoint. Explicitly deferred to separate product scope, and therefore not
+   * counted either: the public page, events, sitemap and thesaurus paths, which likewise run
+   * anonymously at the public level.
    */
   private static void validateGraphPermissionsReachability(
       Map<String, DataSourceProperties> dataSources,
@@ -223,6 +235,22 @@ public class ConfigurationValidator {
                                     : tenant.defaultDataSource();
                             if (name.equals(source)) {
                               levels.addAll(tenantLevels);
+                            }
+                            if (endpoint.kind() == Kind.SEARCH) {
+                              // FR-SRCH-02 (feature 054, ADR 0082): the runtime fans a search out
+                              // to every configured SPARQL source of search-settings.sources next
+                              // to the endpoint's own source (ApplicationConfig.
+                              // crossSourceSearchServices, which skips a named source that is not
+                              // a configured SPARQL data source), so each wired fan-out source
+                              // counts exactly like the primary one.
+                              for (String fanOut : searchSourcesOf(tenant)) {
+                                DataSourceProperties wired = dataSources.get(fanOut);
+                                if (wired != null
+                                    && "sparql".equals(wired.kind())
+                                    && name.equals(fanOut)) {
+                                  levels.addAll(tenantLevels);
+                                }
+                              }
                             }
                           }
                         });
@@ -291,6 +319,17 @@ public class ConfigurationValidator {
       return mapped;
     }
     return endpoint.dataSource() != null ? endpoint.dataSource() : tenant.defaultDataSource();
+  }
+
+  /**
+   * The cross-source fan-out sources of a tenant (FR-SRCH-02, feature 054): the configured {@code
+   * search-settings.sources}, empty when none are named — the same list {@code
+   * ApplicationConfig.searchSettingsOf} passes to the cross-source search service.
+   */
+  private static List<String> searchSourcesOf(TenantProperties tenant) {
+    return tenant.searchSettings() == null || tenant.searchSettings().sources() == null
+        ? List.of()
+        : tenant.searchSettings().sources();
   }
 
   /**

@@ -1,12 +1,22 @@
-# Ontop per-level routing and the graph-permissions declaration — design analysis (gated)
+# Ontop per-level routing and the graph-permissions declaration — design analysis (implemented 2026-12-25; residuals open)
 
 *Implementation-status note (2026-12-25):* the header block and §1 below record the state at
 writing time and are kept as history. **All three design steps are now implemented** (§6): work
 item A option A (the `graphPermissions` declaration and the conservative validator rule), work
 item B option 2 (per-level routing through `data-sources-per-level`) and work item A option B
-(the full single-level rule, `validateGraphPermissionsReachability`) — recorded in the amendments
+(the single-level reachability rule over the configured endpoints — the "full single-level rule"
+label qualified: with recorded residuals, not residual-free — `validateGraphPermissionsReachability`) — recorded in the amendments
 of [ADR 0116](../../adr/0116-ontop-r2rml-per-request-design.md); the product decisions of §4 are
-settled by those implementations. Two §1 statements are specifically overtaken:
+settled by those implementations. **Implementation is not residual-free:** the PUBLIC non-endpoint
+query paths (front page, events, sitemap, thesaurus, portal, void statistics) are explicitly
+deferred and not counted, and the all-level search count is a conservative over-approximation —
+both still open and product-gated. The cross-source fan-out omission is **historical**: the
+validator now counts configured SPARQL sources named by
+`search-settings.sources` like the primary source and skips unconfigured and non-SPARQL sources
+(matching `ApplicationConfig:911-926`) — implemented in this increment with parent integration
+evidence — see §6 and the ADR 0116
+work-item-A option-B amendment (deliberate readings 3–4 and the operator warning). Two §1
+statements are specifically overtaken:
 `DataSourceProperties` has since gained the appended `graphPermissions` component (work item A
 option A), and the `UserContext` propagation bug — `AuthenticationFilter` built the outbound
 context before recomputing the caller's level, so it stayed `public` — was fixed in commit
@@ -53,12 +63,18 @@ in `UserContext`.
 
 ## 4. Product decisions needed before any build
 
+*(State at writing time, 2026-12-25 — all four decisions below were settled by the implementations
+recorded in §6; the section is kept as history.)*
+
 1. **Declaration default:** undeclared = no validation change (recommended, §2) versus mandatory declaration now (breaking).
 2. **Validator rule:** Option A now, Option B with the routing phase (recommended) versus Option B immediately.
 3. **Per-level routing:** Option 2, level-aware selection inside the router (recommended) versus Option 1, level in the route key.
 4. **Endpoint configuration:** appended per-level data-source map with the existing `dataSource` as default (recommended) versus a new endpoint kind or a tenant-level map.
 
 ## 5. Sequencing proposal
+
+*(State at writing time, 2026-12-25 — all three steps were implemented as recorded in §6; the
+section is kept as history.)*
 
 1. Work item A, Option A: declaration component + mapping + conservative validator rule + tests (small, no runtime behaviour change for undeclared sources).
 2. Work item B, Option 2: per-level endpoint configuration + level-aware router + tests (the ADR 0116 later phase).
@@ -81,12 +97,44 @@ Each step is a separate coherent increment with its own tests, ADR 0116/spec 088
   `CacheKey.accessLevel`, and the `@ConstructorBinding` rule for records with convenience
   constructors — are recorded in the amendment of
   [ADR 0116](../../adr/0116-ontop-r2rml-per-request-design.md).
-- **Step 3 (work item A, option B) — done.** `validateGraphPermissionsReachability` refuses a
+- **Step 3 (work item A, option B) — done as the configured-endpoint rule with recorded
+  residuals** (the "full single-level rule" label is qualified: not residual-free).
+  `validateGraphPermissionsReachability` refuses a
   `graph-permissions: false` source that two or more access levels reach through the configured
   endpoints (document/collection routing per level; sparql and search endpoints for every level
   with credential fallback), with the default endpoint set applied when a tenant configures none.
-  Five validator tests; full reactor 1.617 tests, 0 failures. Deliberate readings — the sparql and
+  Five validator tests; full reactor 1.617 tests, 0 failures *(evidence at the option-B amendment
+  of 2026-12-25 only, not current)*. Deliberate readings — the sparql and
   search paths count, levels are distinct names unioned over tenants, and the non-endpoint-driven
-  query paths (void statistics, sitemap, portal, examples) are a recorded residual — are in the
-  amendment of [ADR 0116](../../adr/0116-ontop-r2rml-per-request-design.md). The design analysis
-  is now fully implemented.
+  query paths (void statistics, sitemap, portal, front page, events, thesaurus) are a recorded
+  residual, while example queries use the counted `/sparql` endpoint — are in the
+  amendment of [ADR 0116](../../adr/0116-ontop-r2rml-per-request-design.md). The three design
+  steps are implemented; the analysis is **not residual-free**. Recorded residuals (ADR 0116,
+  work-item-A option-B amendment, deliberate readings 3–4): the PUBLIC non-endpoint query paths —
+  front page, events, sitemap, thesaurus, portal, void statistics — run anonymous/public
+  (`UserContext.of("anonymous", Set.of())`) and are explicitly deferred and not counted — they can
+  combine with counted routes to share a source across levels; the
+  all-level search count is a recorded conservative over-approximation although
+  `SearchEndpointHandler` currently queries as anonymous/public — both still open and product-gated.
+  *(Historical — state at the option-B amendment: the cross-source search fan-out
+  sources (`searchSettings.sources`, FR-SRCH-02, feature 054) were omitted from the count.)*
+  **Current status (implemented in this increment; parent evidence below):** the validator now
+  counts configured SPARQL sources named by `search-settings.sources` like the primary source, and
+  skips unconfigured and non-SPARQL sources, matching `ApplicationConfig:911-926`.
+  **Operator warning:** a valid per-level configuration can still share a source across
+  levels through the deferred paths — passing the validator is not proof of single-level
+  exclusivity. Relaxing the search count and adding the deferred paths remain product decisions;
+  the validator is not expanded here for those deferred paths.
+- **Current change (fan-out counting) — implemented in this increment.** Three new validator tests
+  in `ConfigurationValidatorTest`:
+  `graphPermissionsFalseReachedByTwoLevelsViaCrossSourceSearchFanOutIsRefused` (two-level refusal),
+  `graphPermissionsFalseOnANonSparqlCrossSourceSearchSourceIsNotCounted` (non-SPARQL control) and
+  `graphPermissionsFalseReachedByOneLevelViaCrossSourceSearchFanOutIsAccepted` (one-level control).
+  **Parent integration evidence, 2026-12-25T15:04:50+01:00, on the integrated working tree:** full
+  offline reactor BUILD SUCCESS in 01:03 — 1,780 tests, 0 failures, 0 errors, 16 skipped across 12
+  modules; focused `ConfigurationValidatorTest` 147/147 (includes the three fan-out tests), zero
+  failures/errors; the remaining focused runs of the same parent evidence are recorded in ADR 0116.
+  Independent Ontop reviewer turn3 reported NO BLOCKERS. Supplementary worker evidence, not a
+  substitute for the parent runs: a direct config-package run of 200/200 tests and a red-on-HEAD
+  check failing exactly on the new regression test. The deferred PUBLIC paths and the SEARCH
+  all-level over-approximation remain explicitly open and product-gated; they are not claimed fixed.

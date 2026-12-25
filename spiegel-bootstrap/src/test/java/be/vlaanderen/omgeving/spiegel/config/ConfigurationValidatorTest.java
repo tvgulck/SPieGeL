@@ -2353,6 +2353,18 @@ class ConfigurationValidatorTest {
       Map<String, EndpointProperties> endpoints,
       String defaultDataSource,
       Map<String, String> accessLevels) {
+    return tenantWithLevels(endpoints, defaultDataSource, accessLevels, null);
+  }
+
+  /**
+   * A tenant with a role-to-level mapping, an optional default data source and optional search
+   * settings (FR-SRCH-02, feature 054).
+   */
+  private static TenantProperties tenantWithLevels(
+      Map<String, EndpointProperties> endpoints,
+      String defaultDataSource,
+      Map<String, String> accessLevels,
+      TenantProperties.SearchSettingsProperties searchSettings) {
     return new TenantProperties(
         URI.create("https://data.example.org"),
         null,
@@ -2389,7 +2401,7 @@ class ConfigurationValidatorTest {
         null,
         null,
         null,
-        null,
+        searchSettings,
         null,
         null,
         null,
@@ -2618,6 +2630,143 @@ class ConfigurationValidatorTest {
         new SpiegelProperties(
             Map.of("store", SPARQL_STORE),
             Map.of("example", tenantWithLevels(Map.of(), "store", Map.of("employee", "INTERNAL"))),
+            List.of(),
+            null,
+            null);
+
+    assertThat(ConfigurationValidator.validate(properties))
+        .noneMatch(v -> v.contains("access levels reach it"));
+  }
+
+  // --- Cross-source search fan-out (FR-SRCH-02, feature 054, ADR 0082) ---
+
+  /** A csv data source with a minimal valid mapping and an explicit graph-permissions: false. */
+  private static DataSourceProperties csvStoreWithGraphPermissionsFalse() {
+    return new DataSourceProperties(
+        "csv",
+        URI.create("classpath:/data.csv"),
+        null,
+        null,
+        null,
+        new DataSourceProperties.CsvMapping(
+            "https://example.org/id/{id}",
+            List.of(
+                new DataSourceProperties.ColumnMapping(
+                    "id", "https://example.org/id", null, null, false))),
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        false);
+  }
+
+  @Test
+  void graphPermissionsFalseReachedByTwoLevelsViaCrossSourceSearchFanOutIsRefused() {
+    // Per-level document routing keeps each level on its own source, but the search endpoint fans
+    // out to the additional source 'extra' named in search-settings.sources, which the runtime
+    // wires because it is a configured SPARQL data source: both levels reach 'extra' there, so a
+    // source without graph permissions is shared by two levels and refused.
+    SpiegelProperties properties =
+        new SpiegelProperties(
+            Map.of(
+                "store", SPARQL_STORE,
+                "other", SPARQL_STORE,
+                "extra", storeWithGraphPermissions(false, Map.of())),
+            Map.of(
+                "example",
+                tenantWithLevels(
+                    Map.of(
+                        "doc",
+                        endpointWithLevels(
+                            Kind.DOCUMENT,
+                            "/doc/{concept}/{id}",
+                            null,
+                            Map.of("PUBLIC", "store", "INTERNAL", "other")),
+                        "search",
+                        endpointWithLevels(Kind.SEARCH, "/search", "store", Map.of())),
+                    "store",
+                    Map.of("employee", "INTERNAL"),
+                    new TenantProperties.SearchSettingsProperties(
+                        null, null, List.of("extra"), null))),
+            List.of(),
+            null,
+            null);
+
+    assertThat(ConfigurationValidator.validate(properties))
+        .anyMatch(
+            v ->
+                v.contains("data source 'extra'")
+                    && v.contains("graph-permissions is false but 2 access levels reach it"));
+  }
+
+  @Test
+  void graphPermissionsFalseOnANonSparqlCrossSourceSearchSourceIsNotCounted() {
+    // CONTROL: the runtime skips a named fan-out source that is not a configured SPARQL data
+    // source (ApplicationConfig.crossSourceSearchServices logs a warning), so the csv source
+    // 'extra' in search-settings.sources is not counted and the rule does not fire for it.
+    SpiegelProperties properties =
+        new SpiegelProperties(
+            Map.of(
+                "store", SPARQL_STORE,
+                "other", SPARQL_STORE,
+                "extra", csvStoreWithGraphPermissionsFalse()),
+            Map.of(
+                "example",
+                tenantWithLevels(
+                    Map.of(
+                        "doc",
+                        endpointWithLevels(
+                            Kind.DOCUMENT,
+                            "/doc/{concept}/{id}",
+                            null,
+                            Map.of("PUBLIC", "store", "INTERNAL", "other")),
+                        "search",
+                        endpointWithLevels(Kind.SEARCH, "/search", "store", Map.of())),
+                    "store",
+                    Map.of("employee", "INTERNAL"),
+                    new TenantProperties.SearchSettingsProperties(
+                        null, null, List.of("extra"), null))),
+            List.of(),
+            null,
+            null);
+
+    assertThat(ConfigurationValidator.validate(properties))
+        .noneMatch(v -> v.contains("access levels reach it"));
+  }
+
+  @Test
+  void graphPermissionsFalseReachedByOneLevelViaCrossSourceSearchFanOutIsAccepted() {
+    // CONTROL: a single-level tenant (PUBLIC only, no role-to-level mapping) reaches the fan-out
+    // source 'extra' through the search endpoint with exactly one level, which is the permitted
+    // single-level case.
+    SpiegelProperties properties =
+        new SpiegelProperties(
+            Map.of(
+                "store", SPARQL_STORE,
+                "other", SPARQL_STORE,
+                "extra", storeWithGraphPermissions(false, Map.of())),
+            Map.of(
+                "example",
+                tenantWithLevels(
+                    Map.of(
+                        "doc",
+                        endpointWithLevels(
+                            Kind.DOCUMENT,
+                            "/doc/{concept}/{id}",
+                            null,
+                            Map.of("PUBLIC", "store", "INTERNAL", "other")),
+                        "search",
+                        endpointWithLevels(Kind.SEARCH, "/search", "store", Map.of())),
+                    "store",
+                    null,
+                    new TenantProperties.SearchSettingsProperties(
+                        null, null, List.of("extra"), null))),
             List.of(),
             null,
             null);
