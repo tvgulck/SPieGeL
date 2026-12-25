@@ -3,6 +3,7 @@ package be.vlaanderen.omgeving.spiegel.adapter.in.rest.endpoint;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -15,16 +16,21 @@ import be.vlaanderen.omgeving.spiegel.adapter.in.rest.metrics.MetricsRecorder;
 import be.vlaanderen.omgeving.spiegel.adapter.in.rest.model.exception.ContentNegotiationProblemHandler;
 import be.vlaanderen.omgeving.spiegel.adapter.in.rest.model.exception.ProblemDetailAdvice;
 import be.vlaanderen.omgeving.spiegel.adapter.in.rest.model.exception.ResourceNotFoundHandler;
+import be.vlaanderen.omgeving.spiegel.adapter.in.rest.request.AuthenticationFilter;
 import be.vlaanderen.omgeving.spiegel.adapter.in.rest.request.RequestIdFilter;
 import be.vlaanderen.omgeving.spiegel.adapter.in.rest.tenant.TenantFilter;
 import be.vlaanderen.omgeving.spiegel.adapter.in.rest.tenant.TenantResolver;
 import be.vlaanderen.omgeving.spiegel.application.port.in.GetResourceUseCase;
 import be.vlaanderen.omgeving.spiegel.application.port.out.DescriptionCache;
 import be.vlaanderen.omgeving.spiegel.model.SpResource;
+import be.vlaanderen.omgeving.spiegel.model.UserContext;
 import be.vlaanderen.omgeving.spiegel.model.exception.ResourceNotFoundException;
 import java.net.URI;
 import java.util.List;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import org.apache.commons.rdf.api.Graph;
 import org.apache.commons.rdf.simple.SimpleRDF;
 import org.junit.jupiter.api.BeforeEach;
@@ -37,6 +43,7 @@ import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.request.RequestPostProcessor;
 
 /**
@@ -64,6 +71,7 @@ class UriParameterResolverIntegrationTest {
 
   private static final String INVALID_REQUEST_TYPE =
       "https://w3id.org/spiegel/problem/invalid-request";
+  private static final String NOT_FOUND_TYPE = "https://w3id.org/spiegel/problem/not-found";
 
   private static final String BASE = "https://data.example.org";
   private static final String DOCUMENT = "/doc/organisatie/42";
@@ -76,13 +84,22 @@ class UriParameterResolverIntegrationTest {
 
   private static EndpointConfiguration endpoint(
       String path, String resource, EndpointConfiguration.Resolver resolver, List<String> accept) {
+    return endpoint(path, resource, resolver, accept, List.of());
+  }
+
+  private static EndpointConfiguration endpoint(
+      String path,
+      String resource,
+      EndpointConfiguration.Resolver resolver,
+      List<String> accept,
+      List<String> profiles) {
     return new EndpointConfiguration(
         EndpointConfiguration.Kind.DOCUMENT,
         path,
         null,
         0,
         resource,
-        List.of(),
+        profiles,
         "default",
         null,
         null,
@@ -109,6 +126,15 @@ class UriParameterResolverIntegrationTest {
 
     static final AtomicReference<SpResource> LAST_RESOURCE = new AtomicReference<>();
 
+    /**
+     * The presented URI the stub models as absent at every level, and the one it models as present
+     * only above the public caller's level (AC-6.1); both {@code null} outside the not-visible
+     * test. The stub models these data states; it is not a store and runs no level-scoped query.
+     */
+    static final AtomicReference<String> ABSENT_URI = new AtomicReference<>();
+
+    static final AtomicReference<String> INTERNAL_ONLY_URI = new AtomicReference<>();
+
     @Bean
     WebAdapterConfiguration webAdapterConfiguration() {
       TenantConfiguration example =
@@ -125,11 +151,14 @@ class UriParameterResolverIntegrationTest {
                       EndpointConfiguration.Resolver.PATH_TEMPLATE,
                       List.of()),
                   // The uri-parameter endpoint of ADR 0121: no resource template, an allowlist.
+                  // The extra offered profile makes the request's own _profile observable
+                  // (AC-3.3); requests that name no profile keep the default, as before.
                   endpoint(
                       DESCRIBE,
                       null,
                       EndpointConfiguration.Resolver.URI_PARAMETER,
-                      List.of(BASE + "/id/", "https://foreign.example.org/"))));
+                      List.of(BASE + "/id/", "https://foreign.example.org/"),
+                      List.of("summary"))));
       return new WebAdapterConfiguration(List.of(example), List.of());
     }
 
@@ -146,19 +175,27 @@ class UriParameterResolverIntegrationTest {
     /**
      * Stub that captures the resource it is asked to describe and answers a minimal graph; a URI
      * containing {@code unknown} raises the {@link ResourceNotFoundException} the real use case
-     * raises when the store finds no resource.
+     * raises when the store finds no resource. So do the URI held in {@link #ABSENT_URI} (modelled
+     * absent at every level) and the one held in {@link #INTERNAL_ONLY_URI} when the caller's level
+     * is not internal (modelled present only above the caller's level): the stub raises the same
+     * not-found for both modelled states (AC-6.1, NFR-SEC-07). This is web-layer evidence only —
+     * the stub is not a store and runs no level-scoped query.
      */
     @Bean
     GetResourceUseCase getResourceUseCase() {
       return (userContext, spResource, profile) -> {
         LAST_RESOURCE.set(spResource);
-        if (capturedUri().contains("unknown")) {
+        String uri = capturedUri();
+        if (uri.contains("unknown")
+            || uri.equals(ABSENT_URI.get())
+            || (uri.equals(INTERNAL_ONLY_URI.get())
+                && !"internal".equals(userContext.accessLevel()))) {
           throw new ResourceNotFoundException(spResource);
         }
         SimpleRDF rdf = new SimpleRDF();
         Graph graph = rdf.createGraph();
         graph.add(
-            rdf.createIRI(capturedUri()),
+            rdf.createIRI(uri),
             rdf.createIRI("http://www.w3.org/2000/01/rdf-schema#label"),
             rdf.createLiteral("Resource", "nl"));
         return graph;
@@ -174,6 +211,39 @@ class UriParameterResolverIntegrationTest {
     };
   }
 
+  /**
+   * Sets the caller's access level and {@link UserContext} on the request, as the {@link
+   * AuthenticationFilter} would for an authenticated caller; the handler reads both attributes.
+   */
+  private static RequestPostProcessor accessLevel(String level) {
+    return request -> {
+      request.setAttribute(AuthenticationFilter.ACCESS_LEVEL_ATTRIBUTE, level);
+      request.setAttribute(
+          AuthenticationFilter.USER_CONTEXT_ATTRIBUTE,
+          UserContext.of("jane", Set.of("beheerder"), level));
+      return request;
+    };
+  }
+
+  /** The problem response's {@code instance} value, or {@code null} when the body has none. */
+  private static final Pattern INSTANCE_PATTERN =
+      Pattern.compile("\"instance\"\\s*:\\s*\"([^\"]*)\"");
+
+  private static String instanceOf(String body) {
+    Matcher matcher = INSTANCE_PATTERN.matcher(body);
+    return matcher.find() ? matcher.group(1) : null;
+  }
+
+  /**
+   * Masks the per-request {@code instance} UUID of a problem response (FR-4): it is random per
+   * request and carries no existence information, so two 404 answers are compared on the rest of
+   * the body.
+   */
+  private static String maskInstance(String body) {
+    return body.replaceAll(
+        "\"instance\"\\s*:\\s*\"urn:uuid:[^\"]*\"", "\"instance\":\"urn:uuid:<request-id>\"");
+  }
+
   /** The resource URI as the handler split it, reconstructed as namespace + pad + "/" + localid. */
   private static String capturedUri() {
     SpResource resource = TestApp.LAST_RESOURCE.get();
@@ -187,6 +257,8 @@ class UriParameterResolverIntegrationTest {
     // case ever seeing it.
     cache.clear();
     TestApp.LAST_RESOURCE.set(null);
+    TestApp.ABSENT_URI.set(null);
+    TestApp.INTERNAL_ONLY_URI.set(null);
   }
 
   @Test
@@ -341,5 +413,120 @@ class UriParameterResolverIntegrationTest {
                 .param("uri", BASE + "/id/unknown#term")
                 .accept("text/turtle"))
         .andExpect(status().isNotFound());
+  }
+
+  @Test
+  void requestParametersKeepTheirMeaningAndAreNotPartOfTheResourceUri() throws Exception {
+    // AC-3.3: the accepted URI's own query and fragment never collide with the request's own
+    // parameters. The presented URI carries its own query — with parameter names of its own,
+    // _format, _profile and lang among them — and a fragment; the request carries _format,
+    // _profile and lang as its own parameters. The request's parameters keep their existing
+    // meaning and none of them is absorbed into the resource URI, which stays exactly the
+    // presented value, its own query and fragment included.
+    String presented = BASE + "/id/organisatie/42?_format=inner&lang=inner&_profile=inner#term";
+    mockMvc
+        .perform(
+            get(DESCRIBE)
+                .with(serverName("data.example.org"))
+                .param("uri", presented)
+                .param("_format", "nt")
+                .param("_profile", "summary")
+                .param("lang", "en")
+                .accept("text/turtle"))
+        .andExpect(status().isOk())
+        // The request's own _format decides the response format — not the URI's inner _format and
+        // not the Accept header.
+        .andExpect(content().contentTypeCompatibleWith("application/n-triples"))
+        // The request's own _profile selects the offered profile — not the URI's inner _profile.
+        .andExpect(header().string("Content-Profile", "summary"));
+    assertThat(capturedUri()).isEqualTo(presented);
+  }
+
+  @Test
+  void langKeepsItsMeaningOnAUriParameterRequest() throws Exception {
+    // AC-3.3, the lang half: on an HTML answer the request's own lang parameter negotiates the
+    // page language (FR-HTML-12), exactly as on a path-template endpoint. The presented URI
+    // carries inner lang and _profile names of its own; the outer lang wins the negotiation and
+    // the resource URI stays exactly the presented value, inner names included.
+    String presented = BASE + "/id/organisatie/42?lang=inner&_profile=inner#term";
+    mockMvc
+        .perform(
+            get(DESCRIBE)
+                .with(serverName("data.example.org"))
+                .param("uri", presented)
+                .param("_format", "html")
+                .param("lang", "en")
+                .accept("text/html"))
+        .andExpect(status().isOk())
+        .andExpect(content().contentTypeCompatibleWith("text/html"))
+        .andExpect(header().string("Content-Language", "en"));
+    assertThat(capturedUri()).isEqualTo(presented);
+  }
+
+  @Test
+  void anAbsentAndANotVisibleUriAnswerTheSame404ApartFromTheRequestInstance() throws Exception {
+    // AC-6.1 (NFR-SEC-07), partial web-layer evidence only. The criterion asks for byte-identical
+    // 404 problem responses, but every problem response carries the FR-4 per-request instance UUID,
+    // which is random per request — literal byte identity conflicts with random request IDs and
+    // stays an open contract question (spec 093, unticked criteria). What this test pins at the web
+    // layer: for one and the same presented URI, the absent and the not-visible modelled data state
+    // answer the same status, problem type, title and detail — identical apart from the request
+    // instance. The stub models the two data states; it is not a store and runs no level-scoped
+    // query, so this is not end-to-end store evidence.
+    String uri = BASE + "/id/organisatie/42";
+
+    // Data state 1: the stub models the URI as absent at every level.
+    TestApp.ABSENT_URI.set(uri);
+    MvcResult absent =
+        mockMvc
+            .perform(
+                get(DESCRIBE)
+                    .with(serverName("data.example.org"))
+                    .param("uri", uri)
+                    .accept("text/turtle"))
+            .andExpect(status().isNotFound())
+            .andExpect(content().contentTypeCompatibleWith("application/problem+json"))
+            .andExpect(jsonPath("$.type").value(NOT_FOUND_TYPE))
+            .andExpect(jsonPath("$.title").value("Not Found"))
+            .andReturn();
+
+    // Data state 2: the stub models the URI as present only above the caller's public level.
+    TestApp.ABSENT_URI.set(null);
+    TestApp.INTERNAL_ONLY_URI.set(uri);
+    MvcResult notVisible =
+        mockMvc
+            .perform(
+                get(DESCRIBE)
+                    .with(serverName("data.example.org"))
+                    .param("uri", uri)
+                    .accept("text/turtle"))
+            .andExpect(status().isNotFound())
+            .andExpect(content().contentTypeCompatibleWith("application/problem+json"))
+            .andExpect(jsonPath("$.type").value(NOT_FOUND_TYPE))
+            .andExpect(jsonPath("$.title").value("Not Found"))
+            .andReturn();
+
+    // Fixture control: at internal level the same URI is described, so the public 404 hides
+    // existence above the caller's level rather than absence.
+    mockMvc
+        .perform(
+            get(DESCRIBE)
+                .with(serverName("data.example.org"))
+                .with(accessLevel("internal"))
+                .param("uri", uri)
+                .accept("text/turtle"))
+        .andExpect(status().isOk());
+
+    // Both responses carry their own FR-4 request instance, present and distinct...
+    String absentBody = absent.getResponse().getContentAsString();
+    String notVisibleBody = notVisible.getResponse().getContentAsString();
+    String absentInstance = instanceOf(absentBody);
+    String notVisibleInstance = instanceOf(notVisibleBody);
+    assertThat(absentInstance).isNotNull();
+    assertThat(notVisibleInstance).isNotNull();
+    assertThat(notVisibleInstance).isNotEqualTo(absentInstance);
+
+    // ...and identical apart from that instance: same status, type, title and detail.
+    assertThat(maskInstance(notVisibleBody)).isEqualTo(maskInstance(absentBody));
   }
 }

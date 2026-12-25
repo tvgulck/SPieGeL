@@ -2198,6 +2198,51 @@ class ConfigurationValidatorTest {
     assertThat(ConfigurationValidator.validate(props)).anyMatch(v -> v.contains("accept prefix"));
   }
 
+  @Test
+  void aUriParameterPathCollidingWithAnotherEndpointOfEqualPrecedenceIsRefused() {
+    // AC-7.3 (FR-EP-03): the start-up overlap check refuses a fixed resolver path that collides
+    // with an existing template of equal precedence, naming both endpoints. A uri-parameter
+    // endpoint has a fixed path without variables, so equal precedence means another endpoint on
+    // the same fixed path — a fixed path is strictly more specific than any variable template
+    // (the acceptance pin below guards that scope).
+    SpiegelProperties props =
+        properties(
+            tenant(
+                Map.of(
+                    "describe",
+                    documentWithResolver(
+                        "/describe",
+                        null,
+                        "uri-parameter",
+                        List.of("https://data.example.org/id/")),
+                    "echo",
+                    document("/describe", "{base}/id/echo"))));
+    assertThat(ConfigurationValidator.validate(props))
+        .anyMatch(
+            v ->
+                v.contains("'describe'") && v.contains("'echo'") && v.contains("equal precedence"));
+  }
+
+  @Test
+  void aUriParameterPathMoreSpecificThanAnExistingTemplateIsAccepted() {
+    // AC-7.3 scope pin: the overlap refusal reaches equal precedence only — a fixed resolver path
+    // under an existing variable template is more specific, routes deterministically and stays
+    // valid, exactly like a more specific path-template endpoint.
+    SpiegelProperties props =
+        properties(
+            tenant(
+                Map.of(
+                    "doc",
+                    document("/doc/{concept}/{id}", "{base}/id/{concept}/{id}"),
+                    "describe",
+                    documentWithResolver(
+                        "/doc/organisatie/42",
+                        null,
+                        "uri-parameter",
+                        List.of("https://data.example.org/id/")))));
+    assertThat(ConfigurationValidator.validate(props)).isEmpty();
+  }
+
   /** A data source with the given graph-permissions declaration and level credential keys. */
   private static DataSourceProperties storeWithGraphPermissions(
       Boolean graphPermissions, Map<String, String> levelCredentialKeys) {
