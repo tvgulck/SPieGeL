@@ -152,4 +152,66 @@ class RoutingResourceRepositoryTest {
 
     assertThat(closes).hasValue(2);
   }
+
+  /** The description a caller of the given access level receives for the document route. */
+  private static String descriptionOf(RoutingResourceRepository router, String level) {
+    UserContext user = level == null ? USER : new UserContext("test", Set.of(), level);
+    Optional<Graph> description =
+        router.findByResource(user, resource("example:/doc/{concept}/{id}"), PROFILE);
+    assertThat(description).isPresent();
+    return description.get().toString();
+  }
+
+  @Test
+  void routesEachAccessLevelToTheRepositoryNamedForIt() {
+    // ADR 0116, work item B, option 2: the caller's access level selects the repository; a level
+    // the route does not name falls back to the default repository (credential-fallback semantics).
+    ResourceRepository defaultRepo = (user, resource, profile) -> Optional.of(graphOf("default"));
+    ResourceRepository internal = (user, resource, profile) -> Optional.of(graphOf("internal"));
+    ResourceRepository confidential =
+        (user, resource, profile) -> Optional.of(graphOf("confidential"));
+    RoutingResourceRepository router =
+        RoutingResourceRepository.withTargets(
+            Map.of(
+                "example:/doc/{concept}/{id}",
+                new RoutingResourceRepository.RouteTargets(
+                    defaultRepo, Map.of("INTERNAL", internal, "CONFIDENTIAL", confidential))));
+
+    assertThat(descriptionOf(router, "internal")).contains("internal");
+    assertThat(descriptionOf(router, "INTERNAL")).contains("internal");
+    assertThat(descriptionOf(router, "confidential")).contains("confidential");
+    assertThat(descriptionOf(router, "public")).contains("default");
+    assertThat(descriptionOf(router, "SECRET")).contains("default");
+    assertThat(descriptionOf(router, null)).contains("default");
+  }
+
+  @Test
+  void aRouteWithoutPerLevelTargetsBehavesExactlyAsBefore() {
+    // PIN: the convenience constructor wraps every repository as the default of its route, so every
+    // level is served by it, as before the per-level routing existed.
+    ResourceRepository csv = (user, resource, profile) -> Optional.of(graphOf("csv"));
+    RoutingResourceRepository router =
+        new RoutingResourceRepository(Map.of("example:/doc/{concept}/{id}", csv));
+
+    assertThat(descriptionOf(router, "INTERNAL")).contains("csv");
+    assertThat(descriptionOf(router, "public")).contains("csv");
+  }
+
+  @Test
+  void closeClosesEachDistinctRepositoryOnceAcrossLevels() {
+    AtomicInteger closes = new AtomicInteger();
+    CloseableRepository shared = new CloseableRepository(closes, false);
+    CloseableRepository other = new CloseableRepository(closes, false);
+    RoutingResourceRepository router =
+        RoutingResourceRepository.withTargets(
+            Map.of(
+                "example:/doc/{concept}/{id}",
+                new RoutingResourceRepository.RouteTargets(
+                    shared, Map.of("INTERNAL", shared, "CONFIDENTIAL", other))));
+
+    router.close();
+
+    // The default repository is also the INTERNAL repository: it is closed once, not twice.
+    assertThat(closes).hasValue(2);
+  }
 }

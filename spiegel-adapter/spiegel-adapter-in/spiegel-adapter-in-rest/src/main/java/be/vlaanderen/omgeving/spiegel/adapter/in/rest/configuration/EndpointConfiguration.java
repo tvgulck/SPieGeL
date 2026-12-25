@@ -37,8 +37,13 @@ package be.vlaanderen.omgeving.spiegel.adapter.in.rest.configuration;
  *     when absent
  * @param accept the allowlist of absolute URI prefixes for {@link Resolver#URI_PARAMETER}; empty
  *     otherwise
+ * @param dataSourcesPerLevel the per-level data-source routing of a {@code document} or {@code
+ *     collection} endpoint (ADR 0116, work item B, option 2): access-level name to data-source
+ *     name, mapped from the YAML properties by the bootstrap; empty when absent
  *     <p>Insertion position (feature 093): {@code resolver} and {@code accept} are <strong>appended
  *     after {@code filterSort}</strong>, so every existing positional argument keeps its meaning.
+ *     {@code dataSourcesPerLevel} is appended after {@code accept} (ADR 0116, work item B), for the
+ *     same reason.
  */
 public record EndpointConfiguration(
     Kind kind,
@@ -53,7 +58,8 @@ public record EndpointConfiguration(
     String describes,
     FilterSortConfiguration filterSort,
     Resolver resolver,
-    java.util.List<String> accept) {
+    java.util.List<String> accept,
+    java.util.Map<String, String> dataSourcesPerLevel) {
 
   public EndpointConfiguration {
     if (resolver == null) {
@@ -62,6 +68,45 @@ public record EndpointConfiguration(
     if (accept == null) {
       accept = java.util.List.of();
     }
+    if (dataSourcesPerLevel == null) {
+      dataSourcesPerLevel = java.util.Map.of();
+    }
+  }
+
+  /**
+   * Constructor with the signature before {@code dataSourcesPerLevel} was appended (ADR 0116, work
+   * item B): the per-level routing is empty, so the endpoint keeps the single-source routing of ADR
+   * 0029. All existing positional call sites keep compiling unchanged.
+   */
+  public EndpointConfiguration(
+      Kind kind,
+      String path,
+      String location,
+      int status,
+      String resource,
+      java.util.List<String> profiles,
+      String defaultProfile,
+      String dataSource,
+      String query,
+      String describes,
+      FilterSortConfiguration filterSort,
+      Resolver resolver,
+      java.util.List<String> accept) {
+    this(
+        kind,
+        path,
+        location,
+        status,
+        resource,
+        profiles,
+        defaultProfile,
+        dataSource,
+        query,
+        describes,
+        filterSort,
+        resolver,
+        accept,
+        null);
   }
 
   /** The resource-URI resolvers (ADR 0121, feature 093); data-lookup follows in phase 2. */

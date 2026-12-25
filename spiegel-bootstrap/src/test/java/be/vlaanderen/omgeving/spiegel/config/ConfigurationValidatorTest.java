@@ -2280,4 +2280,183 @@ class ConfigurationValidatorTest {
                     null, Map.of("PUBLIC", "pub-key", "INTERNAL", "int-key"))))
         .isEmpty();
   }
+
+  // --- Per-level data-source routing (ADR 0116, work item B, option 2) ---
+
+  private static EndpointProperties endpointWithLevels(
+      Kind kind, String path, String dataSource, Map<String, String> dataSourcesPerLevel) {
+    return new EndpointProperties(
+        kind,
+        path,
+        null,
+        null,
+        "{base}/id/{concept}/{id}",
+        dataSource,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        dataSourcesPerLevel);
+  }
+
+  /** A tenant with a role-to-level mapping and an optional default data source. */
+  private static TenantProperties tenantWithLevels(
+      Map<String, EndpointProperties> endpoints,
+      String defaultDataSource,
+      Map<String, String> accessLevels) {
+    return new TenantProperties(
+        URI.create("https://data.example.org"),
+        null,
+        defaultDataSource,
+        endpoints,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        accessLevels,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null);
+  }
+
+  private static List<String> validateTenant(TenantProperties tenant) {
+    return ConfigurationValidator.validate(
+        new SpiegelProperties(
+            Map.of("store", SPARQL_STORE), Map.of("example", tenant), List.of(), null, null));
+  }
+
+  @Test
+  void perLevelRoutingWithAnUnknownLevelNameIsRefused() {
+    TenantProperties tenant =
+        tenantWithLevels(
+            Map.of(
+                "doc",
+                endpointWithLevels(
+                    Kind.DOCUMENT, "/doc/{concept}/{id}", null, Map.of("superuser", "store"))),
+            "store",
+            null);
+
+    assertThat(validateTenant(tenant))
+        .anyMatch(
+            v -> v.contains("data-sources-per-level level 'superuser' is not an access level"));
+  }
+
+  @Test
+  void perLevelRoutingWithAnUnconfiguredSourceIsRefused() {
+    TenantProperties tenant =
+        tenantWithLevels(
+            Map.of(
+                "doc",
+                endpointWithLevels(
+                    Kind.DOCUMENT, "/doc/{concept}/{id}", null, Map.of("INTERNAL", "missing"))),
+            "store",
+            null);
+
+    assertThat(validateTenant(tenant))
+        .anyMatch(
+            v ->
+                v.contains(
+                    "data source 'missing' of level 'INTERNAL' is not a configured data source"));
+  }
+
+  @Test
+  void perLevelRoutingOnANonRoutingKindIsRefused() {
+    TenantProperties tenant =
+        tenantWithLevels(
+            Map.of(
+                "redirect",
+                endpointWithLevels(
+                    Kind.REDIRECT, "/old/{concept}/{id}", null, Map.of("INTERNAL", "store"))),
+            "store",
+            null);
+
+    assertThat(validateTenant(tenant))
+        .anyMatch(
+            v ->
+                v.contains(
+                    "data-sources-per-level is only allowed on a document or collection endpoint"));
+  }
+
+  @Test
+  void perLevelRoutingNamingALevelTwiceAfterNormalizationIsRefused() {
+    TenantProperties tenant =
+        tenantWithLevels(
+            Map.of(
+                "doc",
+                endpointWithLevels(
+                    Kind.DOCUMENT,
+                    "/doc/{concept}/{id}",
+                    null,
+                    Map.of("internal", "store", "INTERNAL", "store"))),
+            "store",
+            null);
+
+    assertThat(validateTenant(tenant))
+        .anyMatch(v -> v.contains("data-sources-per-level names level 'INTERNAL' twice"));
+  }
+
+  @Test
+  void perLevelRoutingMustResolveEveryLevelOfTheTenant() {
+    // No default data source and no endpoint data source: only the mapped level resolves, so the
+    // anonymous PUBLIC level does not (next to the ADR 0029 rule that refuses the missing default).
+    TenantProperties tenant =
+        tenantWithLevels(
+            Map.of(
+                "doc",
+                endpointWithLevels(
+                    Kind.DOCUMENT, "/doc/{concept}/{id}", null, Map.of("INTERNAL", "store"))),
+            null,
+            Map.of("employee", "INTERNAL"));
+
+    assertThat(validateTenant(tenant))
+        .anyMatch(v -> v.contains("resolves no data source for access level 'PUBLIC'"));
+  }
+
+  @Test
+  void perLevelRoutingWithADefaultAndConfiguredSourcesIsAccepted() {
+    TenantProperties tenant =
+        tenantWithLevels(
+            Map.of(
+                "doc",
+                endpointWithLevels(
+                    Kind.DOCUMENT, "/doc/{concept}/{id}", null, Map.of("INTERNAL", "store"))),
+            "store",
+            Map.of("employee", "INTERNAL"));
+
+    assertThat(validateTenant(tenant))
+        .noneMatch(
+            v -> v.contains("data-sources-per-level") || v.contains("resolves no data source"));
+  }
 }

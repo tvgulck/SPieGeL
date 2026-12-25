@@ -603,7 +603,8 @@ public class ApplicationConfig {
         endpoint.describes() != null ? endpoint.describes() : "resource",
         filterSortOf(endpoint),
         resolverOf(endpoint),
-        endpoint.accept());
+        endpoint.accept(),
+        endpoint.dataSourcesPerLevel());
   }
 
   /**
@@ -1003,7 +1004,7 @@ public class ApplicationConfig {
     dataSources.forEach(
         (name, dataSource) ->
             byDataSource.put(name, repositoryOf(dataSource, queryCatalog, secretStore, registry)));
-    Map<String, ResourceRepository> byRoute = new HashMap<>();
+    Map<String, RoutingResourceRepository.RouteTargets> byRoute = new HashMap<>();
     Map<String, TenantProperties> tenants =
         properties.tenants() != null ? properties.tenants() : Map.of();
     tenants.forEach(
@@ -1042,9 +1043,42 @@ public class ApplicationConfig {
                                     + reason
                                     + " (ADR 0029, decision 5)"));
                       }
-                      byRoute.put(tenantName + ":" + endpoint.path(), repository);
+                      // ADR 0116, work item B, option 2: the endpoint may route each access level
+                      // to its own data source. The level keys are normalized to the upper-case
+                      // level name the router selects with; an unconfigured source fails the boot
+                      // like an unconfigured default does.
+                      Map<String, ResourceRepository> byLevel = new HashMap<>();
+                      endpoint
+                          .dataSourcesPerLevel()
+                          .forEach(
+                              (level, sourceName) -> {
+                                ResourceRepository levelRepository =
+                                    sourceName != null ? byDataSource.get(sourceName) : null;
+                                if (levelRepository == null) {
+                                  throw new InvalidConfigurationException(
+                                      List.of(
+                                          "tenant '"
+                                              + tenantName
+                                              + "': endpoint '"
+                                              + endpointName
+                                              + "' ("
+                                              + endpoint.kind()
+                                              + ") refers to no repository: data source '"
+                                              + sourceName
+                                              + "' of access level '"
+                                              + level
+                                              + "' is not a configured data source (ADR 0029,"
+                                              + " decision 5; ADR 0116, work item B)"));
+                                }
+                                byLevel.put(
+                                    RoutingResourceRepository.RouteTargets.normalize(level),
+                                    levelRepository);
+                              });
+                      byRoute.put(
+                          tenantName + ":" + endpoint.path(),
+                          new RoutingResourceRepository.RouteTargets(repository, byLevel));
                     }));
-    return new RoutingResourceRepository(byRoute);
+    return RoutingResourceRepository.withTargets(byRoute);
   }
 
   /**

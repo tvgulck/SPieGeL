@@ -157,3 +157,58 @@ a source that declares `graph-permissions: false` together with `level-credentia
 more access levels. The credential-fallback case and per-level routing (decision 2) remain open,
 with their design settled in
 [the design analysis](../analysis/05-architecture/ontop-per-level-routing-and-graph-permissions-design.md).
+
+## Amendment (tech-ontop follow-up, work item B option 2: per-level routing)
+
+The later phase named in decision 2 — per-level routing — is now implemented in the form the
+design analysis recommended (option 2, level-aware selection inside the router):
+
+- **Configuration.** `EndpointProperties` and `EndpointConfiguration` gain the appended
+  `dataSourcesPerLevel` component (access-level name to data-source name, YAML key
+  `data-sources-per-level`), after `accept` per the insertion-position rule, with a kept
+  convenience constructor so existing call sites compile unchanged. The endpoint's own
+  `data-source` or the tenant's `default-data-source` remains the default every unmapped level
+  falls back to.
+- **Routing.** `RoutingResourceRepository` holds per route a `RouteTargets` (default repository
+  plus a repository per upper-case level name) and selects with `userContext.accessLevel()`,
+  normalized with `trim().toUpperCase(Locale.ROOT)`; an unmapped level falls back to the default
+  repository — the same fallback semantics as `SparqlEndpointRepository.authorizationFor`. The
+  port is unchanged: the level already travelled in `UserContext`, and `configid` keeps its
+  defined meaning (`tenantId:endpointPath`, ADR 0031, decision 11), so cache keys, metrics and
+  logs are untouched.
+- **Validation.** The validator refuses the map on kinds other than `document`/`collection`,
+  unknown level names (FR-AC-03), unconfigured source names (AC-5.7), two keys that normalize to
+  the same level, and any level of the tenant (its role-mapped levels plus `PUBLIC`) that resolves
+  to no source. `ApplicationConfig.resourceRepository` fails the boot on an unconfigured per-level
+  source, like it does for the default (ADR 0029, decision 5).
+
+**Deliberate readings.**
+
+1. **The default source stays mandatory.** An endpoint with only per-level sources and no
+   `data-source`/tenant default remains refused by the existing ADR 0029, decision 5 rule, so the
+   router always has a fallback repository. A per-level-only endpoint is a possible later
+   relaxation, not smuggled in here.
+2. **Level keys are normalized, not case-checked.** Configuration keys and the caller's level are
+   compared after upper-casing, so `internal` and `INTERNAL` name the same level; two keys that
+   normalize to the same level are refused rather than silently merged.
+3. **Cache safety verified, not assumed.** The description cache key already carries the caller's
+   access level (`DescriptionCache.CacheKey.accessLevel`, ADR 0020), so a description fetched
+   through a level-specific repository is never served to a caller of another level; the
+   background refresher reloads with the same user context. No cache change was needed.
+4. **Binding regression found and fixed.** Appending the component plus a convenience constructor
+   left `EndpointProperties` with two non-private constructors, and Spring Boot deduces a bind
+   constructor only when at most one candidate is non-private: endpoint binding silently stopped
+   (verified against a clean baseline worktree, where the same YAML bound correctly). The
+   canonical compact constructor now carries `@ConstructorBinding`, the pattern
+   `DataSourceProperties` already established. **Standing rule for future appends:** a record that
+   gains a convenience constructor must annotate its canonical constructor with
+   `@ConstructorBinding`, or its YAML binding silently breaks.
+
+**Verification.** `RoutingResourceRepositoryTest` (level A → repository A, level B → repository B,
+unmapped and absent level → default, close-once across levels), `ApplicationConfigRoutingTest`
+(two real file sources routed per level through the bean wiring, boot failure on an unconfigured
+per-level source), `ConfigurationValidatorTest` (five refusal rules plus an acceptance case),
+`EndpointPropertiesPerLevelBindingTest` (YAML keys bind; absent keys bind to an empty map), and a
+live `@SpringBootTest` check that the real `application.yml` endpoint set still binds. Full
+reactor: 1.612 tests, 0 failures. The full single-level rule (work item A, option B) remains open
+and is sequenced next in the design analysis.

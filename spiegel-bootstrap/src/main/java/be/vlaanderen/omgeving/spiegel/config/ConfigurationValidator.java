@@ -716,6 +716,89 @@ public class ConfigurationValidator {
               + " endpoint requires a data source: name one with data-source or set the tenant's"
               + " default-data-source (ADR 0029, decision 5)");
     }
+    if (!endpoint.dataSourcesPerLevel().isEmpty()) {
+      validateDataSourcesPerLevel(ep, endpoint, tenant, dataSources, violations);
+    }
+  }
+
+  /**
+   * The per-level data-source routing of an endpoint (ADR 0116, work item B, option 2): only
+   * document and collection endpoints route through the routing repository, so only they may carry
+   * {@code data-sources-per-level}. Every level name must be a known access level (FR-AC-03), every
+   * named source must be configured (AC-5.7), two keys may not normalize to the same level, and
+   * every level of the tenant — its role-mapped levels plus PUBLIC, which anonymous callers always
+   * have — must resolve to a source: the one named for the level, otherwise the endpoint's data
+   * source or the tenant's default.
+   */
+  private static void validateDataSourcesPerLevel(
+      String ep,
+      EndpointProperties endpoint,
+      TenantProperties tenant,
+      Map<String, DataSourceProperties> dataSources,
+      List<String> violations) {
+    if (endpoint.kind() != Kind.DOCUMENT && endpoint.kind() != Kind.COLLECTION) {
+      violations.add(
+          ep
+              + "data-sources-per-level is only allowed on a document or collection endpoint (ADR"
+              + " 0116, work item B)");
+    }
+    Map<String, String> byLevel = new java.util.HashMap<>();
+    endpoint
+        .dataSourcesPerLevel()
+        .forEach(
+            (level, source) -> {
+              String normalized =
+                  level == null ? "" : level.trim().toUpperCase(java.util.Locale.ROOT);
+              try {
+                be.vlaanderen.omgeving.spiegel.model.AccessLevel.valueOf(normalized);
+              } catch (IllegalArgumentException e) {
+                violations.add(
+                    ep
+                        + "data-sources-per-level level '"
+                        + level
+                        + "' is not an access level (FR-AC-03)");
+              }
+              if (source == null || !dataSources.containsKey(source)) {
+                violations.add(
+                    ep
+                        + "data source '"
+                        + source
+                        + "' of level '"
+                        + level
+                        + "' is not a configured data source (AC-5.7)");
+              }
+              if (byLevel.containsKey(normalized)) {
+                violations.add(
+                    ep
+                        + "data-sources-per-level names level '"
+                        + normalized
+                        + "' twice (ADR 0116, work item B)");
+              }
+              byLevel.put(normalized, source);
+            });
+    Set<String> levels = new java.util.HashSet<>();
+    levels.add("PUBLIC");
+    if (tenant.accessLevels() != null) {
+      tenant.accessLevels().values().stream()
+          .filter(java.util.Objects::nonNull)
+          .map(level -> level.trim().toUpperCase(java.util.Locale.ROOT))
+          .forEach(levels::add);
+    }
+    for (String level : levels) {
+      String resolved = byLevel.get(level);
+      if (resolved == null) {
+        resolved =
+            endpoint.dataSource() != null ? endpoint.dataSource() : tenant.defaultDataSource();
+      }
+      if (resolved == null) {
+        violations.add(
+            ep
+                + "resolves no data source for access level '"
+                + level
+                + "': name one in data-sources-per-level, with data-source or as the tenant's"
+                + " default-data-source (ADR 0116, work item B)");
+      }
+    }
   }
 
   /**

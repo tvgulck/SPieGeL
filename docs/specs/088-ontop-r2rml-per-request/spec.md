@@ -321,7 +321,30 @@ record change, no validator kind-list change — exactly ADR 0116, decision 1.
   document `docs/how-to/ontop-source.md` (two credential hops, one endpoint per level,
   probe/monitoring, limitations).
 
-**Explicitly open (later phases, not cells of this matrix):** per-level data-source routing
-(ADR 0116, decision 2) and the graph-permissions declaration of ADR 0011, decisions 6–7 — both
-named as separate work in the ADR; the single-level rule remains operator convention until then.
-Navigation entries (`mkdocs.yml`, `docs/adr/README.md`) stay with central integration.
+**Explicitly open (later phases, not cells of this matrix):** the full single-level rule of ADR
+0011, decisions 6–7 in its option-B form (work item A of the design analysis) — see the
+implementation note below for what has since been implemented. Navigation entries (`mkdocs.yml`,
+`docs/adr/README.md`) stay with central integration.
+
+## Implementation note (tech-ontop follow-up, work items A and B)
+
+Two of the later phases named above are now implemented, on branch
+`001-dereference-resource-as-rdf`:
+
+- **The graph-permissions declaration (work item A, option A).** `DataSourceProperties` carries
+  the appended `graphPermissions` component (absent = undeclared = today's behaviour) and the
+  validator refuses `graph-permissions: false` together with `level-credential-keys` for two or
+  more levels. The credential-fallback case (option B) remains open.
+- **Per-level data-source routing (work item B, option 2, ADR 0116 decision 2).** A document or
+  collection endpoint may declare `data-sources-per-level` (access-level name to data-source
+  name); `RoutingResourceRepository` selects the repository by the caller's `UserContext`
+  access level, falling back to the endpoint's `data-source` or the tenant's default for unmapped
+  levels. The port and the `configid` meaning are unchanged, and the description cache key
+  already carried the access level (ADR 0020), so no cache change was needed. The validator
+  enforces known level names, configured sources, document/collection kinds only, no duplicate
+  normalized levels, and that every level of the tenant resolves to a source; the boot fails on
+  an unconfigured per-level source. Verified by `RoutingResourceRepositoryTest`,
+  `ApplicationConfigRoutingTest`, `ConfigurationValidatorTest` and
+  `EndpointPropertiesPerLevelBindingTest`; full reactor 1.612 tests, 0 failures. The amendment of
+  [ADR 0116](../../adr/0116-ontop-r2rml-per-request-design.md) records the deliberate readings,
+  including the `@ConstructorBinding` rule for records that gain a convenience constructor.

@@ -52,3 +52,23 @@
 3. Work item A, Option B: the full single-level rule, reusing the tenant → level → source model from step 2.
 
 Each step is a separate coherent increment with its own tests, ADR 0116/spec 088 notes and full-reactor verification.
+
+## 6. Implementation status
+
+- **Step 1 (work item A, option A) — done.** `graphPermissions` appended to
+  `DataSourceProperties` (undeclared = today's behaviour), conservative validator rule, binding
+  and validator tests; recorded in the amendments of ADR 0011 and ADR 0116.
+- **Step 2 (work item B, option 2) — done.** `dataSourcesPerLevel` appended to
+  `EndpointProperties`/`EndpointConfiguration` (YAML `data-sources-per-level`), per-route
+  `RouteTargets` in `RoutingResourceRepository` with level-aware selection and default fallback,
+  boot-time and validator enforcement, commented `application.yml` example, and tests
+  (`RoutingResourceRepositoryTest`, `ApplicationConfigRoutingTest`, `ConfigurationValidatorTest`,
+  `EndpointPropertiesPerLevelBindingTest`). Full reactor 1.612 tests, 0 failures. Deliberate
+  readings — mandatory default source, normalized level keys, cache safety via the existing
+  `CacheKey.accessLevel`, and the `@ConstructorBinding` rule for records with convenience
+  constructors — are recorded in the amendment of
+  [ADR 0116](../../adr/0116-ontop-r2rml-per-request-design.md).
+- **Step 3 (work item A, option B) — open.** The full single-level rule (refuse a
+  `graph-permissions: false` source that two or more levels reach, counting the credential
+  fallback) reuses the tenant → level → source model that step 2 introduced; it is the next
+  increment.

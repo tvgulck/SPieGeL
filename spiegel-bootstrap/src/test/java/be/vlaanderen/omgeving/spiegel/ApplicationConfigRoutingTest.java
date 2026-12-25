@@ -401,4 +401,94 @@ class ApplicationConfigRoutingTest {
         .isInstanceOf(InvalidConfigurationException.class)
         .hasMessageContaining("refers to no repository");
   }
+
+  private static EndpointProperties documentWithLevels(
+      String path, String dataSource, Map<String, String> dataSourcesPerLevel) {
+    return new EndpointProperties(
+        Kind.DOCUMENT,
+        path,
+        null,
+        null,
+        "{base}/id/{concept}/{id}",
+        dataSource,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        dataSourcesPerLevel);
+  }
+
+  private static Optional<Graph> queryAs(
+      ResourceRepository router, String routeKey, String localid, String level) {
+    return router.findByResource(
+        new UserContext("test", Set.of(), level),
+        new SpResource("https://example.org", "/id", localid, "document", Map.of(), routeKey),
+        PROFILE);
+  }
+
+  @Test
+  void routesEachAccessLevelToTheRepositoryOfItsOwnDataSource(@TempDir Path dir) throws Exception {
+    // ADR 0116, work item B, option 2: the endpoint's data-sources-per-level overrides the default
+    // source per access level; the level keys are normalized, so a lower-case configured key and
+    // any case of the caller's level select the same repository.
+    Path csv = dir.resolve("countries.csv");
+    Files.writeString(csv, "code,name\nBE,Belgie\n");
+    Path json = dir.resolve("countries.json");
+    Files.writeString(json, "{\"items\": [{\"code\": \"FR\", \"name\": \"Frankrijk\"}]}");
+    SpiegelProperties properties =
+        new SpiegelProperties(
+            Map.of("csv-store", csvStore(csv), "json-store", jsonStore(json)),
+            Map.of(
+                "example",
+                tenant(
+                    "csv-store",
+                    Map.of(
+                        "doc",
+                        documentWithLevels(
+                            "/doc/{concept}/{id}", null, Map.of("internal", "json-store"))))),
+            List.of(),
+            null,
+            null);
+
+    ResourceRepository router = routerFor(properties);
+
+    // Anonymous and unmapped levels use the tenant's default csv source.
+    assertThat(queryAs(router, "example:/doc/{concept}/{id}", "BE", "public")).isPresent();
+    assertThat(queryAs(router, "example:/doc/{concept}/{id}", "FR", "public")).isEmpty();
+    assertThat(queryAs(router, "example:/doc/{concept}/{id}", "BE", "SECRET")).isPresent();
+    // The INTERNAL level routes to the json source, in any case of key and caller level.
+    assertThat(queryAs(router, "example:/doc/{concept}/{id}", "FR", "internal")).isPresent();
+    assertThat(queryAs(router, "example:/doc/{concept}/{id}", "FR", "INTERNAL")).isPresent();
+    assertThat(queryAs(router, "example:/doc/{concept}/{id}", "BE", "internal")).isEmpty();
+  }
+
+  @Test
+  void anEndpointNamingAnUnconfiguredPerLevelDataSourceFailsTheBoot(@TempDir Path dir)
+      throws Exception {
+    Path csv = dir.resolve("countries.csv");
+    Files.writeString(csv, "code,name\nBE,Belgie\n");
+    SpiegelProperties properties =
+        new SpiegelProperties(
+            Map.of("csv-store", csvStore(csv)),
+            Map.of(
+                "example",
+                tenant(
+                    "csv-store",
+                    Map.of(
+                        "doc",
+                        documentWithLevels(
+                            "/doc/{concept}/{id}", null, Map.of("INTERNAL", "missing"))))),
+            List.of(),
+            null,
+            null);
+
+    assertThatThrownBy(() -> routerFor(properties))
+        .isInstanceOf(InvalidConfigurationException.class)
+        .hasMessageContaining("tenant 'example'")
+        .hasMessageContaining("endpoint 'doc'")
+        .hasMessageContaining("data source 'missing' of access level 'INTERNAL'");
+  }
 }

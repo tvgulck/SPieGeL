@@ -582,6 +582,19 @@ spiegel:
         #   path: "/json/{concept}/{id}"
         #   resource: "{base}/id/{concept}/{id}"
         #   data-source: json-store
+        # Per-level data-source routing (ADR 0116, work item B, option 2): a document or collection
+        # endpoint may route each access level to its own data source. The caller's access level
+        # selects the source; a level not named here uses the endpoint's data-source or the tenant's
+        # default-data-source. Every level name must be a known access level, every named source
+        # must be configured, and every level of the tenant (its role-mapped levels plus PUBLIC)
+        # must resolve to a source.
+        # docLeveled:
+        #   kind: document
+        #   path: "/doc/{concept}/{id}"
+        #   resource: "{base}/id/{concept}/{id}"
+        #   data-sources-per-level:
+        #     INTERNAL: internal-store
+        #     CONFIDENTIAL: confidential-store
         # Static files served as they are, e.g. the shipped JSON-LD context at /context/v1.jsonld;
         # location is the directory the files are served from.
         context:
