@@ -68,8 +68,10 @@ public class AuthenticationFilter extends OncePerRequestFilter {
       if (rolesClaim instanceof Collection<?> collection) {
         collection.forEach(role -> roles.add(String.valueOf(role)));
       }
-      userContext = UserContext.of(username, roles, level.name().toLowerCase(Locale.ROOT));
+      // OQ 44: the level must be known before the context is built — the outbound repositories
+      // select per-level targets and credentials by UserContext.accessLevel() (FR-AC-03).
       level = levelOf(request, roles);
+      userContext = UserContext.of(username, roles, level.name().toLowerCase(Locale.ROOT));
     }
     request.setAttribute(USER_CONTEXT_ATTRIBUTE, userContext);
     request.setAttribute(ACCESS_LEVEL_ATTRIBUTE, level.name().toLowerCase(Locale.ROOT));

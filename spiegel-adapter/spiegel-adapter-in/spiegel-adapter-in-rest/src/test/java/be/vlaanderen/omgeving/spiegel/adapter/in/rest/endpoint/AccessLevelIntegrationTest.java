@@ -172,6 +172,8 @@ class AccessLevelIntegrationTest {
             .andExpect(header().doesNotExist("X-Robots-Tag"))
             .andReturn();
     assertThat(TestApp.LAST_USER.get().username()).isEqualTo("anonymous");
+    // OQ 44: the outbound context carries the caller's level, here the public default.
+    assertThat(TestApp.LAST_USER.get().accessLevel()).isEqualTo("public");
     assertThat(result.getResponse().getHeader("ETag")).isNotNull();
   }
 
@@ -190,6 +192,8 @@ class AccessLevelIntegrationTest {
             .andReturn();
     assertThat(TestApp.LAST_USER.get().username()).isEqualTo("jane");
     assertThat(TestApp.LAST_USER.get().roles()).contains("beheerder");
+    // OQ 44: the use case (and with it the outbound ports) must see the mapped level.
+    assertThat(TestApp.LAST_USER.get().accessLevel()).isEqualTo("internal");
     assertThat(result.getResponse().getHeader("ETag")).isNotNull();
   }
 
@@ -205,6 +209,8 @@ class AccessLevelIntegrationTest {
                     .accept("text/turtle")
                     .with(jwt().jwt(j -> j.subject("jane").claim("roles", List.of("beheerder")))))
             .andReturn();
+    // OQ 44: the outbound context carries the mapped level of this caller.
+    assertThat(TestApp.LAST_USER.get().accessLevel()).isEqualTo("internal");
     MvcResult confidential =
         mockMvc
             .perform(
@@ -218,6 +224,8 @@ class AccessLevelIntegrationTest {
                                     j.subject("jane")
                                         .claim("roles", List.of("beheerder", "domeinbeheerder")))))
             .andReturn();
+    // OQ 44: CONFIDENTIAL beats INTERNAL in the outbound context too.
+    assertThat(TestApp.LAST_USER.get().accessLevel()).isEqualTo("confidential");
     MvcResult anonymous =
         mockMvc
             .perform(get(DOCUMENT_2).with(serverName("data.example.org")).accept("text/turtle"))
@@ -225,6 +233,8 @@ class AccessLevelIntegrationTest {
     assertThat(confidential.getResponse().getHeader("ETag"))
         .isNotEqualTo(internal.getResponse().getHeader("ETag"))
         .isNotEqualTo(anonymous.getResponse().getHeader("ETag"));
+    // OQ 44: the anonymous caller stays public in the outbound context too.
+    assertThat(TestApp.LAST_USER.get().accessLevel()).isEqualTo("public");
   }
 
   @Test
@@ -238,5 +248,7 @@ class AccessLevelIntegrationTest {
         .andExpect(status().isOk())
         .andExpect(header().string("Cache-Control", "public, max-age=0, must-revalidate"))
         .andExpect(header().doesNotExist("X-Robots-Tag"));
+    assertThat(TestApp.LAST_USER.get().username()).isEqualTo("x");
+    assertThat(TestApp.LAST_USER.get().accessLevel()).isEqualTo("public");
   }
 }

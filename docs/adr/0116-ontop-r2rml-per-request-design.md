@@ -255,3 +255,16 @@ source, acceptance when each level resolves to its own source, refusal via a sha
 endpoint, and a pin that undeclared `graph-permissions` never fires. Full reactor: 1.617 tests,
 0 failures. With this increment the tech-ontop design analysis is fully implemented; its section 6
 records the status.
+
+## Amendment (2026-12-25): per-level routing depends on the OQ 44 propagation fix
+
+The work-item-B amendment above states that "the level already travelled in `UserContext`". That
+overstated the implemented state: the inbound `AuthenticationFilter` built the outbound
+`UserContext` before recomputing the access level from the roles, so the context stayed `public`
+for every caller and per-level routing silently fell back to the default repository. The
+access-level request attribute was always correct; only the outbound context was wrong. The filter
+now computes `levelOf` before constructing the `UserContext` (OQ 44; [ADR
+0037](0037-authentication-and-access-levels-in-the-web-adapter.md), amendment of 2026-12-25), and
+`AccessLevelPropagationTest` verifies the real filter through the real `RoutingResourceRepository`.
+Per-level routing (decision 2, work item B) therefore depends on this corrected propagation; this is
+not a credential end-to-end verification against a live per-level endpoint.
