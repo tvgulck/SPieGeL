@@ -8,6 +8,7 @@ import be.vlaanderen.omgeving.spiegel.adapter.in.rest.mapper.RdfGraphToJenaMappe
 import be.vlaanderen.omgeving.spiegel.adapter.in.rest.mapper.Skolemizer;
 import be.vlaanderen.omgeving.spiegel.adapter.in.rest.metrics.MetricsRecorder;
 import be.vlaanderen.omgeving.spiegel.adapter.in.rest.model.exception.HtmlErrorPages;
+import be.vlaanderen.omgeving.spiegel.adapter.in.rest.model.exception.InvalidListParameterException;
 import be.vlaanderen.omgeving.spiegel.adapter.in.rest.model.exception.InvalidRequestException;
 import be.vlaanderen.omgeving.spiegel.adapter.in.rest.model.exception.NotAcceptableException;
 import be.vlaanderen.omgeving.spiegel.adapter.in.rest.request.AuthenticationFilter;
@@ -296,6 +297,7 @@ public class DocumentEndpointHandler {
           true);
     }
     String resourceUri = ResourceUriTemplates.fillResourceUri(tenant, endpoint, pathVariables);
+    rejectFilterSortParameters(request);
     ListRequest list = ListRequest.of(request);
     String documentUri = tenant.base() + request.getRequestURI();
     if (list != null
@@ -636,6 +638,33 @@ public class DocumentEndpointHandler {
     return PUBLIC_ACCESS_LEVEL.equals(accessLevel)
         ? CACHE_CONTROL
         : "private, max-age=0, must-revalidate";
+  }
+
+  /**
+   * Refuses the reserved {@code _filter.*} and {@code _sort} parameters on a document endpoint
+   * (AC-4.3, extended from the collection endpoints in feature 087): a document endpoint configures
+   * no {@code filter-sort} group, so the strict namespace answers 400 before any query runs instead
+   * of silently dropping a filter that would mislead the client about what the list contains. The
+   * machine answer is the existing {@code invalid-request} problem; an HTML client gets the
+   * friendly error page through the {@link InvalidListParameterException} subtype (feature 098).
+   */
+  private static void rejectFilterSortParameters(HttpServletRequest request) {
+    if (request.getParameter("_sort") != null) {
+      throw new InvalidListParameterException(
+          InvalidListParameterException.Reason.NOT_CONFIGURED,
+          "The _sort parameter requires a query collection with a filter-sort configuration");
+    }
+    java.util.Enumeration<String> parameterNames = request.getParameterNames();
+    while (parameterNames.hasMoreElements()) {
+      String name = parameterNames.nextElement();
+      if (name.startsWith(ListRequest.FILTER_PREFIX)) {
+        throw new InvalidListParameterException(
+            InvalidListParameterException.Reason.NOT_CONFIGURED,
+            "The "
+                + name
+                + " parameter requires a query collection with a filter-sort configuration");
+      }
+    }
   }
 
   /**

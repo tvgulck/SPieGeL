@@ -461,7 +461,11 @@ sources. See ADR 0115's implementation note and ADR 0127 for the evidence and it
   the document endpoint's paged lists unchanged and `DocumentEndpointHandler` is outside this
   feature's ownership. This is a deliberate reading of AC-4.3's "an endpoint without `filter-sort`"
   as scoped to the collection endpoints the feature touches; extending the strict 400 to document
-  endpoints is a candidate follow-up. **Disclosed behaviour change versus feature 042:** on a
+  endpoints is a candidate follow-up. **(Amended 2026-12-25:** implemented —
+  `DocumentEndpointHandler.doDescribe` refuses `_sort` and `_filter.*` with the same
+  `InvalidListParameterException` (`Reason.NOT_CONFIGURED`) before `ListRequest.of` runs; pinned by
+  `DocumentFilterSortRejectionIntegrationTest` (4 tests). Static and other non-collection endpoints
+  are untouched.**) **Disclosed behaviour change versus feature 042:** on a
   feature-042 query collection without `filter-sort`, `_filter.*`/`_sort` are now refused with 400
   where feature 042 ignored them — mandated by AC-4.3, and therefore a deliberate deviation from a
   strict AC-5.3 reading (the two criteria conflict); pinned by

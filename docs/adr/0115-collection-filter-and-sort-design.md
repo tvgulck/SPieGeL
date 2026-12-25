@@ -148,7 +148,16 @@ rather than hidden:
   ignoring `_filter.*`/`_sort`: the spec's Goals hold the document endpoint's paged lists unchanged,
   and `DocumentEndpointHandler` is outside this feature's ownership. This is a deliberate reading of
   AC-4.3's "an endpoint without filter-sort" as scoped to the collection endpoints the feature
-  touches; extending the strict 400 to document endpoints is a candidate follow-up.
+  touches; extending the strict 400 to document endpoints is a candidate follow-up. **(Amended
+  2026-12-25:** that follow-up is implemented — `DocumentEndpointHandler.doDescribe` now refuses
+  `_sort` and `_filter.*` with the same `InvalidListParameterException` (`Reason.NOT_CONFIGURED`)
+  before `ListRequest.of` runs, so document endpoints answer the 400 `invalid-request` problem
+  (HTML clients get the friendly error page) instead of silently ignoring the parameters. Static
+  and other non-collection endpoints are untouched. Pinned by
+  `DocumentFilterSortRejectionIntegrationTest` (4 tests: `_sort`, `_filter.*`, the HTML error page
+  and the unchanged plain request). The Goals tension is resolved in favour of the strict
+  namespace: a silently dropped filter misleads the client more than a new 400 on a parameter no
+  document client was using.**)
 - **`_search` pass-through versus AC-5.3.** `_search` passes through on every query collection
   whenever present (the spec's chosen resolution of open point 4), so a query collection *without*
   `filter-sort` now also binds `?search` where feature 042 ignored it — a deliberate deviation from
