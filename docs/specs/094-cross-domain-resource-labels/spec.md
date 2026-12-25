@@ -1,6 +1,6 @@
 # Feature 094: Labels of resources of other domains (FR-HTML-10/11, open question 42; ADR 0122)
 
-**Status:** Draft (per repository convention; phase 1 accepted for implementation on 2026-12-25 — ADR 0122 Accepted; phases 2/3 remain gated). Phase 1 is implemented (the `spiegel-tools` extraction tool, the consumption proof in `VocabularyLabelsIntegrationTest`, the CI-job operator guide); the CI job itself and the first real extract live in the configuration repository and need an owner. See the implementation note at the end.
+**Status:** Draft (per repository convention; phase 1 accepted for implementation on 2026-12-25 — ADR 0122 Accepted; phases 2/3 remain gated). Repository-side phase-1 artifacts are implemented (the `spiegel-tools` extraction tool, the consumption proof in `VocabularyLabelsIntegrationTest`, the CI-job operator guide); full phase-1 landing awaits the CI job and the first reviewed extract, which live in the configuration repository outside this repository and need an owner there. See the implementation note at the end.
 **Created:** 2026-12-23
 **Branch:** `feature/094-cross-domain-labels-design` (feature 094)
 
@@ -12,7 +12,7 @@ FR-HTML-10 shows every IRI on a page as a link, labelled where a label exists. D
 
 The predecessor's logs show the operational risk of the lookup route: most of its work for `algemeen` came from inside — other domains resolving labels of shared resources ([Performance and availability](../../analysis/03-requirements/performance.md#the-predecessor-today), open question 36).
 
-**This spec designs only; it implements nothing.** It compares the four options on freshness, time-outs, errors/fallback, security/access levels, cache keys and operations, and works out a phased recommendation with acceptance criteria, a test strategy and file ownership. [ADR 0122](../../adr/0122-cross-domain-resource-labels-design.md) records the decision (Status: Accepted, 2026-12-25; phase 1 built now, phases 2/3 gated).
+**At the design commit (phase 0) this spec designed only; it implemented nothing.** It compared the four options on freshness, time-outs, errors/fallback, security/access levels, cache keys and operations, and worked out a phased recommendation with acceptance criteria, a test strategy and file ownership. [ADR 0122](../../adr/0122-cross-domain-resource-labels-design.md) records the decision (Status: Accepted, 2026-12-25; repository-side phase-1 artifacts implemented, full phase-1 landing awaits the owner-external CI job and first reviewed extract; phases 2/3 gated).
 
 ## Should This Be Built Now? (assessment against open question 42)
 
@@ -35,13 +35,15 @@ The predecessor's logs show the operational risk of the lookup route: most of it
 
 ## Non-Goals
 
-- **No implementation in this feature.** This commit adds only this spec and ADR 0122; the File Ownership section describes the *later* implementation phases.
+*(Framing note: the phase-0 commit-scoped non-goals in this section — the first and the last bullet — are historical state at the original design commit, superseded by the current status, the repository-side phase-1 implementation note below, and the separate documentation commits that landed the status, traceability and open-questions updates; the standing non-goals between them are unchanged.)*
+
+- *(Historical — phase-0 design commit, state at writing time; superseded by the current status and the repository-side phase-1 implementation note below.)* **No implementation in this feature.** The original design commit added only this spec and ADR 0122; the File Ownership section described the *later* implementation phases.
 - **No index built or held by SPieGeL** (ADR 0026, decision 3; ADR 0122, decision 7): no crawling, no preloading of whole code lists into the runtime cache. Systematic collection belongs to extracts (configuration) or a loading-chain-fed store.
 - **No fetching from the web while a request is handled** (NFR-SEC-06), now or in any phase.
 - **No non-public lookups**: looking up labels above the public level needs a decision of its own (ADR 0122, decision 8) and is out of scope for every phase designed here.
 - **No federation on the server** (ADR 0025): no `SERVICE`, no joining of data across domains in one query; a lookup source is a separate, configured, presentation-only query.
 - **No change to the vocabulary-extract mechanism** of ADR 0054 beyond appending new components to the nested `LabelSources` record (insertion-position rule).
-- **No changes in this commit** to `mkdocs.yml`, `docs/adr/README.md`, existing ADRs and specs, `docs/analysis/03-requirements/traceability.md`, `docs/analysis/06-open-questions.md`, POMs, `application.yml` or templates (repository convention: navigation and analysis updates land with the implementing feature).
+- *(Historical — phase-0 design commit, state at writing time; superseded by the separate repository-side documentation commits that landed the status, traceability and open-questions updates.)* **No changes in this commit** to `mkdocs.yml`, `docs/adr/README.md`, existing ADRs and specs, `docs/analysis/03-requirements/traceability.md`, `docs/analysis/06-open-questions.md`, POMs, `application.yml` or templates (repository convention: navigation and analysis updates land with the implementing feature).
 
 ## Users and Context
 
@@ -212,7 +214,7 @@ Files **explicitly not touched** by the implementation phases: `mkdocs.yml`, `do
 
 ## Implementation Order
 
-1. **Phase 0 (this feature):** ADR 0122 (Proposed) and this spec (Draft) only; no code.
+1. **Phase 0 (design commit — historical):** ADR 0122 (then Proposed) and this spec (then Draft) only; no code was added in that commit. Completed — ADR 0122 is now Accepted and the repository-side phase-1 artifacts are implemented (see the status line and the implementation note).
 2. **Phase 1 — extracts:** the `spiegel-tools` module with the extraction tool, the CI job in the configuration repository, the first reviewed cross-domain extract, and the extended `VocabularyLabelsIntegrationTest`. Built on the first tenant demand. No runtime change.
 3. **Phase 2 — lookup source:** configuration and validation, the `CrossDomainLabels` component with its cache and refresh policy, the `HtmlView` and handler wiring, tests of stories 4–8, and the load measurement. Built only on demonstrated need plus load evidence.
 4. **Phase 3 — shared label store:** a loading-chain project with its own owner; SPieGeL gains only a data-source entry. Built only if phase-2 measurements show structural load.
@@ -233,7 +235,7 @@ Product decisions to settle **before** each phase's implementation (ADR 0122, Co
 
 ## Implementation Note (phase 1)
 
-Phase 1 is implemented in three commits on branch `001-dereference-resource-as-rdf`: the `spiegel-tools` module with the extraction tool (`17631fa`), the consumption proof in `VocabularyLabelsIntegrationTest` (`f53273d`), and this note with the CI-job operator guide (`docs/how-to/label-extract-ci-job.md`). **No runtime production code changed** — a cross-domain extract is an ordinary `label-sources.files` entry, as designed.
+The repository-side phase-1 artifacts are implemented in three commits on branch `001-dereference-resource-as-rdf`: the `spiegel-tools` module with the extraction tool (`17631fa`), the consumption proof in `VocabularyLabelsIntegrationTest` (`f53273d`), and this note with the CI-job operator guide (`docs/how-to/label-extract-ci-job.md`). **No runtime production code changed** — a cross-domain extract is an ordinary `label-sources.files` entry, as designed.
 
 **Evidence per acceptance criterion:**
 

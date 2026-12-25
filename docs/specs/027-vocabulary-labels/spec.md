@@ -1,6 +1,6 @@
 # Feature 027: Labels of external vocabularies (FR-HTML-11)
 
-**Status:** Draft
+**Status:** Draft (per repository convention; implementation status is tracked in ADR 0054)
 **Created:** 2026-12-22
 **Branch:** `feature/027-vocabulary-labels` (feature 027)
 

@@ -41,11 +41,13 @@ On the SPieGeL side the building blocks exist but no baseline has been taken: Mi
 
 ## Non-Goals
 
-- **No measurements in this feature.** This commit adds only this spec and ADR 0123; every result field stays `unmeasured`.
+*(Framing note: the phase-0 commit-scoped non-goals in this section — the first and the last bullet — are historical state at the original design commit, superseded by the separate repository-side documentation commits that landed the open-questions (question 36) and status updates (see the status note below); the standing non-goals between them are unchanged, and no measurement data exists — every result field stays `unmeasured`.)*
+
+- **No measurements in this feature**; every result field stays `unmeasured`. *(Historical — phase-0 design commit, state at writing time: the original design commit added only this spec and ADR 0123; the open-questions (question 36) and status updates have since landed as separate repository-side documentation commits — see the status note below.)*
 - **No implementation of load-test tooling in this feature.** The File Ownership section describes the *later* implementation feature.
-- **No change to SPieGeL's code, metrics or logging** in this commit. Enabling proxy duration logging is an operations change outside this repository.
+- **No change to SPieGeL's code, metrics or logging** in this feature. Enabling proxy duration logging is an operations change outside this repository.
 - **No normative threshold values invented.** Where no requirement fixes a threshold, the field is marked as a product choice, not filled with a plausible-looking number.
-- **No changes in this commit** to `mkdocs.yml`, `docs/adr/README.md`, existing ADRs and specs, `docs/analysis/03-requirements/traceability.md`, `docs/analysis/06-open-questions.md`, POMs, `application.yml`, `compose.yaml`, `Jenkinsfile.groovy` or templates (repository convention: navigation and analysis updates land with the implementing feature).
+- *(Historical — phase-0 design commit, state at writing time; superseded by the separate repository-side documentation commits that landed the open-questions (question 36) and status updates.)* **No changes in this commit** to `mkdocs.yml`, `docs/adr/README.md`, existing ADRs and specs, `docs/analysis/03-requirements/traceability.md`, `docs/analysis/06-open-questions.md`, POMs, `application.yml`, `compose.yaml`, `Jenkinsfile.groovy` or templates (repository convention: navigation and analysis updates land with the implementing feature).
 
 ## Users and Context
 
@@ -189,7 +191,7 @@ Every run registers (AC-4.1): date and time window; host and network position of
 
 | Phase | Content | Gate to start |
 |---|---|---|
-| **0 (this feature)** | ADR 0123 (Proposed) + this spec (Draft); no code, no measurements | this commit |
+| **0 (design commit — historical)** | ADR 0123 (then Proposed) + this spec (then Draft); no code, no measurements | this commit — completed (ADR 0123 now Accepted) |
 | **1 — Predecessor baseline** | Enable proxy duration logging; run the ≥ 4-week baseline in the central logging; fill the predecessor sections of the result template | proxy change scheduled with the platform team |
 | **2 — SPieGeL load test** | Build the load-test environment with a representative dataset; run the rising-concurrency plan; fill the SPieGeL sections of the result template | first tenant served by SPieGeL in a representative environment |
 | **3 — CI integration** | Add a recurring (per-release) performance check to `Jenkinsfile.groovy` against the phase-2 baseline | phase 2 baseline accepted |
@@ -234,7 +236,7 @@ This feature delivers a **measurement plan**, so its acceptance criteria test th
 
 ## Implementation Order
 
-1. **Phase 0 (this feature):** ADR 0123 (Proposed) and this spec (Draft) only; no code, no measurements, every result field `unmeasured`.
+1. **Phase 0 (design commit — historical):** ADR 0123 (then Proposed) and this spec (then Draft) only; no code, no measurements, every result field `unmeasured`. Completed — ADR 0123 is now Accepted (see the status note).
 2. **Phase 1 — Predecessor baseline:** platform team enables proxy duration logging; aggregation runs in the central logging for at least four consecutive weeks; the predecessor sections of the result template are filled with real data; open question 36 is answered by a new ADR.
 3. **Phase 2 — SPieGeL load test:** load-test environment with a representative dataset is built; the rising-concurrency plan runs; the SPieGeL sections of the result template are filled; NFR-PERF-04 is checked against the measured peak.
 4. **Phase 3 — CI integration:** a per-release performance check joins `Jenkinsfile.groovy`, comparing against the accepted phase-2 baseline.

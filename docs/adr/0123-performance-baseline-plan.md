@@ -1,6 +1,6 @@
 # 0123. Performance baseline: a multi-week measurement plan for the missing throughput headroom
 
-- **Status:** Accepted (product owner, 2026-12-25: the plan is accepted; execution of phase 1 — proxy duration logging and the multi-week campaign — is assigned to the platform team/operations; the repository-side work lands now)
+- **Status:** Accepted (product owner, 2026-12-25: the plan is accepted; execution of phase 1 — proxy duration logging and the multi-week campaign — is assigned to the platform team/operations; repository-side plan landed)
 - **Date:** 2026-12-23
 
 ## Context
@@ -54,4 +54,4 @@ The forces that shape the decision:
 - A load-test environment with a representative dataset must be created before any SPieGeL-side measurement; the 24-line development fixture is explicitly unfit for this. Its size and shape are a product choice recorded in spec 095.
 - The result template in spec 095 starts entirely `unmeasured`. Anyone reading it must see immediately what is still missing; filling it in requires real measurements, and this ADR deliberately contains no measurement results.
 - Product choices that must be settled before the first SPieGeL-side run (peak-load definition per tenant, error-rate ceiling, resource-utilisation ceiling, dataset size, measurement duration per level) are listed in spec 095 as Open Choices, each with a recommendation but none pretending to be a requirement.
-- No existing code, documentation, `mkdocs.yml`, `docs/adr/README.md`, open questions, POMs or templates are changed by this ADR; navigation and analysis updates land with the implementing feature, per repository convention.
+- This ADR changes no existing code, POMs or templates. *(Partially superseded: contrary to the original design-commit scope, the repository-side analysis/documentation updates — the open-questions entry for question 36 and the status fields — have since landed as separate documentation commits per repository convention (see decision 7 and spec 095's status note). Distinct from those landed repository-side updates, the owner-external phase-1 campaign — proxy duration logging and the multi-week predecessor baseline — remains with the platform team/operations and has not started; navigation entries (`mkdocs.yml`, `docs/adr/README.md`) remain a separate docs commit.)*

@@ -421,13 +421,13 @@ nav:
           - Specification: specs/090-admin-endpoints/spec.md
       - 091 Coordinate-pair geometry design (FR-HTML-07, implemented):
           - Specification: specs/091-coordinate-pair-geometry/spec.md
-      - 092 Licence per access level (FR-META-02, proposed):
+      - 092 Licence per access level (FR-META-02):
           - Specification: specs/092-licence-per-access-level/spec.md
-      - 093 Alternative resource-URI resolvers (FR-URI-13, proposed):
+      - 093 Alternative resource URI resolvers (FR-URI-13; AC-1.3 open; phase 2 data-lookup gated):
           - Specification: specs/093-alternative-resource-uri-resolvers/spec.md
-      - 094 Cross-domain resource labels (FR-HTML-11, proposed):
+      - 094 Cross-domain resource labels (FR-HTML-10/11; phase 1 repository-side implemented, full landing owner-external, phases 2/3 gated):
           - Specification: specs/094-cross-domain-resource-labels/spec.md
-      - 095 Performance baseline measurement plan (NFR-PERF-04, proposed):
+      - 095 Performance baseline measurement plan (NFR-PERF-04; plan accepted, phase 1 execution owner-external, results unmeasured):
           - Specification: specs/095-performance-baseline/spec.md
       - 096 SPARQL editor island (FR-SPARQL-03/04, NFR-UI-02/03/04; phase 1 implemented):
           - Specification: specs/096-sparql-editor-island/spec.md
