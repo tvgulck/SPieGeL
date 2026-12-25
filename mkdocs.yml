@@ -95,6 +95,7 @@ nav:
           - Request flow: analysis/05-architecture/request-flow.md
           - Module structure: analysis/05-architecture/module-structure.md
           - Selecting the outbound adapter: analysis/05-architecture/data-source-selection.md
+          - SPARQL editor phase 2 rate-limit assessment: analysis/05-architecture/sparql-editor-phase2-rate-limit-assessment.md
       - Open questions: analysis/06-open-questions.md
   - Operator guides:
       - Ontop source: how-to/ontop-source.md
