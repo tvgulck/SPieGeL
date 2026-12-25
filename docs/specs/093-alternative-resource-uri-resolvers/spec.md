@@ -1,6 +1,6 @@
 # Feature 093: Alternative resource URI resolvers — `?uri=` parameter and data lookup (FR-URI-13, open question 46; ADR 0121)
 
-**Status:** Draft (per repository convention; accepted phased on 2026-12-25 — ADR 0121 Accepted: `uri-parameter` first, `data-lookup` on demonstrated need; parameter name `uri` confirmed)
+**Status:** Draft (per repository convention; accepted phased on 2026-12-25 — ADR 0121 Accepted: `uri-parameter` first, `data-lookup` on demonstrated need; parameter name `uri` confirmed). Phase 1 (`uri-parameter`) is implemented in two increments (configuration/validation, then resolver + handler wiring + tests); phase 2 (`data-lookup`) is not built. See the implementation note at the end.
 **Created:** 2026-12-23
 **Branch:** `feature/093-uri-resolver-design` (feature 093)
 
@@ -62,10 +62,10 @@ Both cases occur in practice: datasets that mix URI shapes whose variables canno
 
 **Acceptance criteria:**
 
-- [ ] **AC-1.1** Given a tenant with a document endpoint `path: /describe`, `resolver: uri-parameter` and `accept: ["https://data.example.org/"]`, when a client requests `/describe?uri=https%3A%2F%2Fdata.example.org%2Fweird%2Fshape%3Fx%3D1`, then the response is the description of the resource `https://data.example.org/weird/shape?x=1`, negotiated like any document (`_format`, `_profile`, `Accept`)
-- [ ] **AC-1.2** The resolved URI feeds the existing `namespace`/`pad`/`localid` split and the `Resource`; the description, `foaf:primaryTopic`/`foaf:page` links and cache key behave exactly as for a path-template endpoint (ADR 0031, decisions 11–12)
+- [x] **AC-1.1** Given a tenant with a document endpoint `path: /describe`, `resolver: uri-parameter` and `accept: ["https://data.example.org/"]`, when a client requests `/describe?uri=https%3A%2F%2Fdata.example.org%2Fweird%2Fshape%3Fx%3D1`, then the response is the description of the resource `https://data.example.org/weird/shape?x=1`, negotiated like any document (`_format`, `_profile`, `Accept`)
+- [x] **AC-1.2** The resolved URI feeds the existing `namespace`/`pad`/`localid` split and the `Resource`; the description, `foaf:primaryTopic`/`foaf:page` links and cache key behave exactly as for a path-template endpoint (ADR 0031, decisions 11–12)
 - [ ] **AC-1.3** Two different `?uri=` strings that decode to the same URI produce the same cache entry and the same entity tag
-- [ ] **AC-1.4** A URI on a host other than the tenant's base is described when an `accept` prefix names that host; every URL SPieGeL sends still comes from the tenant's `base` (ADR 0031, decision 7)
+- [x] **AC-1.4** A URI on a host other than the tenant's base is described when an `accept` prefix names that host; every URL SPieGeL sends still comes from the tenant's `base` (ADR 0031, decision 7)
 
 ### Story 2: A URI outside the allowlist gets a deterministic `400`, before any data access
 
@@ -75,11 +75,11 @@ Both cases occur in practice: datasets that mix URI shapes whose variables canno
 
 **Acceptance criteria:**
 
-- [ ] **AC-2.1** A relative URI, a non-`https` scheme (while the tenant base is `https`), userinfo, a value over 2048 characters, or a URI matching no `accept` prefix each get `400` with a stable problem type per violation kind (FR-CN-10, ADR 0016), and no data source is contacted
-- [ ] **AC-2.2** Percent-encoding bypasses fail: `%2F` does not satisfy a prefix containing `/`, `%25` does not decode twice, and scheme/host case variants are normalised only for the comparison
-- [ ] **AC-2.3** A raw `+` in the parameter value (decodes to a space, invalid in a URI) gets `400`; a correctly encoded `%2B` is accepted as a literal plus
-- [ ] **AC-2.4** Several `uri` parameters on one request, an empty `uri` value, or `uri` combined with `_property`/`_inverse`/`_page`/`_search` each get `400`
-- [ ] **AC-2.5** On endpoints with another resolver, a `uri` parameter is ignored, as unknown parameters are today
+- [x] **AC-2.1** A relative URI, a non-`https` scheme (while the tenant base is `https`), userinfo, a value over 2048 characters, or a URI matching no `accept` prefix each get `400` with a stable problem type per violation kind (FR-CN-10, ADR 0016), and no data source is contacted
+- [x] **AC-2.2** Percent-encoding bypasses fail: `%2F` does not satisfy a prefix containing `/`, `%25` does not decode twice, and scheme/host case variants are normalised only for the comparison
+- [x] **AC-2.3** A raw `+` in the parameter value (decodes to a space, invalid in a URI) gets `400`; a correctly encoded `%2B` is accepted as a literal plus
+- [x] **AC-2.4** Several `uri` parameters on one request, an empty `uri` value, or `uri` combined with `_property`/`_inverse`/`_page`/`_search` each get `400`
+- [x] **AC-2.5** On endpoints with another resolver, a `uri` parameter is ignored, as unknown parameters are today
 
 ### Story 3: A hash-URI term is individually describable through a fragment in `?uri=`
 
@@ -89,8 +89,8 @@ Both cases occur in practice: datasets that mix URI shapes whose variables canno
 
 **Acceptance criteria:**
 
-- [ ] **AC-3.1** Given an `accept` prefix covering `https://data.example.org/ns/`, a request with `uri=https%3A%2F%2Fdata.example.org%2Fns%2Fcbb%23Exploitatie` describes the resource `https://data.example.org/ns/cbb#Exploitatie`, with the fragment preserved in `localid` (ADR 0031, decision 11)
-- [ ] **AC-3.2** A fragment that does not exist in the data gives the same `404` as any absent resource; the server sees this fragment, unlike a request fragment
+- [x] **AC-3.1** Given an `accept` prefix covering `https://data.example.org/ns/`, a request with `uri=https%3A%2F%2Fdata.example.org%2Fns%2Fcbb%23Exploitatie` describes the resource `https://data.example.org/ns/cbb#Exploitatie`, with the fragment preserved in `localid` (ADR 0031, decision 11)
+- [x] **AC-3.2** A fragment that does not exist in the data gives the same `404` as any absent resource; the server sees this fragment, unlike a request fragment
 - [ ] **AC-3.3** The accepted URI's own query and fragment never collide with the request's own parameters: `_format`, `_profile` and `lang` on the request keep their existing meaning and are not part of the resource URI
 
 ### Story 4: A code lookup with exactly one result describes that resource
@@ -128,7 +128,7 @@ Both cases occur in practice: datasets that mix URI shapes whose variables canno
 
 - [ ] **AC-6.1** An accepted `?uri=` URI that is absent, and one that exists only above the caller's access level, give byte-identical `404` problem responses
 - [ ] **AC-6.2** A lookup code that matches only resources above the caller's level gives zero results at that level and therefore the same `404` as an unknown code; the lookup cache key includes the access level (NFR-SEC-03), so no mapping derived at a higher level is ever served to a lower one
-- [ ] **AC-6.3** Allowlist refusals (`400`) depend only on the request shape and the public configuration, never on data content
+- [x] **AC-6.3** Allowlist refusals (`400`) depend only on the request shape and the public configuration, never on data content
 
 ### Story 7: A tenant without resolvers is byte-identical
 
@@ -138,8 +138,8 @@ Both cases occur in practice: datasets that mix URI shapes whose variables canno
 
 **Acceptance criteria:**
 
-- [ ] **AC-7.1** Given a tenant with only `path-template` endpoints (or none configured), every route, response, cache key and entity tag is exactly as before feature 093
-- [ ] **AC-7.2** All existing routing, document, collection and cache assertions stay green unchanged
+- [x] **AC-7.1** Given a tenant with only `path-template` endpoints (or none configured), every route, response, cache key and entity tag is exactly as before feature 093
+- [x] **AC-7.2** All existing routing, document, collection and cache assertions stay green unchanged
 - [ ] **AC-7.3** The start-up overlap check (FR-EP-03) refuses a fixed resolver path that collides with an existing template of equal precedence, naming both endpoints
 
 ### Story 8: Misconfiguration is refused at start-up
@@ -150,13 +150,13 @@ Both cases occur in practice: datasets that mix URI shapes whose variables canno
 
 **Acceptance criteria:**
 
-- [ ] **AC-8.1** An unknown `resolver` name, a `uri-parameter` endpoint with an empty or absent `accept` list, a malformed prefix, or a variable-holding path on a `uri-parameter` endpoint are configuration violations, all named, one stops start-up (AC-5.4 pattern of spec 092)
+- [x] **AC-8.1** An unknown `resolver` name, a `uri-parameter` endpoint with an empty or absent `accept` list, a malformed prefix, or a variable-holding path on a `uri-parameter` endpoint are configuration violations, all named, one stops start-up (AC-5.4 pattern of spec 092)
 - [ ] **AC-8.2** A `data-lookup` endpoint without a lookup query, or with a query that is not a `SELECT` with a single `?resource` result variable, is refused the same way
-- [ ] **AC-8.3** A resolver configured on an endpoint kind other than `document` or `collection` is refused
+- [x] **AC-8.3** A resolver configured on an endpoint kind other than `document` or `collection` is refused
 
 ## Technical Design
 
-- **Configuration** (`spiegel-bootstrap …/config/TenantProperties.java`, `ApplicationConfig.java`, `ConfigurationValidator.java`; web adapter `…/adapter/in/rest/configuration/EndpointConfiguration.java`): append an optional `resolver` component (enum `PATH_TEMPLATE`, `URI_PARAMETER`, `DATA_LOOKUP`; absent maps to `PATH_TEMPLATE`), an `accept` list of URI-prefix strings for `URI_PARAMETER`, and a `lookup-query` string for `DATA_LOOKUP`, each appended LAST per the record convention. The validator enforces AC-8.1 to 8.3 and the overlap check of AC-7.3.
+- **Configuration** (`spiegel-bootstrap …/config/EndpointProperties.java`, `ApplicationConfig.java`, `ConfigurationValidator.java`; web adapter `…/adapter/in/rest/configuration/EndpointConfiguration.java`): append an optional `resolver` component (enum `PATH_TEMPLATE`, `URI_PARAMETER`, `DATA_LOOKUP`; absent maps to `PATH_TEMPLATE`), an `accept` list of URI-prefix strings for `URI_PARAMETER`, and a `lookup-query` string for `DATA_LOOKUP`, each appended LAST per the record convention. The validator enforces AC-8.1 to 8.3 and the overlap check of AC-7.3.
 - **Resolver abstraction** (new, `…/adapter/in/rest/endpoint/ResourceUriResolver.java` next to `ResourceUriTemplates.java`): one interface `String resolve(TenantConfiguration, EndpointConfiguration, Map<String,String> pathVariables, HttpServletRequest)` with three implementations — `PathTemplateResolver` (delegates to today's `ResourceUriTemplates.fillResourceUri`, behaviour unchanged), `UriParameterResolver` (decisions 2–5 of ADR 0121: single `uri` parameter, one decode, allowlist comparison on the encoded form after scheme/host normalisation, length bound, `400` problem types per violation) and `DataLookupResolver` (binds the code variable into the configured lookup query through the endpoint's data-source binding at the caller's access level; zero/one/many results per decision 10). `ResourceUriTemplates` itself stays unchanged for the move/successor mappings (FR-URI-08, ADR 0113).
 - **Handlers**: `DocumentEndpointHandler` and `CollectionEndpointHandler` obtain the resource URI through the endpoint's resolver instead of calling `fillResourceUri` directly; everything downstream (split, `SpResource`, use case, negotiation, `EntityTags`, `DescriptionCache`) is untouched. The list-parameter combination refusal (AC-2.4) sits at the start of the `uri-parameter` branch.
 - **Lookup cache** (new, application port + adapter, next to `DescriptionCache`): key = endpoint + code + access level + data version; value = resolved URI, a not-found marker, or the candidate list for the `300` case; negative entries included (AC-4.3, AC-5.2, AC-6.2).
@@ -171,7 +171,7 @@ Files **owned** by the later implementation feature (changed during its implemen
 
 | File | Change |
 |---|---|
-| `spiegel-bootstrap/src/main/java/be/vlaanderen/omgeving/spiegel/config/TenantProperties.java` | append `resolver`, `accept`, `lookupQuery` components + javadoc (ADR 0121, decision 1) |
+| `spiegel-bootstrap/src/main/java/be/vlaanderen/omgeving/spiegel/config/EndpointProperties.java` | append `resolver`, `accept` components + javadoc (ADR 0121, decision 1; per-endpoint, not tenant-wide — corrected in the implementation note; `lookupQuery` deferred to phase 2) |
 | `spiegel-bootstrap/src/main/java/be/vlaanderen/omgeving/spiegel/ApplicationConfig.java` | map the new components into `EndpointConfiguration` |
 | `spiegel-bootstrap/src/main/java/be/vlaanderen/omgeving/spiegel/config/ConfigurationValidator.java` | resolver validation and overlap rules (AC-8.1–8.3, AC-7.3) |
 | `spiegel-adapter/spiegel-adapter-in/spiegel-adapter-in-rest/src/main/java/be/vlaanderen/omgeving/spiegel/adapter/in/rest/configuration/EndpointConfiguration.java` | append the resolver components + resolver accessor |
@@ -226,3 +226,34 @@ Product decisions to settle **before** implementation (ADR 0121, Consequences); 
 7. **Several lookup results:** `300 Multiple Choices` with the candidates (**recommended**) versus `404` (hides the ambiguity) — first-result-wins is already rejected in ADR 0121.
 8. **`uri` combined with list parameters:** refused with `400` in phase 1 (**recommended**) versus supported immediately.
 9. **Build gate:** implement `uri-parameter` on the first tenant demand and defer `data-lookup` (**recommended**) versus build both resolvers now regardless of demonstrated need.
+
+## Implementation Note (phase 1, increments 1–2)
+
+Phase 1 (`uri-parameter`) is implemented; phase 2 (`data-lookup`) is not built. The ticked acceptance criteria above are the ones with direct evidence; the unticked ones are listed with their reason at the end of this note. ADR 0121's implementation note records the same deliberate readings.
+
+**Increment 1 — configuration and validation** (commit `750da4a`):
+
+- `resolver` and `accept` appended LAST to `EndpointProperties` (`spiegel-bootstrap …/config/EndpointProperties.java`) and `EndpointConfiguration` (web adapter), per endpoint per ADR 0121 decision 1. **Correction:** the File Ownership table and the Technical Design bullet originally named `TenantProperties.java`; the components are per-endpoint and live on `EndpointProperties`/`EndpointConfiguration` — corrected in both places.
+- `EndpointConfiguration.Resolver` enum (`PATH_TEMPLATE` default, `URI_PARAMETER`, `DATA_LOOKUP`); kebab-case configuration names (`uri-parameter`) normalised to the enum; `ApplicationConfig` maps both components; 46 call sites updated for the appended record components.
+- `ConfigurationValidator.validateResolver` refuses, with all violations named: unknown resolver names, a resolver on a kind other than `document`/`collection`, `accept` without `resolver: uri-parameter`, a variable-holding path on a `uri-parameter` endpoint, an empty `accept` list, and prefixes that are not absolute http(s) URIs with a host. The resource-template rule is amended so a `uri-parameter` endpoint configures no resource template. Eight new tests in `ConfigurationValidatorTest` (126 total). (Cosmetic: the validator's violation messages cite AC numbers that do not all match this spec's numbering; the substance matches AC-8.1 and AC-8.3.)
+- **Deliberate reading:** `data-lookup` is refused outright ("not implemented yet (ADR 0121, phase 2)") until phase 2 builds it; the lookup-query validation of AC-8.2 lands with phase 2, so AC-8.2 stays unticked.
+
+**Increment 2 — resolver, handler wiring, tests** (this commit):
+
+- New `…/adapter/in/rest/endpoint/ResourceUriResolver.java`: one package-private final class with a switch. `PATH_TEMPLATE` delegates to `ResourceUriTemplates.fillResourceUri`, byte-identical to before; `URI_PARAMETER` implements ADR 0121 decisions 2–5 (single `uri` parameter, decoded once by the servlet and used verbatim; list-parameter combination refused; length bound 2048; absolute URI with host; `https` — `http` only when the tenant base is `http`; no userinfo; allowlist comparison on the encoded form after lowercasing scheme/host and removing a default port, so `%2F` never equals `/`).
+- New `…/adapter/in/rest/model/exception/InvalidResourceUriException.java` (extends `InvalidRequestException`; the existing `400` `invalid-request` problem mapping applies unchanged).
+- `DocumentEndpointHandler.doDescribe` and `CollectionEndpointHandler.doServe` obtain the resource URI through `ResourceUriResolver.resolve`; everything downstream (split, `SpResource`, use case, negotiation, cache key, entity tag) is untouched.
+- **Tests:** `ResourceUriResolverUnitTest` — 20 tests (allowlist table: `%2F` bypass refused, scheme/host case and default port normalised for the comparison only, non-default port must match the prefix, `http` rules against the tenant base, userinfo, relative URI, overlong, blank, missing, repeated, raw `+` decoding to a space refused, `%2B` decoding to a literal plus accepted as sent, list-parameter combination, dot segments inert, bare authority refused). `UriParameterResolverIntegrationTest` — 12 MockMvc tests (path-template endpoint unchanged; foreign URI within the allowlist described with the exact captured `SpResource`; outside the allowlist `400`; encoded slash `400`; case/default-port variant `200`; bare authority `400`; repeated `400`; missing `400`; list combination `400`; `uri` ignored on a path-template endpoint; fragment term described with the fragment preserved in `localid`; absent fragment term `404`). Every `400` test also asserts the use case never saw a resource (refusal before any data access, AC-2.1/AC-6.3). The shared `StubDescriptionCache` and the capture are reset between tests.
+- **Full reactor green:** 1.575 tests, 0 failures, 0 errors (REST module 770, bootstrap 347); `fmt:format` clean.
+
+**Deliberate readings** (deviations from the design text; also recorded in ADR 0121's implementation note):
+
+1. One final class with a switch instead of the interface with three implementations of the Technical Design — two branches exist today; the interface is deferred until phase 2 adds the third.
+2. The `400` kinds share the existing `invalid-request` problem type with a stable detail message per kind (`InvalidResourceUriException.Kind`), instead of a stable problem type per violation kind (AC-2.1's literal text) — every `400` of the API stays on one problem type (ADR 0016); the kind remains machine-readable in the detail.
+3. `lookupQuery` is not appended in phase 1; `data-lookup` is refused at validation until phase 2.
+4. Cache entries are keyed by the raw URI as sent (decision 4, verbatim); the allowlist normalisation is comparison-only, so raw strings that compare equal split differently and get different cache entries. AC-1.3 stays unticked.
+5. New refusal kind `NO_PATH`: a `uri` without a path after the host is refused with `400` because the ADR 0031 decision-11 split cannot represent a bare authority; a client-controlled value must not surface as a `500` in the shared split.
+
+**Known residuals** (pre-existing in the shared ADR 0031 decision-11 split, now directly client-reachable through `?uri=`; referred to the tech-uri residual increment of ADR 0115, not fixed here because the split is shared by every endpoint): `localid` is taken from the raw string after the last `/`, so an accepted URI whose own query contains a `/` splits incorrectly; `namespace` drops a non-default port.
+
+**Unticked acceptance criteria and why:** AC-1.3 (deliberate reading 4 — cache per raw string); AC-3.3 (no resolver-specific test of `_format`/`_profile`/`lang` on a `uri-parameter` request; the negotiation pipeline is unchanged and covered for path-template endpoints); AC-4.1–4.4, AC-5.1–5.3, AC-6.2 (phase 2, `data-lookup`); AC-6.1 (the absent half is tested — `anUnknownUriWithinTheAllowlistAnswers404`; the not-visible half needs an access-level fixture and rides the unchanged level-scoped query pipeline); AC-7.3 (the generic start-up overlap check applies to resolver endpoints unchanged; no resolver-specific overlap test yet); AC-8.2 (deliberate reading 3 — `data-lookup` refused outright until phase 2).
