@@ -1,6 +1,6 @@
 # Cross-domain label extracts: the refresh CI job (feature 094 phase 1)
 
-Feature 094 phase 1 ([ADR 0122](../adr/0122-cross-domain-resource-labels-design.md), [spec 094](../specs/094-cross-domain-resource-labels/spec.md)) delivers cross-domain labels as **configured extracts**: Turtle files in the shared configuration, produced ahead of time by the extraction tool in the `spiegel-tools` module and consumed at runtime as ordinary `label-sources.files` entries — no request-time fetching, no runtime change.
+Feature 094 phase 1 ([ADR 0122](../adr/0122-cross-domain-resource-labels-design.md), [spec 094](../specs/094-cross-domain-resource-labels/spec.md)) delivers cross-domain labels as **configured extracts**: Turtle files in the shared configuration, produced ahead of time by the extraction tool in the `spiegel-tools` module and consumed at runtime as ordinary `label-sources.files` entries — no request-time fetching, and no runtime change **for extract consumption** (the separate AC-2.5 cache/ETag follow-through is runtime work and remains an unimplemented repository-side landing gate — see Consumption below).
 
 The **scheduled CI job that refreshes the extracts lives in the configuration repository, outside this repository**, and needs an owner (ADR 0026 consequences). This guide is the contract that job implements.
 
@@ -57,10 +57,12 @@ The tool enforces the extract contract itself, whatever the query returns: only 
 
 ## Security contract
 
-- The tool is **anonymous**: phase 1 extracts **public** labels only (NFR-SEC-02, NFR-SEC-07). It accepts no credentials; authenticated extraction is a decision of its own.
+*(Status note, 2026-12-25 documentation audit: the bullets below describe the implemented tool. Anonymous execution is the implemented deviation/evidence, **not an approved settled security contract** — AC-2.1 is unticked and the credential question is an explicit open product choice, spec 094 Open Choices 9.)*
+
+- The tool is **anonymous** — the *implemented* behaviour/evidence, not an approved settled contract: phase 1 extracts **public** labels only (NFR-SEC-02, NFR-SEC-07) and it accepts no credentials. **AC-2.1 is still UNTICKED**: the written criterion requires execution with the source's **public credentials only**, which contradicts this anonymous implementation. Open product choice (spec 094, Open Choices 9): either approve an anonymous-contract amendment (ADR/criterion) or require credential-bearing execution with implementation/evidence. Authenticated extraction remains a decision of its own; no approval is invented here.
 - It runs **off-line**, never while a request is handled (NFR-SEC-06), and contacts only the configured `--endpoint`.
 - The extract records its source tenant, source endpoint and retrieval date in its header, so every refresh is reviewable and traceable.
 
 ## Consumption
 
-No runtime change is needed: the refreshed file is an ordinary `label-sources.files` classpath entry. The tenant configures it next to its vocabulary extracts, and the existing resolution order applies unchanged: description graph → configured extracts (file order) → prefixed name → full IRI. A refresh changes the configuration artefact, so the configuration version — and with it the description caches and entity tags — follows (AC-2.5, ADR 0020).
+No runtime change is needed **for extract consumption**: the refreshed file is an ordinary `label-sources.files` classpath entry. The tenant configures it next to its vocabulary extracts, and the existing resolution order applies unchanged: description graph → configured extracts (file order) → prefixed name → full IRI. **AC-2.5 is still unticked:** a refresh changes the configuration artefact, but the configuration version — and with it the description caches and entity tags — does **not** yet follow, because the current `EntityTags.configurationVersion` hashes only the tenant id and endpoints, not `labelSources`. That repository-side configuration-version/cache/ETag follow-through (with evidence) remains an unimplemented landing gate (AC-2.5, ADR 0020; spec 094 File Ownership and Implementation Order), alongside the external CI job and first reviewed real extract.
