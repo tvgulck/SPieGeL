@@ -23,7 +23,6 @@ import be.vlaanderen.omgeving.spiegel.model.exception.InvalidQueryBindingExcepti
 import be.vlaanderen.omgeving.spiegel.model.exception.SourceException;
 import java.net.URI;
 import java.util.List;
-import java.util.Map;
 import org.apache.commons.rdf.api.Graph;
 import org.apache.commons.rdf.simple.SimpleRDF;
 import org.apache.jena.query.QueryParseException;
@@ -54,16 +53,16 @@ import org.springframework.test.web.servlet.request.RequestPostProcessor;
  * {@code SparqlEndpointRepositoryTest}.
  *
  * <p><b>Reachability note (residual risk).</b> The endpoint's resource template below is
- * deliberately {@code {base}/id/{id}} and not the shipped {@code {base}/id/{concept}/{id}}, so this
- * slice can exercise the binding failure and advice chain independently of earlier URI creation.
- * Direct handler probes with the shipped template can fail earlier at {@code URI.create} in {@code
- * DocumentEndpointHandler.toSpResource} ({@code IllegalArgumentException} → 500). On the real
- * embedded Tomcat 11 connector a raw {@code >} is refused with 400 before the application, and the
- * default {@code StrictHttpFirewall} refuses {@code %3E}. The mapping tested here is
- * defence-in-depth for requests that reach the binding layer, not a claim that every shipped HTTP
- * route returns this 400. The earlier direct-handler {@code URI.create} refusal is a related but
- * distinct residual risk, not fixed here (it lives in the endpoint handler, outside this change's
- * ownership).
+ * deliberately {@code {base}/id/{id}} and not the shipped {@code {base}/id/{concept}/{id}}. Since
+ * the ADR 0115 residual follow-up the handler parses the document URI as well as the resource URI,
+ * so a raw {@code >} in the request target is refused at the handler (400 invalid-request, the URI
+ * detail) before the application layer is reached; on the real embedded Tomcat 11 connector it is
+ * refused even earlier, and the default {@code StrictHttpFirewall} refuses {@code %3E}. The
+ * binding-layer mapping tested here is therefore defence-in-depth for values that do reach the
+ * application layer — decoded path values on stacks that forward percent-encoded forms, which the
+ * handler cannot see — pinned in this slice through the stub's explicit {@code binding} trigger and
+ * red-first at repository level by {@code SparqlEndpointRepositoryTest}; it is not a claim that
+ * every shipped HTTP route returns this 400.
  */
 @SpringBootTest(
     classes = InvalidQueryBindingIntegrationTest.TestApp.class,
@@ -129,23 +128,23 @@ class InvalidQueryBindingIntegrationTest {
     }
 
     /**
-     * Stub that mirrors the failures the application layer propagates. A request value containing
-     * {@code >} cannot be bound into the query template, so the repository translates it to {@link
-     * InvalidQueryBindingException} (pinned by {@code SparqlEndpointRepositoryTest}); the other
-     * local ids raise the unrelated failures whose mapping must be preserved.
+     * Stub that mirrors the failures the application layer propagates. The local id {@code binding}
+     * raises the {@link InvalidQueryBindingException} the real repository raises for a value that
+     * cannot be bound into the query template (pinned red-first by {@code
+     * SparqlEndpointRepositoryTest}); the handler now refuses a raw {@code >} in the request target
+     * itself before this stub is reached (ADR 0115 residual follow-up), so the trigger is an
+     * explicit local id rather than a scan of the variables. The other local ids raise the
+     * unrelated failures whose mapping must be preserved.
      */
     @Bean
     GetResourceUseCase getResourceUseCase() {
       return (userContext, spResource, profile) -> {
-        Map<String, String> variables = spResource.variables();
-        boolean unbindable =
-            variables != null && variables.values().stream().anyMatch(v -> v.contains(">"));
-        if (unbindable) {
+        String localid = spResource.localid();
+        if ("binding".equals(localid)) {
           throw new InvalidQueryBindingException(
               "A value of the request could not be bound into the query.",
               new ARQException("Value for the parameter contains a SPARQL injection risk"));
         }
-        String localid = spResource.localid();
         if ("arq".equals(localid)) {
           // A raw ARQException that is not the translated binding failure.
           throw new ARQException("Value for the parameter contains a SPARQL injection risk");
@@ -184,10 +183,12 @@ class InvalidQueryBindingIntegrationTest {
 
   @Test
   void aPathSegmentWithAnIriBreakoutCharacterAnswers400InvalidRequest() throws Exception {
-    // Follow-up A5: a client path segment containing > cannot be bound into the query template,
-    // so the request is refused as a client error — 400 invalid-request — and the query is never
-    // run. Red-first: before the exception advice mapped it, this surfaced as a 500.
-    // MockMvc's request builder percent-encodes a raw > to %3E, which the default
+    // A client path segment containing a raw > makes the request target — and with it the document
+    // URI — unparseable, so the request is refused as a client error (400 invalid-request) and the
+    // query is never run. Since the ADR 0115 residual follow-up the handler parses the document URI
+    // too, so the refusal happens at the handler with the URI detail, earlier than the binding
+    // layer this slice originally exercised (same status and problem type, earlier and more precise
+    // attribution). MockMvc's request builder percent-encodes a raw > to %3E, which the default
     // StrictHttpFirewall rejects. The post-processor restores the raw URI to exercise the handler
     // and advice chain directly; this does not claim that embedded Tomcat forwards a raw > (its
     // connector refuses that request with 400 before the application).
@@ -201,6 +202,30 @@ class InvalidQueryBindingIntegrationTest {
                       request.setRequestURI("/doc/foo>bar/42");
                       return request;
                     }))
+        .andExpect(status().isBadRequest())
+        .andExpect(content().contentTypeCompatibleWith("application/problem+json"))
+        .andExpect(jsonPath("$.type").value(INVALID_REQUEST_TYPE))
+        .andExpect(jsonPath("$.title").value("Bad Request"))
+        .andExpect(jsonPath("$.status").value(400))
+        .andExpect(
+            jsonPath("$.detail")
+                .value("The request path contains a character that is not valid in a URI."))
+        .andExpect(jsonPath("$.instance").exists());
+  }
+
+  @Test
+  void anUnbindableValueReachingTheApplicationLayerAnswers400InvalidRequest() throws Exception {
+    // Follow-up A5's mapping, pinned at web level: the InvalidQueryBindingException the repository
+    // raises for a value that cannot be bound into the query template is a client error — 400
+    // invalid-request with the binding detail — not a 500. The stub raises it for the local id
+    // "binding"; that the real repository raises it (and only there) is pinned red-first by
+    // SparqlEndpointRepositoryTest. Defence-in-depth: the handler now refuses the request-target
+    // values it can see, so this mapping covers the values that still reach the application layer.
+    mockMvc
+        .perform(
+            get("/doc/concept/binding")
+                .with(serverName("data.example.org"))
+                .header("Accept", "*/*"))
         .andExpect(status().isBadRequest())
         .andExpect(content().contentTypeCompatibleWith("application/problem+json"))
         .andExpect(jsonPath("$.type").value(INVALID_REQUEST_TYPE))

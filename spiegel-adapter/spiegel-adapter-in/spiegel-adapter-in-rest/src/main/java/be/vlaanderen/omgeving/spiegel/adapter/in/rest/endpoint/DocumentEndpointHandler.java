@@ -306,7 +306,7 @@ public class DocumentEndpointHandler {
       // ADR 0015, decision 4: only properties the tenant declares large are a list; any other
       // property is part of the description and gets the 404 problem, before any query.
       throw new ResourceNotFoundException(
-          toSpResource(resourceUri, pathVariables, null, documentUri));
+          toSpResource(resourceUri, pathVariables, null, documentUri, request.getContextPath()));
     }
     if (list != null
         && list.inverse() != null
@@ -315,9 +315,10 @@ public class DocumentEndpointHandler {
       // Feature 023 (FR-HTML-05): only predicates the tenant declares inverse-able are answered
       // as an inverse list; any other predicate gets the 404 problem, before any query.
       throw new ResourceNotFoundException(
-          toSpResource(resourceUri, pathVariables, null, documentUri));
+          toSpResource(resourceUri, pathVariables, null, documentUri, request.getContextPath()));
     }
-    SpResource spResource = toSpResource(resourceUri, pathVariables, list, documentUri);
+    SpResource spResource =
+        toSpResource(resourceUri, pathVariables, list, documentUri, request.getContextPath());
     // FR-AC-01/02 (step 3): the caller's access level and UserContext come from the
     // AuthenticationFilter; the level is part of the cache key (NFR-SEC-03), so callers at
     // different
@@ -1091,15 +1092,21 @@ public class DocumentEndpointHandler {
    * next to the path variables.
    */
   private SpResource toSpResource(
-      String resourceUri, Map<String, String> pathVariables, ListRequest list, String documentUri) {
+      String resourceUri,
+      Map<String, String> pathVariables,
+      ListRequest list,
+      String documentUri,
+      String contextPath) {
     // Feature 087 follow-up of A5: a client path value that makes the filled resource URI
     // unparseable is refused as a client error (400 invalid-request); a misconfigured template
     // keeps the server-error mapping (ResourceUriTemplates.parseResourceUri).
     URI uri = ResourceUriTemplates.parseResourceUri(tenant, endpoint, pathVariables, resourceUri);
-    String namespace = uri.getScheme() + "://" + uri.getHost();
-    String path = uri.getRawPath();
-    String pad = path.substring(0, path.lastIndexOf('/'));
-    String localid = resourceUri.substring(resourceUri.lastIndexOf('/') + 1);
+    ResourceUriTemplates.ResourceUriSplit split = ResourceUriTemplates.split(uri);
+    // ADR 0115 residual, closed here: the document URI travels as the {@code document} variable
+    // into the binding layer, so a client-controlled request target that makes it unparseable is
+    // refused as a client error here (400), not as a 500 downstream; a misconfigured base, context
+    // path or static path prefix keeps the server-error mapping (parseDocumentUri).
+    ResourceUriTemplates.parseDocumentUri(tenant, endpoint, contextPath, documentUri);
     Map<String, String> variables = new LinkedHashMap<>(pathVariables);
     // FR-URI-12 (phase 2, ADR 0089): the describes mode travels with the resource, so the SPARQL
     // side can add the fragment queries of a document that describes its hash URIs too, and the
@@ -1127,7 +1134,12 @@ public class DocumentEndpointHandler {
       }
     }
     return new SpResource(
-        namespace, pad, localid, "document", variables, tenant.id() + ":" + endpoint.path());
+        split.namespace(),
+        split.pad(),
+        split.localid(),
+        "document",
+        variables,
+        tenant.id() + ":" + endpoint.path());
   }
 
   /**

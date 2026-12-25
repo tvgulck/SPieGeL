@@ -3,6 +3,7 @@ package be.vlaanderen.omgeving.spiegel.adapter.in.rest.endpoint;
 import be.vlaanderen.omgeving.spiegel.adapter.in.rest.configuration.EndpointConfiguration;
 import be.vlaanderen.omgeving.spiegel.adapter.in.rest.configuration.TenantConfiguration;
 import be.vlaanderen.omgeving.spiegel.adapter.in.rest.model.exception.InvalidRequestException;
+import be.vlaanderen.omgeving.spiegel.adapter.in.rest.model.exception.InvalidResourceUriException;
 import java.net.URI;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -86,28 +87,97 @@ final class ResourceUriTemplates {
 
   /**
    * Parses the document URI of a request — the tenant's base plus the raw request target — with the
-   * analogous attribution to {@link #parseResourceUri}: the base is a parsed {@link URI} and
-   * trusted, the request target is client-controlled, so a parse failure is refused as a client
-   * error when the base alone, with a minimal path, parses; a base that does not parse is a
-   * misconfiguration and keeps the server-error mapping.
+   * analogous attribution to {@link #parseResourceUri}: the base, the servlet context path and the
+   * endpoint's static path prefix are trusted configuration, the path variable values and any extra
+   * request-target bits are client-controlled, so a parse failure is refused as a client error when
+   * the trusted skeleton parses; a skeleton that does not parse indicts the configuration and keeps
+   * the server-error mapping.
    *
-   * <p>Unlike {@link #parseResourceUri}, the trusted skeleton here contains only the tenant's base
-   * and a minimal path; it omits the endpoint's static path prefix and any servlet context path. An
-   * illegal character in that trusted static configuration can therefore be misattributed to the
-   * client (400 instead of 500). This known asymmetry is recorded here; correcting it requires the
-   * endpoint's static path context.
+   * <p>The trusted skeleton here is the tenant's base, the servlet context path and the endpoint's
+   * path template with every variable replaced by a safe placeholder (ADR 0115 residual: the
+   * skeleton previously contained only the base and a minimal path, so an illegal character in the
+   * trusted static configuration — the static path prefix or the context path — could be
+   * misattributed to the client as a 400 instead of a 500).
    */
-  static URI parseDocumentUri(TenantConfiguration tenant, String documentUri) {
+  static URI parseDocumentUri(
+      TenantConfiguration tenant,
+      EndpointConfiguration endpoint,
+      String contextPath,
+      String documentUri) {
     try {
       return URI.create(documentUri);
     } catch (IllegalArgumentException exception) {
-      String skeleton = tenant.base() == null ? null : tenant.base() + "/";
-      if (parses(skeleton)) {
+      if (parses(documentSkeleton(tenant, endpoint, contextPath))) {
         throw new InvalidRequestException(INVALID_URI_DETAIL);
       }
       throw exception;
     }
   }
+
+  /**
+   * The trusted skeleton of a request's document URI: the tenant's base, the servlet context path
+   * and the endpoint's path template with every {@code {variable}} replaced by the safe
+   * placeholder. A request target that does not parse while this skeleton does owes its failure to
+   * the client-controlled values; a skeleton that does not parse itself indicts the configuration.
+   */
+  private static String documentSkeleton(
+      TenantConfiguration tenant, EndpointConfiguration endpoint, String contextPath) {
+    if (tenant.base() == null) {
+      return null;
+    }
+    StringBuilder skeleton = new StringBuilder(tenant.base().toString());
+    if (contextPath != null && !contextPath.isEmpty()) {
+      skeleton.append(contextPath);
+    }
+    String path = endpoint == null ? null : endpoint.path();
+    if (path == null) {
+      return skeleton.append('/').toString();
+    }
+    return skeleton.append(path.replaceAll("\\{[^}]*\\}", PLACEHOLDER)).toString();
+  }
+
+  /**
+   * The namespace/pad/localid split of a parsed URI (ADR 0031, decision 11), lossless by
+   * construction: {@code namespace + pad + "/" + localid} reconstructs the URI exactly as parsed.
+   * {@code namespace} is the scheme and the authority as sent — the host with its port when one is
+   * present, so a port-bearing resource URI survives the round trip (decision 11's losslessness
+   * clause prevails over its "scheme and host" wording, which predates port-bearing bases); {@code
+   * pad} is the raw path without its last segment; {@code localid} is what follows the last {@code
+   * /} of the path, with the query and fragment, if any — taken from the parsed URI, not from the
+   * raw string, so a {@code /} inside the query or fragment can no longer truncate the localid (ADR
+   * 0115 residual).
+   *
+   * @throws IllegalArgumentException when the URI is not absolute with an authority, or has no path
+   *     to split: a bare authority cannot be represented, because the reconstruction always inserts
+   *     the {@code /} before the localid. Client-controlled values are refused upstream ({@link
+   *     InvalidResourceUriException.Kind#NO_PATH}, ADR 0121); a trusted template that produces one
+   *     is a misconfiguration and surfaces here as a server error.
+   */
+  static ResourceUriSplit split(URI uri) {
+    String authority = uri.getRawAuthority();
+    String rawPath = uri.getRawPath();
+    if (uri.getScheme() == null
+        || authority == null
+        || rawPath == null
+        || rawPath.isEmpty()
+        || rawPath.lastIndexOf('/') < 0) {
+      throw new IllegalArgumentException(
+          "The URI cannot be split into namespace, pad and localid: " + uri);
+    }
+    int lastSlash = rawPath.lastIndexOf('/');
+    StringBuilder localid = new StringBuilder(rawPath.substring(lastSlash + 1));
+    if (uri.getRawQuery() != null) {
+      localid.append('?').append(uri.getRawQuery());
+    }
+    if (uri.getRawFragment() != null) {
+      localid.append('#').append(uri.getRawFragment());
+    }
+    return new ResourceUriSplit(
+        uri.getScheme() + "://" + authority, rawPath.substring(0, lastSlash), localid.toString());
+  }
+
+  /** The three parts of a resource URI (ADR 0031, decision 11); see {@link #split(URI)}. */
+  record ResourceUriSplit(String namespace, String pad, String localid) {}
 
   /**
    * The trusted skeleton of an endpoint's resource URI: the resource template with every path

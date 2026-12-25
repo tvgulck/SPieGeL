@@ -151,7 +151,17 @@ class ClientUriValidationIntegrationTest {
                       "/broken/{id}",
                       null,
                       0,
-                      "{base}/id space/{id}")));
+                      "{base}/id space/{id}"),
+                  // A document endpoint whose resource template does NOT embed every path
+                  // variable: a client value in the request target can break the document URI
+                  // while the resource URI stays clean (ADR 0115 residual, closed in this
+                  // increment by parsing the document URI in the handler too).
+                  new EndpointConfiguration(
+                      EndpointConfiguration.Kind.DOCUMENT,
+                      "/partial/{concept}/{id}",
+                      null,
+                      0,
+                      "{base}/id/{id}")));
       return new WebAdapterConfiguration(List.of(example), List.of());
     }
 
@@ -381,5 +391,30 @@ class ClientUriValidationIntegrationTest {
                 .with(serverName("data.example.org"))
                 .header("Accept", "text/turtle"))
         .andExpect(status().isOk());
+  }
+
+  @Test
+  void aDirtyDocumentUriWithACleanResourceUriIsRefusedBeforeDataAccess() throws Exception {
+    // ADR 0115 residual, closed: on the /partial endpoint the resource template embeds only {id},
+    // so the raw space in the request target leaves the resource URI clean
+    // (https://data.example.org/id/42)
+    // but breaks the document URI, which travels as the {@code document} variable into the binding
+    // layer. Before the handler parsed the document URI too, this request reached the use case
+    // (and on a real repository failed downstream as a 500); it is now refused as a client error
+    // (400 invalid-request) at the handler, before any data access. Red-first: without the guard
+    // this test answers 200 from the stub use case.
+    mockMvc
+        .perform(
+            get("/partial/foo bar/42")
+                .with(serverName("data.example.org"))
+                .header("Accept", "text/turtle")
+                .with(rawUri("/partial/foo bar/42")))
+        .andExpect(status().isBadRequest())
+        .andExpect(content().contentTypeCompatibleWith("application/problem+json"))
+        .andExpect(jsonPath("$.type").value(INVALID_REQUEST_TYPE))
+        .andExpect(jsonPath("$.title").value("Bad Request"))
+        .andExpect(jsonPath("$.status").value(400))
+        .andExpect(jsonPath("$.detail").value(DETAIL))
+        .andExpect(jsonPath("$.instance").exists());
   }
 }

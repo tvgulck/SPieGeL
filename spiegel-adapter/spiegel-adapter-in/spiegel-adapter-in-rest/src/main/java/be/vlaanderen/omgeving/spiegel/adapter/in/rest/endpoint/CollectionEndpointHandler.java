@@ -215,7 +215,8 @@ public class CollectionEndpointHandler {
     rejectFilterSortParameters(request);
     String resourceUri = ResourceUriResolver.resolve(tenant, endpoint, pathVariables, request);
     String documentUri = tenant.base() + request.getRequestURI();
-    SpResource spResource = toSpResource(resourceUri, pathVariables, documentUri);
+    SpResource spResource =
+        toSpResource(resourceUri, pathVariables, documentUri, request.getContextPath());
     // FR-AC-01/02 (step 3): the caller's access level and UserContext come from the
     // AuthenticationFilter; the level is part of the cache key (NFR-SEC-03), so callers at
     // different levels never share a cache entry or an entity tag.
@@ -372,7 +373,8 @@ public class CollectionEndpointHandler {
     ListRequest list = ListRequest.ofQueryCollection(request, endpoint);
     String documentUri = tenant.base() + request.getRequestURI();
     String collectionUri = list.uri(documentUri);
-    SpResource spResource = queryResource(pathVariables, list, documentUri, collectionUri);
+    SpResource spResource =
+        queryResource(pathVariables, list, documentUri, collectionUri, request.getContextPath());
     // FR-AC-01/02 (step 3): the caller's access level and UserContext come from the
     // AuthenticationFilter; the level is part of the cache key (NFR-SEC-03), so callers at
     // different levels never share a cache entry or an entity tag.
@@ -520,15 +522,15 @@ public class CollectionEndpointHandler {
       Map<String, String> pathVariables,
       ListRequest list,
       String documentUri,
-      String collectionUri) {
+      String collectionUri,
+      String contextPath) {
     // Feature 087 follow-up of A5: a client value in the request target that makes the document
-    // URI unparseable is refused as a client error (400 invalid-request); a misconfigured base
-    // keeps the server-error mapping (ResourceUriTemplates.parseDocumentUri).
-    URI uri = ResourceUriTemplates.parseDocumentUri(tenant, documentUri);
-    String namespace = uri.getScheme() + "://" + uri.getHost();
-    String path = uri.getRawPath();
-    String pad = path.substring(0, path.lastIndexOf('/'));
-    String localid = documentUri.substring(documentUri.lastIndexOf('/') + 1);
+    // URI unparseable is refused as a client error (400 invalid-request); a misconfigured base,
+    // context path or static path prefix keeps the server-error mapping
+    // (ResourceUriTemplates.parseDocumentUri, skeleton extended with the endpoint's static path
+    // context per the ADR 0115 residual).
+    URI uri = ResourceUriTemplates.parseDocumentUri(tenant, endpoint, contextPath, documentUri);
+    ResourceUriTemplates.ResourceUriSplit split = ResourceUriTemplates.split(uri);
     Map<String, String> variables = new LinkedHashMap<>(pathVariables);
     variables.put("describes", endpoint.describes() != null ? endpoint.describes() : "resource");
     variables.put("document", documentUri);
@@ -561,7 +563,12 @@ public class CollectionEndpointHandler {
       variables.put("sort", sortClause(filterSort, list.sort()));
     }
     return new SpResource(
-        namespace, pad, localid, "collection", variables, tenant.id() + ":" + endpoint.path());
+        split.namespace(),
+        split.pad(),
+        split.localid(),
+        "collection",
+        variables,
+        tenant.id() + ":" + endpoint.path());
   }
 
   /**
@@ -1257,15 +1264,20 @@ public class CollectionEndpointHandler {
    * collection's description query apart from a document's.
    */
   private SpResource toSpResource(
-      String resourceUri, Map<String, String> pathVariables, String documentUri) {
+      String resourceUri,
+      Map<String, String> pathVariables,
+      String documentUri,
+      String contextPath) {
     // Feature 087 follow-up of A5: a client path value that makes the filled resource URI
     // unparseable is refused as a client error (400 invalid-request); a misconfigured template
     // keeps the server-error mapping (ResourceUriTemplates.parseResourceUri).
     URI uri = ResourceUriTemplates.parseResourceUri(tenant, endpoint, pathVariables, resourceUri);
-    String namespace = uri.getScheme() + "://" + uri.getHost();
-    String path = uri.getRawPath();
-    String pad = path.substring(0, path.lastIndexOf('/'));
-    String localid = resourceUri.substring(resourceUri.lastIndexOf('/') + 1);
+    ResourceUriTemplates.ResourceUriSplit split = ResourceUriTemplates.split(uri);
+    // ADR 0115 residual, closed here: the document URI travels as the {@code document} variable
+    // into the binding layer, so a client-controlled request target that makes it unparseable is
+    // refused as a client error here (400), not as a 500 downstream; a misconfigured base, context
+    // path or static path prefix keeps the server-error mapping (parseDocumentUri).
+    ResourceUriTemplates.parseDocumentUri(tenant, endpoint, contextPath, documentUri);
     Map<String, String> variables = new LinkedHashMap<>(pathVariables);
     // FR-URI-12 (phase 2, ADR 0089): the describes mode travels with the resource, like on a
     // document endpoint, and the document's own URL as the variable {@code document} — the base
@@ -1273,6 +1285,11 @@ public class CollectionEndpointHandler {
     variables.put("describes", endpoint.describes() != null ? endpoint.describes() : "resource");
     variables.put("document", documentUri);
     return new SpResource(
-        namespace, pad, localid, "collection", variables, tenant.id() + ":" + endpoint.path());
+        split.namespace(),
+        split.pad(),
+        split.localid(),
+        "collection",
+        variables,
+        tenant.id() + ":" + endpoint.path());
   }
 }
