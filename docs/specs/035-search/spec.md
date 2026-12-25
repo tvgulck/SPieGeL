@@ -1,6 +1,6 @@
 # Feature 035: Keyword search (FR-SRCH-01)
 
-**Status:** Draft
+**Status:** Draft (per repository convention; accepted for implementation by the product owner on 2026-12-25 — keyword search via the data source's own full-text index behind a port; no external search backend, FR-SRCH-02 remains a later phase)
 **Created:** 2026-12-23
 **Branch:** `feature/035-search` (feature 035)
 

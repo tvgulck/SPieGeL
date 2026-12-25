@@ -264,8 +264,10 @@ Follow-up after central integration (the residual LOW-5 of the second re-review,
   collection's own query wins over the shipped list templates) and stay valid. Compatibility was
   re-scanned before choosing the rule: no configuration in this repository uses either name as a
   path variable (shipped `application.yml`/`application-dev.yml`: `concept`, `id`, `file`, `path`;
-  test configurations: `concept`, `id`, `file`, `path`, `page`, `sort`, `date`, `year` — the last
-  four only in the intentional-violation tests), so the rule refuses no currently valid configuration. Pinned
+  test configurations: `concept`, `id`, `file`, `path`, `page`, `sort`, `date`, `year`, `a`, `z` —
+  the last six only in the intentional-violation tests, `a` and `z` in
+  `ConfigurationValidatorTest.overlappingEndpointsWithEqualPrecedenceAreRefused`), so the rule
+  refuses no currently valid configuration. Pinned
   red-first by `ConfigurationValidatorTest.aPathVariableNamedPropertyIsRefused`,
   `aPathVariableNamedInverseIsRefused`, `aPathVariableNamedPropertyOnACollectionIsRefused`,
   `aPathVariableNamedInverseOnACollectionIsRefused` and

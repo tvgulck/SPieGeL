@@ -1,6 +1,6 @@
 # Feature 095: Performance baseline — measurement plan for the missing throughput headroom (NFR-PERF-04, open question 36; ADR 0123)
 
-**Status:** Draft
+**Status:** Draft (per repository convention; plan accepted on 2026-12-25 — ADR 0123 Accepted; phase-1 execution owned by operations/platform team)
 **Created:** 2026-12-23
 **Branch:** `feature/095-performance-baseline-design` (feature 095)
 
@@ -19,7 +19,7 @@ That measurement does not exist. What is known today, from [Performance and avai
 
 On the SPieGeL side the building blocks exist but no baseline has been taken: Micrometer metrics (`spiegel.requests` timer tagged by tenant/endpoint/format/status; counters `spiegel.descriptions.incomplete`, `spiegel.rate_limited`, `spiegel.cache.refresh.failures`) exposed through the actuator on a loopback-only management server (`127.0.0.1:8081`, `/admin`; NFR-SEC-08, ADR 0118); a client-side script `tools/latency/measure_latency.py`; a 24-line development dataset in `compose.yaml` (unfit for performance measurement); and a CI pipeline (`Jenkinsfile.groovy`) with no performance stage.
 
-**This spec designs only; it implements nothing and contains no measurement results.** It works out the measurement plan — scope, datasets, query mix, cache states, access levels, duration, percentiles, throughput, error rate, resource usage, environment registration — and a fillable result template whose every field starts as `unmeasured`. [ADR 0123](../../adr/0123-performance-baseline-plan.md) records the decision (Status: Proposed).
+**This spec designs only; it implements nothing and contains no measurement results.** It works out the measurement plan — scope, datasets, query mix, cache states, access levels, duration, percentiles, throughput, error rate, resource usage, environment registration — and a fillable result template whose every field starts as `unmeasured`. [ADR 0123](../../adr/0123-performance-baseline-plan.md) records the decision (Status: Accepted, 2026-12-25; phase-1 execution owned by operations/platform team).
 
 ## Should This Be Built Now? (assessment against open question 36)
 

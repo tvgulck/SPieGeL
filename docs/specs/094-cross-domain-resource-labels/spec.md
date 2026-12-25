@@ -1,6 +1,6 @@
 # Feature 094: Labels of resources of other domains (FR-HTML-10/11, open question 42; ADR 0122)
 
-**Status:** Draft
+**Status:** Draft (per repository convention; phase 1 accepted for implementation on 2026-12-25 — ADR 0122 Accepted; phases 2/3 remain gated)
 **Created:** 2026-12-23
 **Branch:** `feature/094-cross-domain-labels-design` (feature 094)
 
@@ -12,7 +12,7 @@ FR-HTML-10 shows every IRI on a page as a link, labelled where a label exists. D
 
 The predecessor's logs show the operational risk of the lookup route: most of its work for `algemeen` came from inside — other domains resolving labels of shared resources ([Performance and availability](../../analysis/03-requirements/performance.md#the-predecessor-today), open question 36).
 
-**This spec designs only; it implements nothing.** It compares the four options on freshness, time-outs, errors/fallback, security/access levels, cache keys and operations, and works out a phased recommendation with acceptance criteria, a test strategy and file ownership. [ADR 0122](../../adr/0122-cross-domain-resource-labels-design.md) records the decision (Status: Proposed).
+**This spec designs only; it implements nothing.** It compares the four options on freshness, time-outs, errors/fallback, security/access levels, cache keys and operations, and works out a phased recommendation with acceptance criteria, a test strategy and file ownership. [ADR 0122](../../adr/0122-cross-domain-resource-labels-design.md) records the decision (Status: Accepted, 2026-12-25; phase 1 built now, phases 2/3 gated).
 
 ## Should This Be Built Now? (assessment against open question 42)
 

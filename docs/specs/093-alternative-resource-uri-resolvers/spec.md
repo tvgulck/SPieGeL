@@ -1,6 +1,6 @@
 # Feature 093: Alternative resource URI resolvers — `?uri=` parameter and data lookup (FR-URI-13, open question 46; ADR 0121)
 
-**Status:** Draft
+**Status:** Draft (per repository convention; accepted phased on 2026-12-25 — ADR 0121 Accepted: `uri-parameter` first, `data-lookup` on demonstrated need; parameter name `uri` confirmed)
 **Created:** 2026-12-23
 **Branch:** `feature/093-uri-resolver-design` (feature 093)
 
@@ -15,7 +15,7 @@ FR-URI-13 requires that a document endpoint can describe a resource URI of any s
 
 Both cases occur in practice: datasets that mix URI shapes whose variables cannot all be captured by one path template (including URIs with their own query or fragment, and hash-URI terms the server never sees through a path, FR-URI-12), and domains whose public codes or legacy URLs live only as property values in the data, not in any URI.
 
-**This spec designs only; it implements nothing.** It works out the acceptance rules, percent-encoding, query and fragment behaviour, route conflicts, multiple lookup results, the security requirements (NFR-SEC-06, NFR-SEC-07, NFR-SEC-04), caching and deterministic error answers for both resolvers, and compares the alternatives with a recommendation and explicit product choices. [ADR 0121](../../adr/0121-alternative-resource-uri-resolvers-design.md) records the decision (Status: Proposed).
+**This spec designs only; it implements nothing.** It works out the acceptance rules, percent-encoding, query and fragment behaviour, route conflicts, multiple lookup results, the security requirements (NFR-SEC-06, NFR-SEC-07, NFR-SEC-04), caching and deterministic error answers for both resolvers, and compares the alternatives with a recommendation and explicit product choices. [ADR 0121](../../adr/0121-alternative-resource-uri-resolvers-design.md) records the decision (Status: Accepted, 2026-12-25; phased build confirmed, parameter name `uri`).
 
 ## Should This Be Built Now? (assessment against open question 46)
 

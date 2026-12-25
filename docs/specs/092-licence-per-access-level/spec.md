@@ -1,6 +1,6 @@
 # Feature 092: Licence per access level — tenant default with optional per-level overrides (FR-META-02, per-level clause; ADR 0120)
 
-**Status:** Draft
+**Status:** Draft (per repository convention; accepted for implementation on 2026-12-25 — ADR 0120 Accepted, open question 2 answered positively)
 **Created:** 2026-12-23
 **Branch:** `feature/092-license-levels-design` (feature 092)
 

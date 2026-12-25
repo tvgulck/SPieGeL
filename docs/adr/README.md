@@ -125,10 +125,10 @@ Use [`template.md`](template.md) for new records.
 | [0117](0117-accessibility-checks-and-language-fixes.md) | Accessibility checks and language fixes, starting with structural MockMvc assertions | Accepted |
 | [0118](0118-admin-endpoints-not-public.md) | Diagnostic and administration endpoints bind to loopback on a separate management port | Accepted |
 | [0119](0119-coordinate-pair-geometry-design.md) | Coordinate-pair geometry literals, with an explicit CRS and no guessing | Accepted |
-| [0120](0120-licence-per-access-level-design.md) | Licence per access level, with the tenant licence as fallback | Proposed |
-| [0121](0121-alternative-resource-uri-resolvers-design.md) | Alternative resource-URI resolvers, phased from an allowlisted uri parameter | Proposed |
-| [0122](0122-cross-domain-resource-labels-design.md) | Cross-domain resource labels, starting with configured label extracts | Proposed |
-| [0123](0123-performance-baseline-plan.md) | A phased performance-baseline measurement plan, with results explicitly unmeasured | Proposed |
+| [0120](0120-licence-per-access-level-design.md) | Licence per access level, with the tenant licence as fallback | Accepted |
+| [0121](0121-alternative-resource-uri-resolvers-design.md) | Alternative resource-URI resolvers, phased from an allowlisted uri parameter | Accepted |
+| [0122](0122-cross-domain-resource-labels-design.md) | Cross-domain resource labels, starting with configured label extracts | Accepted |
+| [0123](0123-performance-baseline-plan.md) | A phased performance-baseline measurement plan, with results explicitly unmeasured | Accepted |
 | [0124](0124-sparql-editor-island-design.md) | A self-built SPARQL editor island on a pinned, self-hosted library | Accepted |
 | [0125](0125-trino-temporal-uuid-casts.md) | Temporal and uuid Trino id columns declare explicit casts and use validated string binding | Accepted |
 | [0126](0126-collection-filter-form-design.md) | The query collection page offers an HTML filter/sort form; list-parameter refusals answer a friendly HTML error page to browsers and the unchanged problem+json to machines | Accepted |
