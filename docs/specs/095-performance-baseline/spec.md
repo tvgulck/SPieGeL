@@ -299,3 +299,13 @@ Every field below starts as **`unmeasured`** and stays `unmeasured` until a real
 | Memory usage | `unmeasured` | product choice (Open Choices 5) |
 | Connection-pool usage per data source | `unmeasured` | product choice (Open Choices 5) |
 | Refusal behaviour beyond 2× peak (`429`/`503` with `Retry-After`) | `unmeasured` | NFR-PERF-04, NFR-OPS-02, NFR-OPS-08 |
+
+## Status note (2026-12-25)
+
+The product owner accepted this plan (ADR 0123 Accepted). The repository-side work is done: this
+spec, the ADR and the open-questions update (question 36 now points at this plan). Phase 1 — proxy
+duration logging and the multi-week predecessor baseline — is owned by the platform
+team/operations outside this repository; no measurement data exists yet and every template field
+stays `unmeasured`. The six Open Choices above remain open with their recommendations and must be
+settled before the first SPieGeL-side run (phase 2); no threshold values are invented in the
+meantime.
