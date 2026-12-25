@@ -178,6 +178,7 @@ class MapStylesheetIntegrationTest {
           null,
           null,
           null,
+          null,
           null);
     }
 

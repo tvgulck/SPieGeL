@@ -428,6 +428,23 @@ public class ConfigurationValidator {
                 }
               });
     }
+    if (tenant.licencePerLevel() != null) {
+      tenant
+          .licencePerLevel()
+          .forEach(
+              (level, licence) -> {
+                try {
+                  be.vlaanderen.omgeving.spiegel.model.AccessLevel.valueOf(
+                      level.trim().toUpperCase(java.util.Locale.ROOT));
+                } catch (IllegalArgumentException | NullPointerException e) {
+                  violations.add(
+                      prefix
+                          + "licence-per-level names unknown level '"
+                          + level
+                          + "' (FR-META-02)");
+                }
+              });
+    }
     for (TenantProperties.ExampleProperties example : tenant.examples()) {
       if (example.name() == null || example.name().isBlank()) {
         violations.add(prefix + "an example query has no name (FR-SPARQL-04)");

@@ -71,6 +71,7 @@ class ApplicationConfigFilterSortTest {
             null,
             null,
             null,
+            null,
             null);
     SpiegelProperties properties =
         new SpiegelProperties(Map.of(), Map.of("example", tenant), List.of(), null, null);

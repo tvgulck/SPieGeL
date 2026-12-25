@@ -141,6 +141,7 @@ class ApplicationConfigOntopTest {
         null,
         null,
         null,
+        null,
         null);
   }
 }

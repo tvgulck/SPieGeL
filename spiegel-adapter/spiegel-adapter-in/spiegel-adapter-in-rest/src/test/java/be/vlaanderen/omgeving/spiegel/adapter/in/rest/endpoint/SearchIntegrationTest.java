@@ -121,6 +121,7 @@ class SearchIntegrationTest {
               null,
               null,
               null,
+              null,
               null);
       TenantConfiguration withoutStore =
           new TenantConfiguration(
@@ -148,6 +149,7 @@ class SearchIntegrationTest {
               List.of(),
               null,
               List.of(),
+              null,
               null,
               null,
               null,

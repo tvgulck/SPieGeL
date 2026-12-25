@@ -65,6 +65,7 @@ class ApplicationConfigMapSettingsTest {
         null,
         null,
         null,
+        null,
         null);
   }
 

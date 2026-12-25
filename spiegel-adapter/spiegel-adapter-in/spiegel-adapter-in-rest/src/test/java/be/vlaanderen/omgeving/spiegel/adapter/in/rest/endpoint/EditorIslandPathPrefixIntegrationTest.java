@@ -121,6 +121,7 @@ class EditorIslandPathPrefixIntegrationTest {
               null,
               null,
               null,
+              null,
               null);
       // The same domain served under a path prefix: the reverse proxy forwards /prefix/… and
       // TenantFilter strips the prefix before route matching, while the tenant's base carries it.
@@ -150,6 +151,7 @@ class EditorIslandPathPrefixIntegrationTest {
               List.of(),
               null,
               List.of(),
+              null,
               null,
               null,
               null,

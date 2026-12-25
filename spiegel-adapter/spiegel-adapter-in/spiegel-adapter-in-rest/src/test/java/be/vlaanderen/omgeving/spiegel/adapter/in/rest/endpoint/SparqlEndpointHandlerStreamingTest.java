@@ -105,6 +105,7 @@ class SparqlEndpointHandlerStreamingTest {
         null,
         null,
         null,
+        null,
         null);
   }
 

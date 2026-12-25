@@ -64,7 +64,8 @@ class ApplicationConfigWithdrawnStatusTest {
         null,
         null,
         null,
-        withdrawnStatus);
+        withdrawnStatus,
+        null);
   }
 
   private static TenantConfiguration.WithdrawnStatus map(TenantProperties tenant) {

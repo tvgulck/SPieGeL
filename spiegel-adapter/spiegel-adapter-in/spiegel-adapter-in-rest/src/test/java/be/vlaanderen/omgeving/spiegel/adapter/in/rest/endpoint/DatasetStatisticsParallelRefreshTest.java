@@ -109,6 +109,7 @@ class DatasetStatisticsParallelRefreshTest {
         null,
         cacheRefresh,
         null,
+        null,
         null);
   }
 

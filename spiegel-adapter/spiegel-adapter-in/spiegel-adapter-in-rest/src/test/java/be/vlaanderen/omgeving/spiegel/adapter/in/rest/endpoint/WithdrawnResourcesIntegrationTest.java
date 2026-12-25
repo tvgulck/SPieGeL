@@ -149,6 +149,7 @@ class WithdrawnResourcesIntegrationTest {
               null,
               null,
               null,
+              null,
               null);
       // A tenant with custom status predicates: its own status and successor predicates replace the
       // shipped defaults.
@@ -197,7 +198,8 @@ class WithdrawnResourcesIntegrationTest {
               null,
               null,
               null,
-              new TenantConfiguration.WithdrawnStatus(List.of("ex:status"), "ex:successor"));
+              new TenantConfiguration.WithdrawnStatus(List.of("ex:status"), "ex:successor"),
+              null);
       return new WebAdapterConfiguration(List.of(example, custom), List.of());
     }
 

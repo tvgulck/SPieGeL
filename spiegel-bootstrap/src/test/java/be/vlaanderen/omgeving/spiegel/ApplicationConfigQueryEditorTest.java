@@ -64,6 +64,7 @@ class ApplicationConfigQueryEditorTest {
         null,
         null,
         queryEditor,
+        null,
         null);
   }
 

@@ -84,6 +84,7 @@ class ApplicationConfigRoutingTest {
         null,
         null,
         null,
+        null,
         null);
   }
 

@@ -223,7 +223,8 @@ class InterfaceTextsPhase2IntegrationTest {
               null,
               // FR-URI-09: the withdrawn-status settings, so the hash-URI documents show the
               // per-term status banner of feature 068 next to the localised labels.
-              TenantConfiguration.WithdrawnStatus.DEFAULT);
+              TenantConfiguration.WithdrawnStatus.DEFAULT,
+              null);
       return new WebAdapterConfiguration(List.of(example), List.of());
     }
 

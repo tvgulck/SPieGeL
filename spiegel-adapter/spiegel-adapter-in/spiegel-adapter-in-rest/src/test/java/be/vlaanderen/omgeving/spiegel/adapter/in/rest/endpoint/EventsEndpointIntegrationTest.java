@@ -138,6 +138,7 @@ class EventsEndpointIntegrationTest {
               null,
               null,
               null,
+              null,
               null);
       TenantConfiguration empty =
           new TenantConfiguration(
@@ -178,6 +179,7 @@ class EventsEndpointIntegrationTest {
               null,
               null,
               null,
+              null,
               null);
       // Feature 051: a tenant with a page size of 1, so its two events span two pages and the
       // stream's next/previous links exist.
@@ -207,6 +209,7 @@ class EventsEndpointIntegrationTest {
               List.of(),
               null,
               List.of(),
+              null,
               null,
               null,
               null,

@@ -207,6 +207,7 @@ class ConfigurationValidatorEmissionOrderTest {
         null,
         null,
         null,
+        null,
         null);
   }
 }

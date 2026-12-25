@@ -211,6 +211,13 @@ import java.util.List;
  *     queryEditor}</strong> (which feature 052 appended after {@code cacheRefresh}) as ONE
  *     component (the {@link WithdrawnStatus} group record), so every existing positional argument
  *     keeps its meaning.
+ * @param licencePerLevel the tenant's per-access-level licence overrides (FR-META-02, feature 092,
+ *     ADR 0120): access-level name to licence IRI, resolved per request by {@link
+ *     #licenceFor(String)}; empty when the tenant configures none, in which case every caller sees
+ *     the tenant default exactly as before feature 092
+ *     <p>Insertion position (feature 092): {@code licencePerLevel} is <strong>appended after {@code
+ *     withdrawnStatus}</strong> (which feature 060 appended after {@code queryEditor}) as ONE
+ *     component, so every existing positional argument keeps its meaning.
  */
 public record TenantConfiguration(
     String id,
@@ -247,7 +254,8 @@ public record TenantConfiguration(
     EventPublishing eventPublishing,
     CacheRefresh cacheRefresh,
     QueryEditor queryEditor,
-    WithdrawnStatus withdrawnStatus) {
+    WithdrawnStatus withdrawnStatus,
+    java.util.Map<String, URI> licencePerLevel) {
 
   /**
    * The dataset metadata of a tenant: the fixed facts of its dataset description at {@code
@@ -1272,6 +1280,28 @@ public record TenantConfiguration(
     cacheRefresh = cacheRefresh == null ? CacheRefresh.DEFAULT : cacheRefresh;
     queryEditor = queryEditor == null ? QueryEditor.DEFAULT : queryEditor;
     withdrawnStatus = withdrawnStatus == null ? WithdrawnStatus.DEFAULT : withdrawnStatus;
+    licencePerLevel =
+        licencePerLevel == null ? java.util.Map.of() : java.util.Map.copyOf(licencePerLevel);
+  }
+
+  /**
+   * The licence that applies to a caller at the given access level (FR-META-02, feature 092, ADR
+   * 0120): the {@code licence-per-level} override for that level when present, else the tenant
+   * default {@link DatasetMetadata#licence()}, else {@code null} (no licence header, no footer
+   * licence). The lookup is case-insensitive and trims the level name, because the request
+   * attribute stores the lowercase level name while the configuration keys use the canonical
+   * uppercase names. A pure function of the configuration: no cached or boot-computed state.
+   */
+  public URI licenceFor(String levelName) {
+    if (levelName != null) {
+      String wanted = levelName.trim();
+      for (java.util.Map.Entry<String, URI> entry : licencePerLevel.entrySet()) {
+        if (entry.getKey() != null && entry.getKey().trim().equalsIgnoreCase(wanted)) {
+          return entry.getValue();
+        }
+      }
+    }
+    return dataset != null ? dataset.licence() : null;
   }
 
   /** Constructor without a JSON-LD context, large properties or page size. */
@@ -1327,6 +1357,7 @@ public record TenantConfiguration(
         null,
         null,
         null,
+        null,
         null);
   }
 
@@ -1363,6 +1394,7 @@ public record TenantConfiguration(
         List.of(),
         null,
         List.of(),
+        null,
         null,
         null,
         null,
@@ -1424,6 +1456,7 @@ public record TenantConfiguration(
         null,
         null,
         null,
+        null,
         null);
   }
 
@@ -1459,6 +1492,7 @@ public record TenantConfiguration(
         List.of(),
         null,
         List.of(),
+        null,
         null,
         null,
         null,
@@ -1512,6 +1546,7 @@ public record TenantConfiguration(
         List.of(),
         null,
         List.of(),
+        null,
         null,
         null,
         null,
@@ -1583,6 +1618,7 @@ public record TenantConfiguration(
         null,
         null,
         null,
+        null,
         null);
   }
 
@@ -1630,6 +1666,7 @@ public record TenantConfiguration(
         null,
         List.of(),
         labelSources,
+        null,
         null,
         null,
         null,

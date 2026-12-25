@@ -130,6 +130,7 @@ class CrossSourceSearchIntegrationTest {
               null,
               null,
               null,
+              null,
               null);
       TenantConfiguration bounded =
           new TenantConfiguration(
@@ -169,6 +170,7 @@ class CrossSourceSearchIntegrationTest {
               null,
               null,
               null,
+              null,
               null);
       TenantConfiguration single =
           new TenantConfiguration(
@@ -196,6 +198,7 @@ class CrossSourceSearchIntegrationTest {
               List.of(),
               null,
               List.of(),
+              null,
               null,
               null,
               null,

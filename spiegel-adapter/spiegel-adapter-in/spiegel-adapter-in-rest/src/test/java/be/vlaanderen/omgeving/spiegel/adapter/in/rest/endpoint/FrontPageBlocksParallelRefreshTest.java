@@ -158,6 +158,7 @@ class FrontPageBlocksParallelRefreshTest {
         null,
         cacheRefresh,
         null,
+        null,
         null);
   }
 

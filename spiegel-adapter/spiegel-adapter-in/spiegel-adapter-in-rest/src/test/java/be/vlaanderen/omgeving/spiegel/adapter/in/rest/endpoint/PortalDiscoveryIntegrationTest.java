@@ -141,6 +141,7 @@ class PortalDiscoveryIntegrationTest {
           null,
           null,
           null,
+          null,
           null);
     }
 
@@ -169,6 +170,7 @@ class PortalDiscoveryIntegrationTest {
           List.of(),
           null,
           List.of(),
+          null,
           null,
           null,
           null,

@@ -63,6 +63,7 @@ class ContentSecurityPolicyTest {
         null,
         null,
         null,
+        null,
         null);
   }
 

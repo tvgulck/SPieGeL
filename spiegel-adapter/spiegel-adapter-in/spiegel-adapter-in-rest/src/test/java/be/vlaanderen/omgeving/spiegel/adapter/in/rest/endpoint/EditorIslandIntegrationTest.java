@@ -149,6 +149,7 @@ class EditorIslandIntegrationTest {
               null,
               null,
               null,
+              null,
               null);
       // A tenant that enables the federated query editor with the pinned default Comunica version.
       TenantConfiguration federated =
@@ -196,6 +197,7 @@ class EditorIslandIntegrationTest {
               null,
               null,
               new TenantConfiguration.QueryEditor(true, null, null),
+              null,
               null);
       return new WebAdapterConfiguration(List.of(example, federated), List.of());
     }

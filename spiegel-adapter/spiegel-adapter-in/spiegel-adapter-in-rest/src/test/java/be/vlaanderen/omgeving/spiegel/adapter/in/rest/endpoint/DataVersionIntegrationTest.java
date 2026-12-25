@@ -172,6 +172,7 @@ class DataVersionIntegrationTest {
         null,
         null,
         null,
+        null,
         null);
   }
 

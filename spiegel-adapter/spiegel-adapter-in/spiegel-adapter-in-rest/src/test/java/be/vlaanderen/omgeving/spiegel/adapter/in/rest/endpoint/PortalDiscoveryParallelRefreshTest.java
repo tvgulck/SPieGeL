@@ -120,6 +120,7 @@ class PortalDiscoveryParallelRefreshTest {
         null,
         cacheRefresh,
         null,
+        null,
         null);
   }
 

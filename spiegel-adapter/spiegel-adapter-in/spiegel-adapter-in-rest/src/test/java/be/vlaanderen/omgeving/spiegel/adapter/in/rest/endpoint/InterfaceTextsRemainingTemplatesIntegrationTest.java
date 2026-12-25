@@ -183,6 +183,7 @@ class InterfaceTextsRemainingTemplatesIntegrationTest {
               null,
               null,
               new TenantConfiguration.QueryEditor(true, null, null),
+              null,
               null);
       // A tenant with a search endpoint but no data source and no search port: search is
       // unavailable and the page says so (feature 035, ADR 0062).
@@ -212,6 +213,7 @@ class InterfaceTextsRemainingTemplatesIntegrationTest {
               List.of(),
               null,
               List.of(),
+              null,
               null,
               null,
               null,

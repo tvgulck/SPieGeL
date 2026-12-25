@@ -224,6 +224,14 @@ import java.util.Map;
  *     queryEditor}</strong> (which feature 052 appended after {@code cacheRefresh}) as ONE
  *     component (the {@link WithdrawnStatusProperties} group record), so every existing positional
  *     argument keeps its meaning.
+ * @param licencePerLevel the tenant's per-access-level licence overrides (FR-META-02, feature 092,
+ *     ADR 0120): access-level name to licence IRI. A caller at a level with an entry sees that
+ *     licence instead of the tenant default {@link #licence()}; a level without an entry falls back
+ *     to the default; may be omitted, in which case every caller sees the default exactly as before
+ *     feature 092
+ *     <p>Insertion position (feature 092): {@code licencePerLevel} is <strong>appended after {@code
+ *     withdrawnStatus}</strong> (which feature 060 appended after {@code queryEditor}) as ONE
+ *     component, so every existing positional argument keeps its meaning.
  */
 public record TenantProperties(
     URI base,
@@ -265,7 +273,8 @@ public record TenantProperties(
     EventPublishingProperties eventPublishing,
     CacheRefreshProperties cacheRefresh,
     QueryEditorProperties queryEditor,
-    WithdrawnStatusProperties withdrawnStatus) {
+    WithdrawnStatusProperties withdrawnStatus,
+    Map<String, URI> licencePerLevel) {
 
   /**
    * The page size of a large property's list when the tenant configures none (ADR 0015, decision
@@ -324,6 +333,9 @@ public record TenantProperties(
     }
     if (searchSettings == null) {
       searchSettings = new SearchSettingsProperties(null, null, List.of(), null);
+    }
+    if (licencePerLevel == null) {
+      licencePerLevel = Map.of();
     }
   }
 

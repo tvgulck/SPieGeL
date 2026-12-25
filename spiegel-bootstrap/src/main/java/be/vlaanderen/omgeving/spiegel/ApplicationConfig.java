@@ -143,7 +143,8 @@ public class ApplicationConfig {
         eventPublishingOf(tenant),
         cacheRefreshOf(tenant),
         queryEditorOf(tenant),
-        withdrawnStatusOf(tenant));
+        withdrawnStatusOf(tenant),
+        tenant.licencePerLevel());
   }
 
   /**

@@ -122,6 +122,7 @@ class QueryEditorIntegrationTest {
               null,
               null,
               null,
+              null,
               null);
       // A tenant that enables the editor with the pinned default Comunica version.
       TenantConfiguration federated =
@@ -169,6 +170,7 @@ class QueryEditorIntegrationTest {
               null,
               null,
               new TenantConfiguration.QueryEditor(true, null, null),
+              null,
               null);
       // A tenant that enables the editor with its own pinned Comunica version.
       TenantConfiguration custom =
@@ -209,6 +211,7 @@ class QueryEditorIntegrationTest {
               null,
               null,
               new TenantConfiguration.QueryEditor(true, "4.1.0", null),
+              null,
               null);
       // A tenant that self-hosts the Comunica bundle (feature 055, phase 4): script-url overrides
       // the pinned CDN URL, and the page's CSP allows that host instead.
@@ -251,6 +254,7 @@ class QueryEditorIntegrationTest {
               null,
               new TenantConfiguration.QueryEditor(
                   true, null, "https://cdn.example.org/comunica/comunica-browser.js"),
+              null,
               null);
       return new WebAdapterConfiguration(
           List.of(plain, federated, custom, selfHosted), List.of(), false);
