@@ -416,3 +416,30 @@ One deliberate reading is recorded with the split change: decision 11 of [ADR
 0031](0031-configure-endpoints-by-kind.md) says `namespace` is "the scheme and host", but its
 losslessness clause ("together they are the resource's URI") prevails for port-bearing URIs, so the
 implementation now carries the authority as sent, port included. See ADR 0031's amendment note.
+
+**Amended by the narrowed raw PATH_TEMPLATE template-fill approval (product owner, 2026-12-25,
+narrowed the same day).** The pure string template-fill residual — the part of residual c above
+that `fa61b8a` left open, the fill itself — is **approved for a narrowed fix**, not silently
+closed; the earlier same-day broad approval (raw values for every variable in one substitution pass
+over the original template) is withdrawn. Raw filling applies **only to clear whole-segment,
+single-capture placeholders** such as `{concept}`, `{id}` and `{id:[0-9]+}`: the successful decoded
+route match is authoritative, raw request-path segments are aligned with the decoded route segments
+by position and decoded content, the original raw segments are captured verbatim for those
+variables, and matrix suffixes are handled identically to the decoded route capture. **Complex
+forms (`{a}-{b}`, `{*path}` and all other complex shapes) remain byte-identical to the legacy
+decoded behaviour as an explicit documented residual** — residual c stays open for them. No new
+400/refusal class and no silent decoded fallback for an approved simple shape when raw alignment
+fails; alignment that cannot be proven without a new refusal is a blocker to report, not ship. For
+the approved simple shapes, raw spelling — an encoded unreserved (`%41`), UTF-8 octets (`%C3%A9`),
+hex case (`%3f` versus `%3F`) — can change resource URI strings, the `namespace`/`pad`/`localid`
+split, cache keys, ETags and spelling-sensitive comparisons; the `URI_PARAMETER` resolver is
+unchanged. The distinct residuals closed in `fa61b8a`/`e3ca8bd` — the port-bearing `namespace`, the
+query/fragment-aware `localid`, the bare-authority refusal and the parse-failure attribution — stay
+closed as recorded above and are not reopened. No SSRF, network exploitability or authorization
+bypass is claimed as demonstrated, no hybrid matcher is described as shipped, and no multi-capture
+refusal is claimed; the final parent evidence of 2026-12-25 — focused reactor 352 tests and full offline Java 21
+reactor 1,942 tests (independently summed from 198 TEST-*.xml headers), both BUILD SUCCESS with 0
+failures and 0 errors, the URI worker's 61/61 direct JUnit evidence remaining DIRECT only, and the
+independent uri-fill-reviewer turn 11 confirming no blockers, no high and no medium beyond the
+documented residuals, which stay open — is recorded in the amendment of 2026-12-25 in
+[ADR 0031](0031-configure-endpoints-by-kind.md).

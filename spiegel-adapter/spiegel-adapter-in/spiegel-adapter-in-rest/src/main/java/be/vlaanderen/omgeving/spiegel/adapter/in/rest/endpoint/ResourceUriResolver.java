@@ -11,11 +11,27 @@ import java.util.Map;
 /**
  * Resolves the resource URI of a document or collection request (ADR 0121, feature 093). The
  * endpoint's resolver chooses how: {@link EndpointConfiguration.Resolver#PATH_TEMPLATE} (the
- * default) fills the configured resource template with the path variables, exactly as before
- * feature 093; {@link EndpointConfiguration.Resolver#URI_PARAMETER} takes the resource URI from a
- * single {@code uri} query parameter, checked against the endpoint's {@code accept} allowlist
- * before any data access. Everything downstream — the namespace/pad/localid split, the {@code
- * SpResource}, the use case, negotiation, the cache key and the entity tag — is unchanged.
+ * default) fills the configured resource template with the path variables; {@link
+ * EndpointConfiguration.Resolver#URI_PARAMETER} takes the resource URI from a single {@code uri}
+ * query parameter, checked against the endpoint's {@code accept} allowlist before any data access.
+ * Everything downstream — the namespace/pad/localid split, the {@code SpResource}, the use case,
+ * negotiation, the cache key and the entity tag — is unchanged.
+ *
+ * <p>Feature 087 security review follow-up (raw fill, narrowed scope): a request whose endpoint
+ * path template proves — per piece, by Spring's own parser and matcher against the ACTUAL raw
+ * request pieces ({@link ResourceUriTemplates#rawPathVariables}) — to consist of literals and clear
+ * whole-segment, single-capture placeholders such as {@code {concept}}, {@code {id}} or {@code
+ * {id:[0-9]+}} is filled with the path values as they appear in the raw request target, substituted
+ * in one pass over the original template tokens ({@link ResourceUriTemplates#fillResourceUriRaw}).
+ * Every other shape — mixed segments such as {@code {a}-{b}}, catch-alls such as {@code {*path}},
+ * wildcards, templates without variables, templates Spring's own parser rejects — is the approved
+ * residual and keeps the legacy decoded fill ({@link ResourceUriTemplates#fillResourceUri}),
+ * byte-identical to the behaviour before this follow-up, dangerous values included. A raw path that
+ * contradicts the authoritative decoded route match on an otherwise proven template is a
+ * server-side wrapping or context-path misconfiguration and surfaces as a server error, never as a
+ * client 400 and never as a silent decoded fallback. Direct invocation without a raw request target
+ * keeps the legacy fill too; a routed request always carries a non-empty request URI, so that
+ * branch cannot affect request processing.
  *
  * <p>Deliberate readings, documented in ADR 0121's implementation note: one class with a switch
  * instead of an interface with three implementations, and the 400 kinds share the existing {@code
@@ -38,7 +54,52 @@ final class ResourceUriResolver {
     if (endpoint.resolver() == EndpointConfiguration.Resolver.URI_PARAMETER) {
       return resolveUriParameter(tenant, endpoint, request);
     }
-    return ResourceUriTemplates.fillResourceUri(tenant, endpoint, pathVariables);
+    String rawPath = request.getRequestURI();
+    if (rawPath == null || rawPath.isEmpty()) {
+      // Direct invocation without a raw request target (a handler called straight from a test):
+      // the documented separate behaviour is the legacy decoded fill. A routed request always
+      // carries a non-empty request URI (the servlet specification and the TenantFilter wrapper
+      // both guarantee it), so this branch cannot affect request processing.
+      return ResourceUriTemplates.fillResourceUri(tenant, endpoint, pathVariables);
+    }
+    // The decoded route match is authoritative — the request reached this handler, so Spring
+    // matched the lookup path (the request URI minus the context path, the derivation Spring
+    // itself performs and validates) against the endpoint's path template and put the decoded,
+    // matrix-stripped captures into the pathVariables map. Spring itself proves, per piece
+    // against the ACTUAL raw request pieces, whether the template consists of literals and clear
+    // whole-segment single-capture placeholders; each proven variable keeps its original raw
+    // piece verbatim, with the matrix suffix cut exactly like the route capture cuts it. The
+    // filled URI therefore keeps the client's exact spelling: a decoded ? or # can never change
+    // its path/query/fragment structure, and no percent-escape is spliced across a value/template
+    // boundary.
+    String contextPath = request.getContextPath();
+    if (contextPath != null && !contextPath.isEmpty() && rawPath.startsWith(contextPath)) {
+      rawPath = rawPath.substring(contextPath.length());
+    }
+    ResourceUriTemplates.RawAlignment alignment =
+        ResourceUriTemplates.rawPathVariables(endpoint.path(), rawPath, pathVariables);
+    if (alignment instanceof ResourceUriTemplates.RawAlignment.Proven proven) {
+      return ResourceUriTemplates.fillResourceUriRaw(tenant, endpoint, proven.variables());
+    }
+    if (alignment instanceof ResourceUriTemplates.RawAlignment.Complex) {
+      // Approved residual: a piece proved cross-segment, mixed, multi-capture or wildcard
+      // structure, Spring's own parser rejected the template or a piece, or there is no capture
+      // to fill raw — the legacy decoded fill answers, byte-identical to the behaviour before
+      // the raw-fill follow-up, dangerous values included. No new refusal class exists for
+      // these, and the authoritative map is never consulted for them.
+      return ResourceUriTemplates.fillResourceUri(tenant, endpoint, pathVariables);
+    }
+    // Contradiction: every piece proved simple, yet the raw path disagrees with the authoritative
+    // decoded route match (a required variable missing from the map, a decoded value
+    // contradicting it, a piece that does not match or decode, or a piece count the template
+    // cannot match). That signals a server-side request wrapping or context-path
+    // misconfiguration, not a client error. It is answered as a server error (500), never
+    // mislabeled as a client 400, and never with a silent fallback to the decoded values, which
+    // would reopen the decoded ?/#/% behaviour.
+    throw new IllegalStateException(
+        "The raw request path could not be aligned with the decoded route match of the"
+            + " endpoint's path template; this indicates a server-side request wrapping or"
+            + " context path misconfiguration, not a client error.");
   }
 
   /**

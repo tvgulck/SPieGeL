@@ -46,16 +46,17 @@ import org.springframework.test.web.servlet.request.RequestPostProcessor;
  * parses is the failure attributed to the client's path values; a misconfigured template or base
  * keeps the {@code 500} {@code internal-error} mapping, and unrelated server failures keep theirs.
  *
- * <p><b>Reachability note (residual risk).</b> These tests exercise the direct handler through
- * MockMvc, which has no servlet connector. MockMvc's request builder percent-encodes a raw {@code
- * >} or space to {@code %3E}/{@code %20}, which the default {@code StrictHttpFirewall} refuses (it
- * refuses every percent-encoded form); the raw-URI post-processor restores the raw request target,
- * which the firewall allows through to the handler. On the real embedded Tomcat 11 connector a raw
- * {@code >} or space in the request target is refused with {@code 400} before the application, and
- * the firewall refuses the percent-encoded form — so these tests pin the handler-level mapping for
- * requests that reach the handler (MockMvc slices, direct handler probes, containers or front-ends
- * that forward such values); they do not claim that a raw {@code >} reaches a shipped Tomcat
- * application.
+ * <p><b>Reachability note (residual risk), scoped to what these tests measure.</b> These tests
+ * exercise the direct handler through MockMvc, which has no servlet connector. For the exact
+ * payloads below, MockMvc's request builder percent-encodes a raw {@code >} or space to {@code
+ * %3E}/{@code %20}, and in this slice — which runs the default security chain — the default {@code
+ * StrictHttpFirewall} refuses those two percent-encoded forms with {@code 400} before the handler;
+ * the raw-URI post-processor restores the raw request target, which this chain lets through to the
+ * handler. That is a measurement of these payloads on this chain only: no claim is made about every
+ * percent-encoded form, about other payloads, or about what a shipped connector or a customized
+ * firewall does — reachability on real deployments is not measured here. The tests pin the
+ * handler-level mapping for requests that reach the handler (MockMvc slices, direct handler probes,
+ * containers or front-ends that forward such values).
  */
 @SpringBootTest(
     classes = ClientUriValidationIntegrationTest.TestApp.class,

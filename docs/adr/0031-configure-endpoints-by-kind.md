@@ -206,3 +206,64 @@ rolled their own arithmetic and deviated from this decision's text in two ways:
 A URI without a path slash (a bare authority) cannot be represented — the reconstruction always
 inserts the `/` before the `localid` — and is refused: client-controlled values upstream with 400
 (`NO_PATH`, ADR 0121), a trusted template that produces one as a misconfiguration (500).
+
+## Amendment (raw PATH_TEMPLATE fill for simple whole-segment placeholders, approved and narrowed 2026-12-25)
+
+Decision 3 already requires the resource URI to be built from the path as sent, still
+percent-encoded. The product owner approved on 2026-12-25 fixing the implementation — the
+decision's text stands — and **narrowed that approval the same day** to this exact scope. An
+earlier, broader amendment of this section (raw values for every variable in one substitution pass
+over the original template) is **withdrawn and replaced** by this text; no hybrid matcher is
+introduced or shipped, and no new refusal for multi-capture shapes is claimed.
+
+**Scope.** The `PATH_TEMPLATE` raw filling (`ResourceUriTemplates.fillResourceUri`, the resolver of
+[ADR 0121](0121-alternative-resource-uri-resolvers-design.md)) is approved **only for clear
+whole-segment, single-capture placeholders** such as `{concept}`, `{id}` and `{id:[0-9]+}`.
+Complex forms — `{a}-{b}`, `{*path}` and all other complex shapes — remain **byte-identical to the
+legacy decoded behaviour**, as an explicit documented residual (ADR 0115's residual c stays open
+for them), not as a silently closed one.
+
+**Design wording of the approved fix:**
+
+- the successful **decoded route match is authoritative**;
+- raw request-path segments are aligned with the decoded route segments **by position and by
+  decoded content**;
+- the original raw segments are captured **verbatim** for the approved simple whole-segment
+  variables;
+- matrix suffixes are handled **identically to the decoded route capture**.
+
+**Guards.** **No new 400/refusal class**, and **no silent decoded fallback** for an approved simple
+shape when raw alignment fails; if alignment cannot be proven without a new refusal, that is a
+blocker to report, not to ship. Alignment can fail when a raw segment's decoding changes the
+segment structure (for example an encoded `/`), so that raw and decoded segmentations diverge —
+that case must be proven covered or reported as a blocker.
+
+**Raw-spelling impact.** For the approved simple shapes the filled resource URI keeps the raw
+spelling of the segment, so an encoded unreserved (`%41`), UTF-8 octets (`%C3%A9`) and hex case
+(`%3f` versus `%3F`) can change the resource URI string, the `namespace`/`pad`/`localid` split,
+cache keys, ETags and spelling-sensitive comparisons. The `URI_PARAMETER` resolver is unchanged.
+
+**Final parent-verified evidence (working tree based on HEAD `a71a702`).** At verification time,
+the narrowed fix was present in the uncommitted working tree on top of HEAD `a71a702`. Focused Maven reactor at 2026-12-25T16:41:08+01:00: 352 tests, 0 failures, 0
+errors, BUILD SUCCESS. Full offline Java 21 reactor finished 2026-12-25T16:44:18+01:00: BUILD
+SUCCESS, independently summed from all 198 current TEST-*.xml report headers: 1,942 tests, 0
+failures, 0 errors, 16 skipped (REST module 1,088; bootstrap 383, of which 9 skipped). The URI
+worker's direct JUnit evidence remains DIRECT only, not parent reactor proof (latest 61/61). The
+final independent uri-fill-reviewer (turn 11) confirmed: "CONFIRMED — the last MEDIUM is closed"
+and "REQUEST-BACKED APPROVED SIMPLE SHAPES: NO BLOCKERS / NO HIGH / NO MEDIUM beyond the
+documented residuals."
+
+**Documented residuals that remain open** — the reviewer's "beyond the documented residuals"; none
+is claimed closed by this evidence: the custom-parser/optional-trailing congruence (a path-match
+parser with optional trailing separators is not covered without the same parser injected or
+separate congruence tests); interior duplicate separators (aligned by position and decoded content,
+pinned only by the listed tests, not exhaustively probed); matrix-only empty segments (aligned
+through `valueToMatch`); empty-capture regexes such as `{id:}` (rejected by Spring's own parser);
+the non-exhaustive 19-sample `valueToMatch` differential; the intentional direct/complex/no-capture
+legacy branches (direct invocation keeps the legacy fill where complexity is proven — there is no
+universal direct-call rule); and the unmeasured reachability through request wrappers, firewalls,
+connectors, Tomcat encoded-solidus/reverse-solidus overrides and the security-auto-configured
+shipped filter chain (deployment-specific mitigations, not the fix). The scope residual stands
+alongside them: complex forms keep the legacy decoded behaviour byte-identical. This evidence
+claims no raw-byte identity beyond the approved simple shapes and no universal direct-call
+behaviour on every stack.

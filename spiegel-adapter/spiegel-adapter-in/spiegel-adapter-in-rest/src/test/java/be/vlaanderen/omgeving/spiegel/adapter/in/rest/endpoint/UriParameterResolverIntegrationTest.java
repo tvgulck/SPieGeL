@@ -465,14 +465,17 @@ class UriParameterResolverIntegrationTest {
 
   @Test
   void anAbsentAndANotVisibleUriAnswerTheSame404ApartFromTheRequestInstance() throws Exception {
-    // AC-6.1 (NFR-SEC-07), partial web-layer evidence only. The criterion asks for byte-identical
-    // 404 problem responses, but every problem response carries the FR-4 per-request instance UUID,
-    // which is random per request — literal byte identity conflicts with random request IDs and
-    // stays an open contract question (spec 093, unticked criteria). What this test pins at the web
-    // layer: for one and the same presented URI, the absent and the not-visible modelled data state
-    // answer the same status, problem type, title and detail — identical apart from the request
-    // instance. The stub models the two data states; it is not a store and runs no level-scoped
-    // query, so this is not end-to-end store evidence.
+    // AC-6.1 (NFR-SEC-07), partial web-layer evidence only. The product owner amended the criterion
+    // on 2026-12-25: absent and not-visible resources answer identical 404 problem responses EXCEPT
+    // for the FR-4 per-request instance UUID, which remains random and unique per request. What
+    // this
+    // test pins at the web layer: for one and the same presented URI, the absent and the
+    // not-visible
+    // modelled data state answer the same status, problem type, title and detail — identical apart
+    // from the request instance, with both instances asserted present and distinct before masking.
+    // The stub models the two data states; it is not a store and runs no level-scoped query, so
+    // this
+    // is not end-to-end store evidence.
     String uri = BASE + "/id/organisatie/42";
 
     // Data state 1: the stub models the URI as absent at every level.
