@@ -776,13 +776,68 @@ class SparqlEndpointRepositoryTest {
   }
 
   @Test
-  void documentListStaysOnThePlainGraphPathWhenCaptureIsEnabled() throws IOException {
+  void documentListIsCapturedWhenEmissionOrderIsEnabled() throws Exception {
+    // Emission B1 (design analysis §2.1): the gate widens to resourceType "document" on the list
+    // profile, so a document list is captured exactly like a query collection — same single drain,
+    // same deduplication at first occurrence, same exclusion of blank nodes and literals.
     AtomicInteger requests = new AtomicInteger();
     URI endpoint = startEmissionOrderServer(requests, List.of(ORDERED_TURTLE_RESPONSE));
     SparqlEndpointRepository repository =
         emissionOrderRepository(endpoint, catalogReturningConstructQuery(), true);
 
     Graph graph = findGraph(repository, "document", ListQueries.LIST_PROFILE);
+
+    assertThat(graph).isInstanceOf(ListPageGraph.class);
+    ListPageGraph listPage = (ListPageGraph) graph;
+    assertThat(listPage.memberOrder()).containsExactly(EX + "c", EX + "a", EX + "b");
+    assertThat(listPage.size()).isEqualTo(8L);
+    assertPlainSimpleRdfDelegate(listPage);
+    assertThat(requests).hasValue(1);
+  }
+
+  @Test
+  void documentDescriptionStaysOnThePlainGraphPathWhenCaptureIsEnabled() throws IOException {
+    // Preservation pin: the widened gate still requires the list profile, so a document description
+    // (any other profile) keeps the existing plain-graph path even when capture is enabled.
+    AtomicInteger requests = new AtomicInteger();
+    URI endpoint = startEmissionOrderServer(requests, List.of(ORDERED_TURTLE_RESPONSE));
+    SparqlEndpointRepository repository =
+        emissionOrderRepository(endpoint, catalogReturningConstructQuery(), true);
+
+    Graph graph = findGraph(repository, "document", "describe");
+
+    assertThat(graph).isNotInstanceOf(ListPageGraph.class);
+    assertThat(graph.size()).isEqualTo(8L);
+    assertThat(requests).hasValue(1);
+  }
+
+  @Test
+  void documentListStaysOnThePlainGraphPathWhenEmissionOrderIsDisabled() throws IOException {
+    // Preservation pin: the widened gate still requires the opt-in flag, so a document list on a
+    // source with emission-order false (or absent) keeps the existing plain-graph path.
+    AtomicInteger requests = new AtomicInteger();
+    URI endpoint = startEmissionOrderServer(requests, List.of(ORDERED_TURTLE_RESPONSE));
+    SparqlEndpointRepository repository =
+        emissionOrderRepository(endpoint, catalogReturningConstructQuery(), false);
+
+    Graph graph = findGraph(repository, "document", ListQueries.LIST_PROFILE);
+
+    assertThat(graph).isNotInstanceOf(ListPageGraph.class);
+    assertThat(graph.size()).isEqualTo(8L);
+    assertThat(requests).hasValue(1);
+  }
+
+  @Test
+  void anotherResourceTypeStaysOnThePlainGraphPathOnTheListProfile() throws IOException {
+    // Negative pin: the gate names exactly the two list-carrying resource types. No other
+    // production resource type exists today; a synthetic one must stay on the plain path even on
+    // the list profile with capture enabled, so the gate cannot silently widen to every type.
+    AtomicInteger requests = new AtomicInteger();
+    URI endpoint = startEmissionOrderServer(requests, List.of(ORDERED_TURTLE_RESPONSE));
+    SparqlEndpointRepository repository =
+        emissionOrderRepository(endpoint, catalogReturningConstructQuery(), true);
+
+    Graph graph = findGraph(repository, "dataset", ListQueries.LIST_PROFILE);
 
     assertThat(graph).isNotInstanceOf(ListPageGraph.class);
     assertThat(graph.size()).isEqualTo(8L);

@@ -18,6 +18,7 @@ import be.vlaanderen.omgeving.spiegel.application.port.in.GetResourceUseCase;
 import be.vlaanderen.omgeving.spiegel.application.port.out.DescriptionCache;
 import be.vlaanderen.omgeving.spiegel.application.service.GetResourceService;
 import be.vlaanderen.omgeving.spiegel.model.AccessLevel;
+import be.vlaanderen.omgeving.spiegel.model.ListPageGraph;
 import be.vlaanderen.omgeving.spiegel.model.Profile;
 import be.vlaanderen.omgeving.spiegel.model.SpResource;
 import be.vlaanderen.omgeving.spiegel.model.UserContext;
@@ -170,6 +171,16 @@ import org.thymeleaf.spring6.SpringTemplateEngine;
  * that no endpoint matches keeps its raw URI, the RDF answers and the ordinary property rows are
  * untouched, and a move's {@code 301} {@code Location} keeps the serving-endpoint-only mapping of
  * ADR 0038.
+ *
+ * <p>Emission B1 (design analysis "Emission order beyond query collections", §2.1, extending
+ * feature 099, ADR 0127): when a verified data source opts in, the repository captures the emission
+ * order of the paged lists of this endpoint too (the shipped list page queries emit one {@code
+ * hydra:member} triple per member) and carries it in {@link ListPageGraph}. For a list request this
+ * handler applies that order through the same intersection seam as the collection endpoint — the
+ * captured IRIs intersected with the actual named members of the rendered page — to the HTML member
+ * list and the framed JSON-LD member array. An absent or empty carrier, the over-ceiling rebuild
+ * and the description path keep the previous output byte-identical; the capability stays opt-in per
+ * data source with default {@code false}.
  */
 public class DocumentEndpointHandler {
 
@@ -387,11 +398,20 @@ public class DocumentEndpointHandler {
       metrics.recordIncomplete(tenant.id());
     }
     String rootUri;
+    // Emission B1 (design analysis §2.1, extending feature 099, ADR 0127): the captured emission
+    // order of a document list page; empty for a description and for an absent or empty carrier.
+    List<String> memberOrder = List.of();
     if (list != null) {
       // ADR 0015: the list URI is the document URI plus the list parameters; the page is rendered
       // as a hydra:Collection at that URI.
       String collectionUri = list.uri(documentUri);
       HydraListPage.render(model, collectionUri, list, documentUri);
+      // The same intersection seam the collection handler uses: the captured order intersected
+      // with the actual named members of this page, so entries absent from the page and blank
+      // nodes never leak into the rendering and an absent or empty carrier preserves the existing
+      // output. The over-ceiling rebuild drops the whole carrier before this point.
+      memberOrder =
+          CollectionEndpointHandler.memberOrderOf(graph, hydraMembersOf(model, collectionUri));
       rootUri = collectionUri;
     } else {
       model.add(
@@ -422,7 +442,8 @@ public class DocumentEndpointHandler {
           list,
           profileSelection,
           accessLevel,
-          inverseRelations);
+          inverseRelations,
+          memberOrder);
     }
     RdfFormat.Variant variant = chooseWritableFormat(negotiation, model);
     String contextUri = HydraListPage.isListPage(model) ? hydraContextUri() : contextUri();
@@ -456,11 +477,15 @@ public class DocumentEndpointHandler {
     // among them the Content-Length of the GET body — and an empty body.
     if (variant.format() == RdfFormat.JSON_LD) {
       // ADR 0017, amended 2026-12-17: the JSON-LD variants are framed, with the tenant's context;
-      // ADR 0015, decision 10: a list uses the fixed Hydra context instead.
+      // ADR 0015, decision 10: a list uses the fixed Hydra context instead. Emission B1: a list
+      // page passes the captured member order; a description passes the empty list, which retains
+      // the three-argument output byte-for-byte.
       return HeadContentLength.respond(
           response,
           request,
-          framedJsonLd.write(model, rootUri, contextUri).getBytes(StandardCharsets.UTF_8));
+          framedJsonLd
+              .write(model, rootUri, contextUri, memberOrder)
+              .getBytes(StandardCharsets.UTF_8));
     }
     return HeadContentLength.respond(response, request, model, variant.mediaType());
   }
@@ -794,7 +819,8 @@ public class DocumentEndpointHandler {
       ListRequest list,
       ProfileNegotiator.Selection profileSelection,
       String accessLevel,
-      List<Map<String, Object>> inverseRelations) {
+      List<Map<String, Object>> inverseRelations,
+      List<String> memberOrder) {
     // FR-HTML-12 (step 7a): the page language comes from ?lang=, then Accept-Language, then the
     // tenant's default; it affects rendering only, never the cache key.
     LanguageNegotiator.Selection language = languageNegotiator.negotiate(request, tenant);
@@ -833,6 +859,14 @@ public class DocumentEndpointHandler {
       view.put("listProperty", list.property());
       view.put("listInverse", list.inverse());
       view.put("listSearchable", list.isSearchable());
+    }
+    // Emission B1 (design analysis §2.1, extending feature 099, ADR 0127): a document list page
+    // applies the captured order to the members list HtmlView built — a stable rank sort that
+    // gives the listed members their captured prefix ranks and leaves every unlisted member in
+    // its existing relative order. An empty order (a description, an absent or empty carrier, the
+    // over-ceiling rebuild) leaves the view untouched, so the fallback stays byte-identical.
+    if (list != null && !memberOrder.isEmpty() && view.get("members") != null) {
+      view.put("members", applyMemberOrder(view.get("members"), memberOrder));
     }
     // Feature 030 (FR-HTML-05): the thesaurus hierarchy block of a concept scheme page.
     view.put("hierarchy", hierarchyOf(model, rootUri, listQuery));
@@ -927,6 +961,49 @@ public class DocumentEndpointHandler {
     // AC-3.10, FR-CN-09 (feature 039): HEAD answers with the same status and headers as GET —
     // among them the Content-Length of the GET body — and an empty body.
     return HeadContentLength.respond(response, request, html);
+  }
+
+  /**
+   * The members of a rendered list page: the objects of its {@code hydra:member} triples at the
+   * collection URI (emission B1) — the actual page members the captured order is intersected with,
+   * the same seam input as the collection handler's {@code hydraMembersOf}.
+   */
+  private static List<Resource> hydraMembersOf(Model model, String collectionUri) {
+    Resource collection = model.createResource(collectionUri);
+    List<Resource> members = new ArrayList<>();
+    for (Statement statement :
+        model
+            .listStatements(
+                collection,
+                model.createProperty(HydraListPage.NS, "member"),
+                (org.apache.jena.rdf.model.RDFNode) null)
+            .toList()) {
+      if (statement.getObject().isResource()) {
+        members.add(statement.getObject().asResource());
+      }
+    }
+    return members;
+  }
+
+  /**
+   * Applies the captured emission order to the members list of a list-page view (emission B1): a
+   * stable rank sort that gives the listed members their captured prefix ranks and leaves every
+   * unlisted member in its existing relative order — the same contract as the collection handler's
+   * HTML list, without introducing a new baseline sort, so the fallback output stays byte-identical
+   * whenever the order is empty. The view's {@code members} is the {@code List<Map<String,
+   * String>>} that {@link HtmlView#of} builds for a list page.
+   */
+  @SuppressWarnings("unchecked")
+  private static List<Map<String, String>> applyMemberOrder(
+      Object members, List<String> memberOrder) {
+    List<Map<String, String>> ordered = new ArrayList<>((List<Map<String, String>>) members);
+    Map<String, Integer> ranks = new LinkedHashMap<>();
+    for (int index = 0; index < memberOrder.size(); index++) {
+      ranks.putIfAbsent(memberOrder.get(index), index);
+    }
+    ordered.sort(
+        Comparator.comparingInt(entry -> ranks.getOrDefault(entry.get("uri"), Integer.MAX_VALUE)));
+    return ordered;
   }
 
   /**

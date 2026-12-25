@@ -180,10 +180,16 @@ public class SparqlEndpointRepository implements ResourceRepository {
     List<String> queries = sparqlQueryCatalog.lookupQueries(spResource, profile);
     QuerySolutionMap bindings = bindingsOf(spResource);
 
+    // Feature 099 (ADR 0127), extended by emission B1 (design analysis "Emission order beyond
+    // query collections", §2.1): capture is gated on the opt-in flag, the list profile and the two
+    // list-carrying resource types — query collections and document lists, whose shipped list page
+    // queries emit one hydra:member triple per member. Every other profile and resource type keeps
+    // the plain path.
     boolean capture =
         emissionOrderEnabled
             && ListQueries.LIST_PROFILE.equals(profile.name())
-            && "collection".equals(spResource.resourceType());
+            && ("collection".equals(spResource.resourceType())
+                || "document".equals(spResource.resourceType()));
     Graph graph;
     if (capture) {
       ConstructionCapture captured =

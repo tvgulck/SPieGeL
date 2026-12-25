@@ -6,6 +6,8 @@
 
 ---
 
+**Amended by emission B1 (2026-12-25, design analysis §2.1 / ADR 0127).** Emission B1 widened this feature beyond its original query-collection scope: the capture gate in `SparqlEndpointRepository` now also admits `resourceType == "document"` on the `list` profile, and `DocumentEndpointHandler` applies the captured order through the same `CollectionEndpointHandler.memberOrderOf` intersection seam to the document-list HTML member list and the framed JSON-LD member array. The Goals, Non-Goals, Stories, Acceptance Criteria and Product Choices below describe feature 099 **as originally built (query collections only)**; the following original statements are superseded by B1 for document lists and must not be read as current: the Goals bullets restricting capture to `resourceType == "collection"` and keeping document lists out of scope; the Non-Goals bullet on emission-ordered document lists; Story 2 ("Only query collections are captured") with AC-2.1 and AC-2.3; Story 5's "only at the query-collection call site" title with AC-5.2; the Technical Design note that `DocumentEndpointHandler` is "deliberately not edited"; and Product Choices 3 (scope) and 6 (suffixes). The two HTML paths do not share one baseline: query-collection HTML keeps its existing deterministic URI-sort baseline with a stable captured prefix, while document-list HTML keeps its pre-existing `HtmlView`/Jena iteration baseline with no new baseline sort (stable captured prefix), so absent/empty-carrier output stays byte-identical; framed JSON-LD keeps model-iteration suffix order on both paths; other formats and descriptions are unchanged. This is a deliberate B1 reading, not a claim that all HTML paths already had the same baseline — the per-path baseline/suffix matrix is recorded in [ADR 0127](../../adr/0127-verified-emission-order-for-query-collections.md) and the [design analysis](../../analysis/05-architecture/emission-order-beyond-query-collections-design.md), which also carry the B1 evidence. Subject-bound collections, other RDF serialisations, embedded islands and a per-endpoint catalogue (design analysis §2.2–§2.5) remain unbuilt; the opt-in default `false` and the per-source verification gate are unchanged.
+
 ## Problem Statement
 
 Spec 087 AC-2.4 asks for query-emission order in the HTML list and JSON-LD member array. Hash-backed graphs and Jena models do not retain that order, so feature 087 explicitly left an open cell rather than replacing deterministic IRI/URI order with hash order. [ADR 0127](../../adr/0127-verified-emission-order-for-query-collections.md) now supplies the missing carriage and rendering mechanism under a settled product choice: **opt in per data source only after verification, default `false`; no best-effort mode**.
@@ -15,10 +17,10 @@ SPARQL `CONSTRUCT` remains unordered. The feature transports and applies an obse
 ## Goals
 
 - Capture named `hydra:member` IRIs in response order only when a verified SPARQL data source sets `emission-order: true`.
-- Restrict capture structurally to the `list` profile with `resourceType == "collection"`.
+- Restrict capture structurally to the `list` profile with `resourceType == "collection"`. *(Amended 2026-12-25, emission B1: the gate now also admits `resourceType == "document"` on the `list` profile — see the amendment note above.)*
 - Carry order explicitly in `ListPageGraph.memberOrder`, through the description cache, without changing the delegate graph or running a query twice.
 - Render the captured prefix in query-collection HTML and framed JSON-LD, intersected with actual named page members.
-- Preserve existing suffix and fallback behaviour, and keep document lists, subject-bound collections, other RDF formats and embedded islands out of scope.
+- Preserve existing suffix and fallback behaviour, and keep document lists, subject-bound collections, other RDF formats and embedded islands out of scope. *(Amended 2026-12-25, emission B1: document lists are no longer out of scope — they joined the capture gate and gained the consumer seam; subject-bound collections, other RDF formats and embedded islands remain out of scope. See the amendment note above.)*
 - Drop the carrier through the existing over-ceiling plain-graph rebuild and fall back safely.
 - Require per-source verification evidence before an operator enables the flag.
 
@@ -26,7 +28,7 @@ SPARQL `CONSTRUCT` remains unordered. The feature transports and applies an obse
 
 - Best-effort emission order on an unverified source.
 - An endpoint-level flag, handler access to Spring configuration, or repository access to bootstrap configuration.
-- Emission-ordered document lists or subject-bound collections.
+- Emission-ordered document lists or subject-bound collections. *(Amended 2026-12-25, emission B1: emission-ordered document lists are now built (design analysis §2.1); subject-bound collections remain a non-goal. See the amendment note above.)*
 - A general insertion-ordered graph replacement or a claim that SPARQL `CONSTRUCT` preserves `ORDER BY`.
 - Preserving a truncated carrier over the description ceiling.
 - Changing paging, filtering, sorting, the filter/sort form, cache keys, entity tags or query text.
@@ -44,15 +46,15 @@ SPARQL `CONSTRUCT` remains unordered. The feature transports and applies an obse
 - [ ] **AC-1.2** `emission-order: true` on a non-SPARQL source fails configuration validation; compatibility constructors default to false.
 - [ ] **AC-1.3** The handler needs no flag access and offers no runtime best-effort mode.
 
-### Story 2: Only query collections are captured
+### Story 2: Only query collections are captured *(amended 2026-12-25, emission B1: document lists are now captured too — see note above)*
 
 **As a** maintainer protecting existing endpoint behaviour
 **I want** a structural capture gate
-**So that** document lists and subject-bound collections never enter the new path
+**So that** document lists and subject-bound collections never enter the new path *(amended 2026-12-25, emission B1: document lists now enter the capture path; subject-bound collections still do not — see note above)*
 
-- [ ] **AC-2.1** Capture requires all three: enabled flag, `list` profile and `resourceType == "collection"`.
+- [ ] **AC-2.1** Capture requires all three: enabled flag, `list` profile and `resourceType == "collection"`. *(Amended 2026-12-25, emission B1: the resource-type condition is now `resourceType ∈ {"collection", "document"}` — see note above.)*
 - [ ] **AC-2.2** Each existing `CONSTRUCT` executes once through the existing HTTP transport and is drained once; named member IRIs are deduplicated at first occurrence and blank nodes/literals are excluded.
-- [ ] **AC-2.3** Document lists, subject-bound collections, other repository kinds and SPARQL query/search ports retain their existing paths.
+- [ ] **AC-2.3** Document lists, subject-bound collections, other repository kinds and SPARQL query/search ports retain their existing paths. *(Amended 2026-12-25, emission B1: document lists no longer retain the plain path when capture is enabled — they are captured on the `list` profile; subject-bound collections, other repository kinds and the query/search ports still retain their existing paths. See note above.)*
 
 ### Story 3: Order survives caching but not the ceiling rebuild
 
@@ -74,14 +76,14 @@ SPARQL `CONSTRUCT` remains unordered. The feature transports and applies an obse
 - [ ] **AC-4.2** Listed members form the prefix in captured order; unlisted members keep the existing URI order through a stable sort.
 - [ ] **AC-4.3** An absent carrier, an empty carrier or a carrier with no actual named members preserves the previous HTML output.
 
-### Story 5: Framed JSON-LD applies the same prefix only at the query-collection call site
+### Story 5: Framed JSON-LD applies the same prefix only at the query-collection call site *(amended 2026-12-25, emission B1: the document-list call site now also applies it — see note above)*
 
 **As an** RDF client
 **I want** the framed member array in the same verified order
-**So that** HTML and JSON-LD present the same list sequence
+**So that** HTML and JSON-LD present the same captured prefix (amended 2026-12-25, emission B1: their suffix baselines deliberately remain path-specific)
 
 - [ ] **AC-5.1** The four-argument `FramedJsonLdWriter.write` applies the captured prefix; unlisted and blank-node members keep existing model-iteration order in the suffix.
-- [ ] **AC-5.2** The three-argument writer and every subject-bound/document call site retain their previous output.
+- [ ] **AC-5.2** The three-argument writer and every subject-bound/document call site retain their previous output. *(Amended 2026-12-25, emission B1: the document-list call site now uses the four-argument writer with the captured order; document descriptions pass the empty list and stay byte-identical, and subject-bound call sites retain the previous output. See note above.)*
 - [ ] **AC-5.3** JSON-LD fallback is described as previous model-iteration behaviour, not as a meaningful order guarantee.
 
 ### Story 6: Verification evidence is explicit and bounded
@@ -111,7 +113,7 @@ SPARQL `CONSTRUCT` remains unordered. The feature transports and applies an obse
 | `docs/adr/0127-…`, this spec, `mkdocs.yml`, `docs/adr/README.md` | Decision and navigation landing |
 | `docs/adr/0115-…`, `docs/specs/087-…` | Amend AC-2.4 from open cell to verified opt-in implementation |
 
-`DocumentEndpointHandler`, `DatasetDescriptionHandler`, `HtmlEmbed`, `GetResourceService.capAtCeiling`, the other repository implementations and non-JSON-LD formats are deliberately not edited.
+`DocumentEndpointHandler`, `DatasetDescriptionHandler`, `HtmlEmbed`, `GetResourceService.capAtCeiling`, the other repository implementations and non-JSON-LD formats are deliberately not edited. *(Amended 2026-12-25, emission B1: `DocumentEndpointHandler` is now edited to consume the captured order on document lists; the others remain unedited. See note above.)*
 
 ## Test Strategy
 
@@ -126,10 +128,10 @@ SPARQL `CONSTRUCT` remains unordered. The feature transports and applies an obse
 
 1. **Granularity:** per data source, not per endpoint.
 2. **Default:** false/unverified; no best-effort mode.
-3. **Scope:** query collections only; document lists and subject-bound collections excluded structurally.
+3. **Scope:** query collections only; document lists and subject-bound collections excluded structurally. *(Amended 2026-12-25, emission B1: scope now includes document lists; subject-bound collections remain excluded. See note above.)*
 4. **Carriage:** explicit `ListPageGraph.memberOrder`, not graph iteration order.
 5. **Ceiling:** existing carrier-dropping fallback, not a truncated-order contract.
-6. **Suffixes:** existing URI order for HTML and existing model-iteration order for framed JSON-LD; no new suffix sort.
+6. **Suffixes:** existing URI order for HTML and existing model-iteration order for framed JSON-LD; no new suffix sort. *(Amended 2026-12-25, emission B1: the existing URI-order baseline is the query-collection HTML path only; document-list HTML keeps its pre-existing `HtmlView`/Jena iteration baseline with no new baseline sort, and framed JSON-LD keeps model-iteration suffix order on both paths — see the per-path matrix in the amendment note above.)*
 7. **Verification:** required per source and repeated after relevant software/query/deployment changes.
 
 ## Implementation Note
