@@ -131,15 +131,28 @@ class SparqlEndpointRepositoryTest {
     return URI.create("http://127.0.0.1:" + emissionOrderServer.getAddress().getPort() + "/sparql");
   }
 
+  /**
+   * The list-contract variables every genuine list request carries (ADR 0015, decision 3): the list
+   * URI as {@code collection}, the 1-based {@code page} and the {@code pageSize}, exactly as the
+   * web handlers set them. The shared bare {@code _inverse} overview carries exactly these three —
+   * no {@code property} or {@code inverse} variable.
+   */
+  private static Map<String, String> listVariables() {
+    return Map.of("collection", COLLECTION, "page", "1", "pageSize", "100");
+  }
+
   private static Graph findGraph(
-      SparqlEndpointRepository repository, String resourceType, String profile) {
+      SparqlEndpointRepository repository,
+      String resourceType,
+      String profile,
+      Map<String, String> variables) {
     SpResource resource =
         new SpResource(
             "https://data.example.org",
             "/collection",
             "emissions",
             resourceType,
-            Map.of("collection", COLLECTION),
+            variables,
             "example:/collection");
     return repository
         .findByResource(UserContext.of("test", Set.of()), resource, new Profile(profile))
@@ -764,7 +777,7 @@ class SparqlEndpointRepositoryTest {
     SparqlEndpointRepository repository =
         emissionOrderRepository(endpoint, catalogReturningConstructQuery(), true);
 
-    Graph graph = findGraph(repository, "collection", ListQueries.LIST_PROFILE);
+    Graph graph = findGraph(repository, "collection", ListQueries.LIST_PROFILE, listVariables());
 
     assertThat(graph).isInstanceOf(ListPageGraph.class);
     ListPageGraph listPage = (ListPageGraph) graph;
@@ -778,14 +791,29 @@ class SparqlEndpointRepositoryTest {
   @Test
   void documentListIsCapturedWhenEmissionOrderIsEnabled() throws Exception {
     // Emission B1 (design analysis §2.1): the gate widens to resourceType "document" on the list
-    // profile, so a document list is captured exactly like a query collection — same single drain,
-    // same deduplication at first occurrence, same exclusion of blank nodes and literals.
+    // profile, so a genuine document list — one that carries the list-contract variables
+    // collection, page and pageSize, here next to the property of a _property list — is captured
+    // exactly like a query collection: same single drain, same deduplication at first occurrence,
+    // same exclusion of blank nodes and literals.
     AtomicInteger requests = new AtomicInteger();
     URI endpoint = startEmissionOrderServer(requests, List.of(ORDERED_TURTLE_RESPONSE));
     SparqlEndpointRepository repository =
         emissionOrderRepository(endpoint, catalogReturningConstructQuery(), true);
 
-    Graph graph = findGraph(repository, "document", ListQueries.LIST_PROFILE);
+    Graph graph =
+        findGraph(
+            repository,
+            "document",
+            ListQueries.LIST_PROFILE,
+            Map.of(
+                "property",
+                EX + "element",
+                "collection",
+                COLLECTION,
+                "page",
+                "1",
+                "pageSize",
+                "100"));
 
     assertThat(graph).isInstanceOf(ListPageGraph.class);
     ListPageGraph listPage = (ListPageGraph) graph;
@@ -796,15 +824,109 @@ class SparqlEndpointRepositoryTest {
   }
 
   @Test
-  void documentDescriptionStaysOnThePlainGraphPathWhenCaptureIsEnabled() throws IOException {
-    // Preservation pin: the widened gate still requires the list profile, so a document description
-    // (any other profile) keeps the existing plain-graph path even when capture is enabled.
+  void bareInverseOverviewListRequestStillCaptures() throws Exception {
+    // Preservation pin for the shared inverse-overview case: a bare _inverse overview is a genuine
+    // list request — the document handler sets collection, page and pageSize but no property or
+    // inverse variable — so it keeps capturing under the tightened gate, exactly like the property
+    // list above.
     AtomicInteger requests = new AtomicInteger();
     URI endpoint = startEmissionOrderServer(requests, List.of(ORDERED_TURTLE_RESPONSE));
     SparqlEndpointRepository repository =
         emissionOrderRepository(endpoint, catalogReturningConstructQuery(), true);
 
-    Graph graph = findGraph(repository, "document", "describe");
+    Graph graph = findGraph(repository, "document", ListQueries.LIST_PROFILE, listVariables());
+
+    assertThat(graph).isInstanceOf(ListPageGraph.class);
+    ListPageGraph listPage = (ListPageGraph) graph;
+    assertThat(listPage.memberOrder()).containsExactly(EX + "c", EX + "a", EX + "b");
+    assertThat(requests).hasValue(1);
+  }
+
+  @Test
+  void listNamedDocumentDescriptionWithoutListContractVariablesStaysOnThePlainGraphPath()
+      throws IOException {
+    // Emission B1 gate regression, red-first: a non-list document description negotiated or forced
+    // onto the list profile carries description variables (describes, document, path variables),
+    // not the list-contract variables collection/page/pageSize, so it must stay on the plain path
+    // even when capture is enabled. Before the gate required the list-contract variables, the list
+    // profile plus resourceType "document" was enough to capture — this test was red.
+    AtomicInteger requests = new AtomicInteger();
+    URI endpoint = startEmissionOrderServer(requests, List.of(ORDERED_TURTLE_RESPONSE));
+    SparqlEndpointRepository repository =
+        emissionOrderRepository(endpoint, catalogReturningConstructQuery(), true);
+
+    Graph graph =
+        findGraph(
+            repository,
+            "document",
+            ListQueries.LIST_PROFILE,
+            Map.of(
+                "describes", "resource",
+                "document", "https://data.example.org/doc/stof/benzeen"));
+
+    assertThat(graph).isNotInstanceOf(ListPageGraph.class);
+    assertThat(graph.size()).isEqualTo(8L);
+    assertThat(requests).hasValue(1);
+  }
+
+  @Test
+  void listNamedCollectionDescriptionWithoutListContractVariablesStaysOnThePlainGraphPath()
+      throws IOException {
+    // Emission B1 gate regression, red-first: the same hole existed for resourceType "collection" —
+    // a subject-bound collection description forced onto the list profile captured before the gate
+    // required the list-contract variables.
+    AtomicInteger requests = new AtomicInteger();
+    URI endpoint = startEmissionOrderServer(requests, List.of(ORDERED_TURTLE_RESPONSE));
+    SparqlEndpointRepository repository =
+        emissionOrderRepository(endpoint, catalogReturningConstructQuery(), true);
+
+    Graph graph =
+        findGraph(
+            repository, "collection", ListQueries.LIST_PROFILE, Map.of("describes", "resource"));
+
+    assertThat(graph).isNotInstanceOf(ListPageGraph.class);
+    assertThat(graph.size()).isEqualTo(8L);
+    assertThat(requests).hasValue(1);
+  }
+
+  @Test
+  void listProfileMissingAnyOneListContractVariableStaysOnThePlainGraphPath() throws IOException {
+    // Emission B1 gate regression, red-first: collection, page and pageSize are each load-bearing.
+    // With any one of them absent, or the whole variables map absent, the request is not a genuine
+    // list request and stays on the plain path. The old gate captured every one of these variants.
+    AtomicInteger requests = new AtomicInteger();
+    URI endpoint = startEmissionOrderServer(requests, List.of(ORDERED_TURTLE_RESPONSE));
+    SparqlEndpointRepository repository =
+        emissionOrderRepository(endpoint, catalogReturningConstructQuery(), true);
+
+    List<Map<String, String>> incomplete =
+        List.of(
+            Map.of("page", "1", "pageSize", "100"),
+            Map.of("collection", COLLECTION, "pageSize", "100"),
+            Map.of("collection", COLLECTION, "page", "1"));
+    for (Map<String, String> variables : incomplete) {
+      Graph graph = findGraph(repository, "document", ListQueries.LIST_PROFILE, variables);
+      assertThat(graph).isNotInstanceOf(ListPageGraph.class);
+      assertThat(graph.size()).isEqualTo(8L);
+    }
+    Graph noVariables = findGraph(repository, "document", ListQueries.LIST_PROFILE, null);
+    assertThat(noVariables).isNotInstanceOf(ListPageGraph.class);
+
+    assertThat(requests).hasValue(incomplete.size() + 1);
+  }
+
+  @Test
+  void documentDescriptionStaysOnThePlainGraphPathWhenCaptureIsEnabled() throws IOException {
+    // Preservation pin: the gate still requires the list profile, so a document description (any
+    // other profile) keeps the existing plain-graph path even when capture is enabled — here with
+    // the list-contract variables present, so the profile is the only condition that keeps it
+    // plain.
+    AtomicInteger requests = new AtomicInteger();
+    URI endpoint = startEmissionOrderServer(requests, List.of(ORDERED_TURTLE_RESPONSE));
+    SparqlEndpointRepository repository =
+        emissionOrderRepository(endpoint, catalogReturningConstructQuery(), true);
+
+    Graph graph = findGraph(repository, "document", "describe", listVariables());
 
     assertThat(graph).isNotInstanceOf(ListPageGraph.class);
     assertThat(graph.size()).isEqualTo(8L);
@@ -813,14 +935,15 @@ class SparqlEndpointRepositoryTest {
 
   @Test
   void documentListStaysOnThePlainGraphPathWhenEmissionOrderIsDisabled() throws IOException {
-    // Preservation pin: the widened gate still requires the opt-in flag, so a document list on a
-    // source with emission-order false (or absent) keeps the existing plain-graph path.
+    // Preservation pin: the gate still requires the opt-in flag, so a genuine document list (list
+    // profile, list-contract variables present) on a source with emission-order false (or absent)
+    // keeps the existing plain-graph path — the flag is the only condition that keeps it plain.
     AtomicInteger requests = new AtomicInteger();
     URI endpoint = startEmissionOrderServer(requests, List.of(ORDERED_TURTLE_RESPONSE));
     SparqlEndpointRepository repository =
         emissionOrderRepository(endpoint, catalogReturningConstructQuery(), false);
 
-    Graph graph = findGraph(repository, "document", ListQueries.LIST_PROFILE);
+    Graph graph = findGraph(repository, "document", ListQueries.LIST_PROFILE, listVariables());
 
     assertThat(graph).isNotInstanceOf(ListPageGraph.class);
     assertThat(graph.size()).isEqualTo(8L);
@@ -831,13 +954,15 @@ class SparqlEndpointRepositoryTest {
   void anotherResourceTypeStaysOnThePlainGraphPathOnTheListProfile() throws IOException {
     // Negative pin: the gate names exactly the two list-carrying resource types. No other
     // production resource type exists today; a synthetic one must stay on the plain path even on
-    // the list profile with capture enabled, so the gate cannot silently widen to every type.
+    // the list profile with capture enabled and the list-contract variables present, so the gate
+    // cannot silently widen to every type — the resource type is the only condition keeping it
+    // plain.
     AtomicInteger requests = new AtomicInteger();
     URI endpoint = startEmissionOrderServer(requests, List.of(ORDERED_TURTLE_RESPONSE));
     SparqlEndpointRepository repository =
         emissionOrderRepository(endpoint, catalogReturningConstructQuery(), true);
 
-    Graph graph = findGraph(repository, "dataset", ListQueries.LIST_PROFILE);
+    Graph graph = findGraph(repository, "dataset", ListQueries.LIST_PROFILE, listVariables());
 
     assertThat(graph).isNotInstanceOf(ListPageGraph.class);
     assertThat(graph.size()).isEqualTo(8L);
@@ -846,12 +971,15 @@ class SparqlEndpointRepositoryTest {
 
   @Test
   void subjectBoundCollectionStaysOnThePlainGraphPathWhenCaptureIsEnabled() throws IOException {
+    // Preservation pin: a query collection on any profile other than list keeps the plain path even
+    // when capture is enabled and the list-contract variables are present — the profile is the only
+    // condition that keeps it plain.
     AtomicInteger requests = new AtomicInteger();
     URI endpoint = startEmissionOrderServer(requests, List.of(ORDERED_TURTLE_RESPONSE));
     SparqlEndpointRepository repository =
         emissionOrderRepository(endpoint, catalogReturningConstructQuery(), true);
 
-    Graph graph = findGraph(repository, "collection", "describe");
+    Graph graph = findGraph(repository, "collection", "describe", listVariables());
 
     assertThat(graph).isNotInstanceOf(ListPageGraph.class);
     assertThat(graph.size()).isEqualTo(8L);
@@ -872,7 +1000,7 @@ class SparqlEndpointRepositoryTest {
             emissionOrderRepository(endpoint, catalog, false));
 
     for (SparqlEndpointRepository repository : repositories) {
-      Graph graph = findGraph(repository, "collection", ListQueries.LIST_PROFILE);
+      Graph graph = findGraph(repository, "collection", ListQueries.LIST_PROFILE, listVariables());
       assertThat(graph).isNotInstanceOf(ListPageGraph.class);
       assertThat(graph.size()).isEqualTo(8L);
     }
@@ -888,7 +1016,7 @@ class SparqlEndpointRepositoryTest {
     QueryCatalog twoQueries = (resource, profile) -> List.of(CONSTRUCT_QUERY, CONSTRUCT_QUERY);
     SparqlEndpointRepository repository = emissionOrderRepository(endpoint, twoQueries, true);
 
-    Graph graph = findGraph(repository, "collection", ListQueries.LIST_PROFILE);
+    Graph graph = findGraph(repository, "collection", ListQueries.LIST_PROFILE, listVariables());
 
     assertThat(graph).isInstanceOf(ListPageGraph.class);
     assertThat(((ListPageGraph) graph).memberOrder())

@@ -69,7 +69,9 @@ import org.springframework.test.web.servlet.request.RequestPostProcessor;
  * the consumer seam of {@link DocumentEndpointHandler}: the captured order, intersected with the
  * actual named page members, orders the HTML member list and the framed JSON-LD member array, while
  * an absent or empty carrier, the over-ceiling rebuild and the description path keep the previous
- * output byte-identical (modulo fresh blank-node labels).
+ * output equal under the comparison's two normalisations — fresh view blank-node labels and
+ * top-level {@code @graph} subject order. That comparison is canonicalised, not raw byte identity,
+ * and the {@code hydra:member} arrays themselves are deliberately left uncanonicalised.
  *
  * <p>The test double is the same stub-use-case pattern as the feature 099 tests of {@link
  * QueryCollectionFilterSortIntegrationTest}: a plain delegate graph gives the observed baseline,
@@ -536,7 +538,8 @@ class DocumentListEmissionOrderIntegrationTest {
   @Test
   void anAbsentOrEmptyCarrierKeepsTheUngatedOutput() throws Exception {
     // Preservation pin: passed pre-fix and must remain green. Plain and empty-carrier graphs are
-    // compared through both candidate formats modulo fresh view blank-node labels.
+    // compared through both candidate formats modulo the two normalisations — fresh view blank-node
+    // labels and top-level @graph subject order; the hydra:member arrays are never canonicalised.
     Graph delegate = pageGraph(namedMembers(MEMBER_A, MEMBER_B));
     listGraphOverride.set(delegate);
     MvcResult plainHtml = getHtml(LIST_URL);

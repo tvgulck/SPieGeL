@@ -47,8 +47,9 @@ class ConfigurationValidatorEmissionOrderTest {
 
   @Test
   void documentListProfileRemainsValid() {
-    // PIN: document lists legitimately use the list profile and stay outside emission-order
-    // capture.
+    // PIN: document lists legitimately use the list profile. Since emission B1 (aca3926) they are
+    // inside the emission-order capture gate when emission-order is enabled on the source; this
+    // test pins only that the list profile itself remains valid for a document endpoint.
     assertThat(validate(document(listProfile()))).isEmpty();
   }
 

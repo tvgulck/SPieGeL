@@ -181,15 +181,19 @@ public class SparqlEndpointRepository implements ResourceRepository {
     QuerySolutionMap bindings = bindingsOf(spResource);
 
     // Feature 099 (ADR 0127), extended by emission B1 (design analysis "Emission order beyond
-    // query collections", §2.1): capture is gated on the opt-in flag, the list profile and the two
+    // query collections", §2.1): capture is gated on the opt-in flag, the list profile, the two
     // list-carrying resource types — query collections and document lists, whose shipped list page
-    // queries emit one hydra:member triple per member. Every other profile and resource type keeps
-    // the plain path.
+    // queries emit one hydra:member triple per member — and the actual list-contract variables:
+    // collection, page and pageSize must all be present, as the web handlers set them for a genuine
+    // list request and the start-up validator reserves them against path-variable collisions. A
+    // non-list description negotiated or forced onto the list profile carries none of them and
+    // keeps the plain path, as does every other profile and resource type.
     boolean capture =
         emissionOrderEnabled
             && ListQueries.LIST_PROFILE.equals(profile.name())
             && ("collection".equals(spResource.resourceType())
-                || "document".equals(spResource.resourceType()));
+                || "document".equals(spResource.resourceType()))
+            && carriesListContract(spResource);
     Graph graph;
     if (capture) {
       ConstructionCapture captured =
@@ -201,6 +205,22 @@ public class SparqlEndpointRepository implements ResourceRepository {
       graph = mapper.toRdfGraph(model);
     }
     return graph.size() > 0 ? Optional.of(graph) : Optional.empty();
+  }
+
+  /**
+   * Whether the resource carries the actual list-contract variables — {@code collection}, {@code
+   * page} and {@code pageSize} (ADR 0015, decision 3) — all three of them. The web handlers set
+   * them for every genuine list request, including the shared bare {@code _inverse} overview, and
+   * the start-up validator reserves the names against path-variable collisions, so their presence
+   * separates a real list request from a non-list description negotiated or forced onto the list
+   * profile.
+   */
+  private static boolean carriesListContract(SpResource spResource) {
+    Map<String, String> variables =
+        spResource.variables() != null ? spResource.variables() : Map.of();
+    return variables.containsKey(ListQueries.COLLECTION_VARIABLE)
+        && variables.containsKey(ListQueries.PAGE_VARIABLE)
+        && variables.containsKey(ListQueries.PAGE_SIZE_VARIABLE);
   }
 
   /**
