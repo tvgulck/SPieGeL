@@ -562,6 +562,18 @@ public class ApplicationConfig {
         : tenant.endpoints();
   }
 
+  /**
+   * The endpoint's resource-URI resolver (ADR 0121, feature 093); absent means path-template. The
+   * validator refuses unknown names at start-up, so the valueOf here cannot fail on a validated
+   * configuration.
+   */
+  private static EndpointConfiguration.Resolver resolverOf(EndpointProperties endpoint) {
+    return endpoint.resolver() == null
+        ? EndpointConfiguration.Resolver.PATH_TEMPLATE
+        : EndpointConfiguration.Resolver.valueOf(
+            endpoint.resolver().trim().toUpperCase(java.util.Locale.ROOT).replace('-', '_'));
+  }
+
   private static EndpointConfiguration toEndpointConfiguration(EndpointProperties endpoint) {
     // ADR 0032, decision 4: an endpoint without profiles serves "default"; with one profile that
     // one is the default; with several, default-profile is required (the validator refuses the
@@ -589,7 +601,9 @@ public class ApplicationConfig {
         endpoint.dataSource(),
         endpoint.query(),
         endpoint.describes() != null ? endpoint.describes() : "resource",
-        filterSortOf(endpoint));
+        filterSortOf(endpoint),
+        resolverOf(endpoint),
+        endpoint.accept());
   }
 
   /**

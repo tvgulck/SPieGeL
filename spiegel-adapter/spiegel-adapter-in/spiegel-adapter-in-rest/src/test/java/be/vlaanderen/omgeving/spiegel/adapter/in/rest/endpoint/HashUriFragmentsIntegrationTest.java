@@ -115,6 +115,8 @@ class HashUriFragmentsIntegrationTest {
                       null,
                       null,
                       EndpointConfiguration.DESCRIBES_DOCUMENT_AND_FRAGMENTS,
+                      null,
+                      null,
                       null),
                   // The default mode next to it: one resource, unchanged.
                   new EndpointConfiguration(

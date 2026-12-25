@@ -92,7 +92,9 @@ class ApplicationConfigFilterSortTest {
         null,
         QUERY,
         null,
-        filterSort);
+        filterSort,
+        null,
+        null);
   }
 
   @Test

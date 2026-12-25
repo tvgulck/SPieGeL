@@ -141,6 +141,8 @@ class ClientUriValidationIntegrationTest {
                       null,
                       QUERY,
                       EndpointConfiguration.DESCRIBES_RESOURCE,
+                      null,
+                      null,
                       null),
                   // A misconfigured resource template (trusted configuration mistake): the
                   // template itself holds a character that is not valid in a URI.

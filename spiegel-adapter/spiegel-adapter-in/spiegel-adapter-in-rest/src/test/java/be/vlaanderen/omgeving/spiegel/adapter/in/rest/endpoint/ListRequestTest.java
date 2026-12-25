@@ -41,7 +41,9 @@ class ListRequestTest {
         null,
         QUERY,
         EndpointConfiguration.DESCRIBES_RESOURCE,
-        filterSort);
+        filterSort,
+        null,
+        null);
   }
 
   private static FilterSortConfiguration filterSort() {

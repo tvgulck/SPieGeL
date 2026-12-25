@@ -33,6 +33,8 @@ public class ConfigurationValidator {
           null,
           null,
           null,
+          null,
+          null,
           null);
 
   public static final EndpointProperties DEFAULT_DOCUMENT =
@@ -47,16 +49,19 @@ public class ConfigurationValidator {
           null,
           null,
           null,
+          null,
+          null,
           null);
 
   /** The default SPARQL endpoint of a tenant that configures none (ADR 0031, decision 13). */
   public static final EndpointProperties DEFAULT_SPARQL =
       new EndpointProperties(
-          Kind.SPARQL, "/sparql", null, null, null, null, null, null, null, null, null);
+          Kind.SPARQL, "/sparql", null, null, null, null, null, null, null, null, null, null, null);
 
   /** The default front page of a tenant that configures none (ADR 0031, decision 13). */
   public static final EndpointProperties DEFAULT_PAGE =
-      new EndpointProperties(Kind.PAGE, "/", null, null, null, null, null, null, null, null, null);
+      new EndpointProperties(
+          Kind.PAGE, "/", null, null, null, null, null, null, null, null, null, null, null);
 
   public ConfigurationValidator(SpiegelProperties properties) {
     List<String> violations = validate(properties);
@@ -613,6 +618,7 @@ public class ConfigurationValidator {
       violations.add(ep + "only a collection endpoint takes a query (FR-EP-06)");
     }
     validateFilterSort(ep, endpoint, violations);
+    validateResolver(ep, endpoint, violations);
     if (endpoint.kind() == Kind.REDIRECT) {
       if (endpoint.location() == null || endpoint.location().isBlank()) {
         violations.add(ep + "a redirect endpoint requires a location template");
@@ -633,7 +639,11 @@ public class ConfigurationValidator {
           endpoint.kind() == Kind.COLLECTION
               && endpoint.query() != null
               && !endpoint.query().isBlank();
-      if (!queryCollection && (endpoint.resource() == null || endpoint.resource().isBlank())) {
+      // ADR 0121 (feature 093): a uri-parameter endpoint takes the resource URI from the request,
+      // so it needs no resource URI template.
+      if (!queryCollection
+          && !usesUriParameter(endpoint)
+          && (endpoint.resource() == null || endpoint.resource().isBlank())) {
         violations.add(ep + "a " + kindName + " endpoint requires a resource URI template");
       } else if (endpoint.resource() != null && !endpoint.resource().isBlank()) {
         checkTemplateVariables(ep + "resource", endpoint.resource(), pathVariables, violations);
@@ -1036,5 +1046,82 @@ public class ConfigurationValidator {
       from = close + 1;
     }
     return names;
+  }
+
+  /**
+   * Validates the resource-URI resolver of an endpoint (ADR 0121, feature 093, AC-8.1-8.3). The
+   * resolver is valid only on document and collection endpoints; {@code uri-parameter} requires a
+   * fixed path without variables and a non-empty {@code accept} allowlist of absolute http(s) URIs
+   * with a host; {@code accept} on any other resolver is refused. {@code data-lookup} is refused
+   * for now: it follows in ADR 0121's phase 2, and refusing it now prevents a configuration that
+   * would silently do nothing. The http-only-when-the-tenant-base-is-http rule of ADR 0121 decision
+   * 3 is enforced by the resolver at request time, where the tenant base is known.
+   */
+  private static void validateResolver(
+      String ep, EndpointProperties endpoint, List<String> violations) {
+    String resolver = endpoint.resolver();
+    java.util.List<String> accept = endpoint.accept();
+    boolean hasAccept = accept != null && !accept.isEmpty();
+    if (resolver == null || resolver.isBlank()) {
+      if (hasAccept) {
+        violations.add(ep + "accept requires resolver uri-parameter (ADR 0121)");
+      }
+      return;
+    }
+    String name = resolver.trim().toUpperCase(java.util.Locale.ROOT).replace('-', '_');
+    if (!java.util.Set.of("PATH_TEMPLATE", "URI_PARAMETER", "DATA_LOOKUP").contains(name)) {
+      violations.add(ep + "unknown resolver '" + resolver + "' (ADR 0121, AC-8.1)");
+      return;
+    }
+    if (endpoint.kind() != Kind.DOCUMENT && endpoint.kind() != Kind.COLLECTION) {
+      violations.add(
+          ep + "resolver is only valid on document and collection endpoints (ADR 0121, AC-8.1)");
+      return;
+    }
+    if (name.equals("DATA_LOOKUP")) {
+      violations.add(ep + "resolver data-lookup is not implemented yet (ADR 0121, phase 2)");
+      return;
+    }
+    if (name.equals("URI_PARAMETER")) {
+      if (endpoint.path() != null && endpoint.path().contains("{")) {
+        violations.add(
+            ep + "resolver uri-parameter requires a fixed path without variables (AC-8.2)");
+      }
+      if (!hasAccept) {
+        violations.add(
+            ep + "resolver uri-parameter requires a non-empty accept allowlist (AC-8.2)");
+      } else {
+        for (String prefix : accept) {
+          try {
+            java.net.URI uri = java.net.URI.create(prefix);
+            String scheme = uri.getScheme();
+            if (uri.getHost() == null
+                || scheme == null
+                || !(scheme.equalsIgnoreCase("https") || scheme.equalsIgnoreCase("http"))) {
+              violations.add(
+                  ep
+                      + "accept prefix '"
+                      + prefix
+                      + "' must be an absolute http(s) URI with a host (AC-8.3)");
+            }
+          } catch (IllegalArgumentException e) {
+            violations.add(ep + "accept prefix '" + prefix + "' is not a valid URI (AC-8.3)");
+          }
+        }
+      }
+    } else if (hasAccept) {
+      violations.add(ep + "accept requires resolver uri-parameter (ADR 0121)");
+    }
+  }
+
+  /** Whether the endpoint resolves its resource URI from the {@code uri} parameter (ADR 0121). */
+  private static boolean usesUriParameter(EndpointProperties endpoint) {
+    return endpoint.resolver() != null
+        && endpoint
+            .resolver()
+            .trim()
+            .toUpperCase(java.util.Locale.ROOT)
+            .replace('-', '_')
+            .equals("URI_PARAMETER");
   }
 }

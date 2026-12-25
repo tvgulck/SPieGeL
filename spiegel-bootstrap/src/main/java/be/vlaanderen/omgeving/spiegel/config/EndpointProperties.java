@@ -1,5 +1,6 @@
 package be.vlaanderen.omgeving.spiegel.config;
 
+import java.util.List;
 import java.util.Map;
 
 /**
@@ -38,6 +39,14 @@ import java.util.Map;
  *     endpoint's paged list, bound into the configured query as variables; {@code null} for a
  *     subject-bound collection and for every other kind. Appended at the END of the record, per the
  *     insertion-position rule
+ * @param resolver the resource-URI resolver of a document or collection endpoint (ADR 0121, feature
+ *     093): {@code path-template} (the default when absent), {@code uri-parameter} or {@code
+ *     data-lookup}; may be omitted
+ * @param accept the allowlist of absolute URI prefixes for the {@code uri-parameter} resolver (ADR
+ *     0121, decision 3); required when the resolver is {@code uri-parameter}, empty otherwise
+ *     <p>Insertion position (feature 093): {@code resolver} and {@code accept} are <strong>appended
+ *     after {@code filterSort}</strong> (which feature 087 appended after {@code describes}), so
+ *     every existing positional argument keeps its meaning.
  */
 public record EndpointProperties(
     Kind kind,
@@ -50,7 +59,15 @@ public record EndpointProperties(
     Map<String, ProfileProperties> profiles,
     String query,
     String describes,
-    FilterSortProperties filterSort) {
+    FilterSortProperties filterSort,
+    String resolver,
+    List<String> accept) {
+
+  public EndpointProperties {
+    if (accept == null) {
+      accept = List.of();
+    }
+  }
 
   /** The kinds of endpoints (ADR 0031, decision 2). */
   public enum Kind {

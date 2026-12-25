@@ -95,6 +95,8 @@ class HashUriAndUriPolicyIntegrationTest {
                       null,
                       null,
                       EndpointConfiguration.DESCRIBES_DOCUMENT_AND_FRAGMENTS,
+                      null,
+                      null,
                       null),
                   new EndpointConfiguration(
                       EndpointConfiguration.Kind.DOCUMENT,

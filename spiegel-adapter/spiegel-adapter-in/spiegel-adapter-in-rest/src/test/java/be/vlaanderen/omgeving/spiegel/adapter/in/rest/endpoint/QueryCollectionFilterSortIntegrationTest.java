@@ -191,7 +191,9 @@ class QueryCollectionFilterSortIntegrationTest {
                       null,
                       QUERY,
                       EndpointConfiguration.DESCRIBES_RESOURCE,
-                      FILTER_SORT),
+                      FILTER_SORT,
+                      null,
+                      null),
                   // Feature 042: a query collection without filter-sort, unchanged.
                   new EndpointConfiguration(
                       EndpointConfiguration.Kind.COLLECTION,
@@ -204,6 +206,8 @@ class QueryCollectionFilterSortIntegrationTest {
                       null,
                       QUERY,
                       EndpointConfiguration.DESCRIBES_RESOURCE,
+                      null,
+                      null,
                       null),
                   // Feature 098 (ADR 0126): a query collection with filter-sort but search not
                   // enabled — the form renders without the keyword input, and _search answers 400.
@@ -218,7 +222,9 @@ class QueryCollectionFilterSortIntegrationTest {
                       null,
                       QUERY,
                       EndpointConfiguration.DESCRIBES_RESOURCE,
-                      FILTER_SORT_NOSEARCH),
+                      FILTER_SORT_NOSEARCH,
+                      null,
+                      null),
                   // Feature 022: a subject-bound collection next to it, unchanged.
                   new EndpointConfiguration(
                       EndpointConfiguration.Kind.COLLECTION,

@@ -33,6 +33,12 @@ package be.vlaanderen.omgeving.spiegel.adapter.in.rest.configuration;
  *     endpoint's paged list, bound into the configured query as variables; {@code null} for a
  *     subject-bound collection and for every other kind. Appended at the END of the record, per the
  *     insertion-position rule
+ * @param resolver the resource-URI resolver (ADR 0121, feature 093); {@link Resolver#PATH_TEMPLATE}
+ *     when absent
+ * @param accept the allowlist of absolute URI prefixes for {@link Resolver#URI_PARAMETER}; empty
+ *     otherwise
+ *     <p>Insertion position (feature 093): {@code resolver} and {@code accept} are <strong>appended
+ *     after {@code filterSort}</strong>, so every existing positional argument keeps its meaning.
  */
 public record EndpointConfiguration(
     Kind kind,
@@ -45,7 +51,25 @@ public record EndpointConfiguration(
     String dataSource,
     String query,
     String describes,
-    FilterSortConfiguration filterSort) {
+    FilterSortConfiguration filterSort,
+    Resolver resolver,
+    java.util.List<String> accept) {
+
+  public EndpointConfiguration {
+    if (resolver == null) {
+      resolver = Resolver.PATH_TEMPLATE;
+    }
+    if (accept == null) {
+      accept = java.util.List.of();
+    }
+  }
+
+  /** The resource-URI resolvers (ADR 0121, feature 093); data-lookup follows in phase 2. */
+  public enum Resolver {
+    PATH_TEMPLATE,
+    URI_PARAMETER,
+    DATA_LOOKUP
+  }
 
   /** The default {@code describes} mode: the document describes only the resource. */
   public static final String DESCRIBES_RESOURCE = "resource";
@@ -67,6 +91,8 @@ public record EndpointConfiguration(
         null,
         null,
         DESCRIBES_RESOURCE,
+        null,
+        null,
         null);
   }
 
@@ -90,6 +116,8 @@ public record EndpointConfiguration(
         null,
         null,
         DESCRIBES_RESOURCE,
+        null,
+        null,
         null);
   }
 

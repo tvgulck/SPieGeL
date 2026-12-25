@@ -107,6 +107,8 @@ class ConfigurationValidatorEmissionOrderTest {
         profiles,
         null,
         null,
+        null,
+        null,
         null);
   }
 
@@ -122,6 +124,8 @@ class ConfigurationValidatorEmissionOrderTest {
         null,
         profiles,
         query,
+        null,
+        null,
         null,
         null);
   }

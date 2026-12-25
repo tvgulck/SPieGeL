@@ -163,6 +163,8 @@ class CrossEndpointSuccessorIntegrationTest {
                       null,
                       null,
                       EndpointConfiguration.DESCRIBES_DOCUMENT_AND_FRAGMENTS,
+                      null,
+                      null,
                       null)),
               null,
               List.of(),

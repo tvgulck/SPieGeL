@@ -148,6 +148,8 @@ class InterfaceTextsPhase2IntegrationTest {
                       null,
                       null,
                       EndpointConfiguration.DESCRIBES_DOCUMENT_AND_FRAGMENTS,
+                      null,
+                      null,
                       null)),
               null,
               // One large property, so the document page links to its list and the list page

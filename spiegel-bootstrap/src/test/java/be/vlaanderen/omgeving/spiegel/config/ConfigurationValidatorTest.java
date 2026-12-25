@@ -32,17 +32,17 @@ class ConfigurationValidatorTest {
 
   private static EndpointProperties redirect(String path, String location) {
     return new EndpointProperties(
-        Kind.REDIRECT, path, location, 303, null, null, null, null, null, null, null);
+        Kind.REDIRECT, path, location, 303, null, null, null, null, null, null, null, null, null);
   }
 
   private static EndpointProperties document(String path, String resource) {
     return new EndpointProperties(
-        Kind.DOCUMENT, path, null, null, resource, null, null, null, null, null, null);
+        Kind.DOCUMENT, path, null, null, resource, null, null, null, null, null, null, null, null);
   }
 
   private static EndpointProperties staticEndpoint(String path, String location) {
     return new EndpointProperties(
-        Kind.STATIC, path, location, null, null, null, null, null, null, null, null);
+        Kind.STATIC, path, location, null, null, null, null, null, null, null, null, null, null);
   }
 
   private static TenantProperties tenant(Map<String, EndpointProperties> endpoints) {
@@ -318,6 +318,8 @@ class ConfigurationValidatorTest {
             null,
             null,
             null,
+            null,
+            null,
             null);
     assertThat(ConfigurationValidator.validate(properties(tenant(Map.of("doc", doc)))))
         .anyMatch(v -> v.contains("data source 'missing'") && v.contains("AC-5.7"));
@@ -345,6 +347,8 @@ class ConfigurationValidatorTest {
             null,
             null,
             "{base}/id/{id}",
+            null,
+            null,
             null,
             null,
             null,
@@ -447,6 +451,8 @@ class ConfigurationValidatorTest {
             null,
             null,
             null,
+            null,
+            null,
             null);
     assertThat(ConfigurationValidator.validate(properties(tenant(Map.of("c", collection)))))
         .anyMatch(v -> v.contains("a collection endpoint requires a resource URI template"));
@@ -461,6 +467,8 @@ class ConfigurationValidatorTest {
             null,
             null,
             "{base}/id/{concept}/{id}",
+            null,
+            null,
             null,
             null,
             null,
@@ -487,6 +495,8 @@ class ConfigurationValidatorTest {
             null,
             "CONSTRUCT { ?collection ?p ?o } WHERE { ?s ?p ?o }",
             null,
+            null,
+            null,
             null);
     assertThat(ConfigurationValidator.validate(properties(tenant(Map.of("c", collection)))))
         .isEmpty();
@@ -506,6 +516,8 @@ class ConfigurationValidatorTest {
             null,
             null,
             "CONSTRUCT { ?resource ?p ?o } WHERE { ?resource ?p ?o }",
+            null,
+            null,
             null,
             null);
     assertThat(ConfigurationValidator.validate(properties(tenant(Map.of("doc", document)))))
@@ -530,7 +542,9 @@ class ConfigurationValidatorTest {
         null,
         "CONSTRUCT { ?collection ?p ?o } WHERE { ?s ?p ?o }",
         null,
-        filterSort);
+        filterSort,
+        null,
+        null);
   }
 
   private static FilterSortProperties filterSort(
@@ -581,7 +595,9 @@ class ConfigurationValidatorTest {
             null,
             null,
             filterSort(
-                Map.of("year", new FilterProperties("year", "integer", null)), Map.of(), null));
+                Map.of("year", new FilterProperties("year", "integer", null)), Map.of(), null),
+            null,
+            null);
     assertThat(ConfigurationValidator.validate(properties(tenant(Map.of("doc", document)))))
         .anyMatch(v -> v.contains("filter-sort") && v.contains("AC-5.1"));
   }
@@ -602,7 +618,9 @@ class ConfigurationValidatorTest {
             null,
             null,
             filterSort(
-                Map.of("year", new FilterProperties("year", "integer", null)), Map.of(), null));
+                Map.of("year", new FilterProperties("year", "integer", null)), Map.of(), null),
+            null,
+            null);
     assertThat(ConfigurationValidator.validate(properties(tenant(Map.of("c", collection)))))
         .anyMatch(v -> v.contains("filter-sort") && v.contains("AC-5.1"));
   }
@@ -791,6 +809,8 @@ class ConfigurationValidatorTest {
             null,
             null,
             null,
+            null,
+            null,
             null);
     assertThat(ConfigurationValidator.validate(properties(tenant(Map.of("doc", document)))))
         .anyMatch(v -> v.contains("path variable '{page}'") && v.contains("reserved"));
@@ -862,6 +882,8 @@ class ConfigurationValidatorTest {
             null,
             null,
             null,
+            null,
+            null,
             null);
     assertThat(ConfigurationValidator.validate(properties(tenant(Map.of("doc", document)))))
         .anyMatch(v -> v.contains("path variable '{property}'") && v.contains("list-request"));
@@ -880,6 +902,8 @@ class ConfigurationValidatorTest {
             null,
             null,
             "{base}/id/{inverse}/{id}",
+            null,
+            null,
             null,
             null,
             null,
@@ -923,6 +947,8 @@ class ConfigurationValidatorTest {
             null,
             null,
             "{base}/id/{property}/{id}",
+            null,
+            null,
             null,
             null,
             null,
@@ -1038,7 +1064,9 @@ class ConfigurationValidatorTest {
             null,
             null,
             null,
-            filterSort(Map.of(), Map.of(), null, true));
+            filterSort(Map.of(), Map.of(), null, true),
+            null,
+            null);
     assertThat(ConfigurationValidator.validate(properties(tenant(Map.of("doc", document)))))
         .anyMatch(v -> v.contains("filter-sort") && v.contains("AC-5.1"));
   }
@@ -1071,6 +1099,8 @@ class ConfigurationValidatorTest {
             null,
             null,
             null,
+            null,
+            null,
             null);
     assertThat(ConfigurationValidator.validate(properties(tenant(Map.of("c", collection)))))
         .anyMatch(v -> v.contains("uses variable {other}"));
@@ -1096,6 +1126,8 @@ class ConfigurationValidatorTest {
                         List.of("CONSTRUCT { ?s ?p ?resource } WHERE { ?s ?p ?resource }"))),
             null,
             null,
+            null,
+            null,
             null);
     assertThat(ConfigurationValidator.validate(properties(tenant(Map.of("doc", doc)))))
         .anyMatch(v -> v.contains("default-profile") && v.contains("AC-5.11"));
@@ -1117,6 +1149,8 @@ class ConfigurationValidatorTest {
                 "full", new ProfileProperties(List.of())),
             null,
             null,
+            null,
+            null,
             null);
     assertThat(ConfigurationValidator.validate(properties(tenant(Map.of("doc", doc)))))
         .anyMatch(v -> v.contains("default-profile 'other'") && v.contains("AC-5.11"));
@@ -1134,6 +1168,8 @@ class ConfigurationValidatorTest {
             null,
             null,
             Map.of("full", new ProfileProperties(List.of())),
+            null,
+            null,
             null,
             null,
             null);
@@ -1172,7 +1208,19 @@ class ConfigurationValidatorTest {
   void redirectRequiresLocation() {
     EndpointProperties redirect =
         new EndpointProperties(
-            Kind.REDIRECT, "/id/{id}", null, 303, null, null, null, null, null, null, null);
+            Kind.REDIRECT,
+            "/id/{id}",
+            null,
+            303,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null);
     assertThat(ConfigurationValidator.validate(properties(tenant(Map.of("id", redirect)))))
         .anyMatch(v -> v.contains("requires a location template"));
   }
@@ -1181,7 +1229,19 @@ class ConfigurationValidatorTest {
   void documentRequiresResourceTemplate() {
     EndpointProperties doc =
         new EndpointProperties(
-            Kind.DOCUMENT, "/doc/{id}", null, null, null, null, null, null, null, null, null);
+            Kind.DOCUMENT,
+            "/doc/{id}",
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null);
     assertThat(ConfigurationValidator.validate(properties(tenant(Map.of("doc", doc)))))
         .anyMatch(v -> v.contains("requires a resource URI template"));
   }
@@ -1998,5 +2058,143 @@ class ConfigurationValidatorTest {
                     "INTERNAL", URI.create("https://example.org/internal"),
                     "PUBLIC", URI.create("https://example.org/public"))));
     assertThat(ConfigurationValidator.validate(props)).isEmpty();
+  }
+
+  private static EndpointProperties documentWithResolver(
+      String path, String resource, String resolver, java.util.List<String> accept) {
+    return new EndpointProperties(
+        Kind.DOCUMENT,
+        path,
+        null,
+        null,
+        resource,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        resolver,
+        accept);
+  }
+
+  private static EndpointProperties redirectWithResolver(
+      String path, String location, String resolver, java.util.List<String> accept) {
+    return new EndpointProperties(
+        Kind.REDIRECT,
+        path,
+        location,
+        303,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        resolver,
+        accept);
+  }
+
+  @Test
+  void anUnknownResolverIsRefused() {
+    SpiegelProperties props =
+        properties(tenant(Map.of("doc", documentWithResolver("/describe", null, "magic", null))));
+    assertThat(ConfigurationValidator.validate(props))
+        .anyMatch(v -> v.contains("unknown resolver") && v.contains("magic"));
+  }
+
+  @Test
+  void uriParameterRequiresAnAllowlist() {
+    SpiegelProperties props =
+        properties(
+            tenant(Map.of("doc", documentWithResolver("/describe", null, "uri-parameter", null))));
+    assertThat(ConfigurationValidator.validate(props))
+        .anyMatch(v -> v.contains("non-empty accept allowlist"));
+  }
+
+  @Test
+  void uriParameterRequiresAFixedPath() {
+    SpiegelProperties props =
+        properties(
+            tenant(
+                Map.of(
+                    "doc",
+                    documentWithResolver(
+                        "/doc/{id}",
+                        null,
+                        "uri-parameter",
+                        List.of("https://data.example.org/")))));
+    assertThat(ConfigurationValidator.validate(props))
+        .anyMatch(v -> v.contains("fixed path without variables"));
+  }
+
+  @Test
+  void uriParameterNeedsNoResourceTemplate() {
+    SpiegelProperties props =
+        properties(
+            tenant(
+                Map.of(
+                    "doc",
+                    documentWithResolver(
+                        "/describe",
+                        null,
+                        "uri-parameter",
+                        List.of("https://data.example.org/id/")))));
+    assertThat(ConfigurationValidator.validate(props)).isEmpty();
+  }
+
+  @Test
+  void acceptOnAPathTemplateEndpointIsRefused() {
+    SpiegelProperties props =
+        properties(
+            tenant(
+                Map.of(
+                    "doc",
+                    documentWithResolver(
+                        "/doc/{id}",
+                        "{base}/id/{id}",
+                        null,
+                        List.of("https://data.example.org/")))));
+    assertThat(ConfigurationValidator.validate(props))
+        .anyMatch(v -> v.contains("accept requires resolver uri-parameter"));
+  }
+
+  @Test
+  void aResolverOnARedirectEndpointIsRefused() {
+    SpiegelProperties props =
+        properties(
+            tenant(
+                Map.of(
+                    "id",
+                    redirectWithResolver(
+                        "/id/{id}",
+                        "/doc/{id}",
+                        "uri-parameter",
+                        List.of("https://data.example.org/")))));
+    assertThat(ConfigurationValidator.validate(props))
+        .anyMatch(v -> v.contains("only valid on document and collection endpoints"));
+  }
+
+  @Test
+  void dataLookupIsRefusedUntilPhase2() {
+    SpiegelProperties props =
+        properties(
+            tenant(
+                Map.of("doc", documentWithResolver("/doc/obj/{code}", null, "data-lookup", null))));
+    assertThat(ConfigurationValidator.validate(props))
+        .anyMatch(v -> v.contains("data-lookup is not implemented yet"));
+  }
+
+  @Test
+  void aMalformedAcceptPrefixIsRefused() {
+    SpiegelProperties props =
+        properties(
+            tenant(
+                Map.of(
+                    "doc",
+                    documentWithResolver(
+                        "/describe", null, "uri-parameter", List.of("not a uri")))));
+    assertThat(ConfigurationValidator.validate(props)).anyMatch(v -> v.contains("accept prefix"));
   }
 }

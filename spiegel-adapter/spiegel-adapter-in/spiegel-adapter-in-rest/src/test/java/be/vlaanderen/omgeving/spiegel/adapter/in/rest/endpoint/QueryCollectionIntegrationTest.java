@@ -144,6 +144,8 @@ class QueryCollectionIntegrationTest {
                       null,
                       QUERY,
                       EndpointConfiguration.DESCRIBES_RESOURCE,
+                      null,
+                      null,
                       null),
                   // Feature 022: a subject-bound collection next to it, unchanged.
                   new EndpointConfiguration(
