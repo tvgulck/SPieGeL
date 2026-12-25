@@ -16,6 +16,8 @@ The access-level machinery now exists: feature 010 ([ADR 0037](../../adr/0037-au
 
 ## Should This Be Built Now? (assessment against open question 2)
 
+**Settled on 2026-12-25:** the product owner answered open question 2 **positively** (non-public access levels are in use), so the deferral recommendation below is overtaken and implementation proceeds per this spec; the Open Choices were settled with the ADR defaults (PUBLIC key allowed but redundant; catalogue-metadata pages default-facing; one licence IRI per level).
+
 **Recommendation: no — record the design now (this spec and ADR 0120), defer implementation until open question 2 is answered with usage data.**
 
 - **Open question 2 is unanswered.** "Are the non-public access levels still used?" The X-Cite project assumes authentication is "no longer used in practice". If that holds for every domain, phase 2 can drop access control — and per-level licences become moot. The question explicitly asks for usage data per domain before FR-AC-01 to 03 are built on.

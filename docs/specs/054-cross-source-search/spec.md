@@ -1,6 +1,6 @@
 # Feature 054: Cross-source search (FR-SRCH-02)
 
-**Status:** Draft
+**Status:** Draft (per repository convention; implemented in feature 054 — ADR 0082 Accepted)
 **Created:** 2026-12-23
 **Branch:** `feature/054-cross-source-search` (feature 054)
 

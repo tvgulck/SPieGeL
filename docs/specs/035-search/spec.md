@@ -1,6 +1,6 @@
 # Feature 035: Keyword search (FR-SRCH-01)
 
-**Status:** Draft (per repository convention; accepted for implementation by the product owner on 2026-12-25 — keyword search via the data source's own full-text index behind a port; no external search backend, FR-SRCH-02 remains a later phase)
+**Status:** Draft (per repository convention; implemented in feature 035 — ADR 0062 Accepted; the product owner confirmed on 2026-12-25 that keyword search stays on the data source's own full-text index and that no external search backend is added)
 **Created:** 2026-12-23
 **Branch:** `feature/035-search` (feature 035)
 
@@ -24,7 +24,7 @@ FR-SRCH-01 requires that "users can find a domain's resources by keyword in thei
 
 ## Non-Goals
 
-- Full-text search across all data sources (FR-SRCH-02): a later phase.
+- Full-text search across all data sources (FR-SRCH-02): a later phase at design time — **since implemented as feature 054 (ADR 0082)**.
 - Searching titles and descriptions next to labels: the default template matches `rdfs:label` only; a tenant configures a broader template when its store supports it.
 - Language-priority label choice (FR-HTML-10) on the results: the port returns one label per hit (the first row of a subject); the HTML page falls back to the URI when a hit has no label.
 - Paged results, suggestions, highlighting or counts (FR-SRCH-02 concerns): one bounded result list per keyword.
