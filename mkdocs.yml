@@ -96,6 +96,8 @@ nav:
           - Module structure: analysis/05-architecture/module-structure.md
           - Selecting the outbound adapter: analysis/05-architecture/data-source-selection.md
           - SPARQL editor phase 2 rate-limit assessment: analysis/05-architecture/sparql-editor-phase2-rate-limit-assessment.md
+          - SPARQL editor phase 2 polite-fetch design: analysis/05-architecture/sparql-editor-phase2-polite-fetch-design.md
+          - SPARQL editor phase 2 spike plan: analysis/05-architecture/sparql-editor-phase2-spike-plan.md
           - Emission order beyond query collections: analysis/05-architecture/emission-order-beyond-query-collections-design.md
           - Ontop per-level routing and graph permissions: analysis/05-architecture/ontop-per-level-routing-and-graph-permissions-design.md
       - Open questions: analysis/06-open-questions.md
