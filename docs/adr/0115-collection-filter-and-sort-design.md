@@ -345,11 +345,23 @@ Tomcat 11.0.27 connector refuses with 400 before the application (raw-socket pro
 space answer 400, the app never reached; `%3E` passes the connector and is then stopped by the
 firewall). The 400 mapped here is therefore defence-in-depth for requests that reach the handler —
 MockMvc slices, direct handler probes, containers or front-ends that forward such values — not a claim
-that a raw `>` reaches a shipped Tomcat application. **Remaining residuals:** a client value that does
-not land in the resource URI still flows to the binding layer, where the A5 translation answers
-guard-refused terms 400 but a value the guard does not refuse (a space bound as an IRI) can still fail
-at query parsing as a 500; the document handler's own document URI is not `URI.create`-parsed there and
-flows to the binding layer and Jena.
+that a raw `>` reaches a shipped Tomcat application. **Remaining residuals:**
+
+- a client value that does not land in the resource URI still flows to the binding layer, where the A5
+  translation answers guard-refused terms 400 but a value the guard does not refuse (a space bound as
+  an IRI) can still fail at query parsing as a 500;
+- the document URI is not `URI.create`-parsed at `DocumentEndpointHandler.toSpResource` or at the
+  subject-bound `CollectionEndpointHandler.toSpResource`; it flows to the binding layer and Jena at
+  both sites;
+- parseable values are returned unchanged. On stacks that deliver them, decoded `?` or `#`, `%`-escape
+  splicing across a value/template boundary and literal template syntax such as `{base}` can still
+  change URI structure or fill semantics; an exotic template can also make the `pad` calculation fail
+  when the parsed raw path contains no `/`. These remain binding-layer and template-arithmetic
+  concerns, so this follow-up is not complete client-value sanitisation;
+- the document-URI trusted skeleton contains only the tenant's base and a minimal path, not the
+  endpoint's static path prefix or servlet context path. An illegal character in that trusted static
+  configuration can therefore be misattributed to the client (400 instead of 500); correcting the
+  asymmetry requires the endpoint's static path context.
 
 **Amended by feature 098 (ADR 0126).** A repeated `_sort` is now refused with 400 (previously the first value silently won); invalid list parameters answer an HTML-preferring client with a friendly, translated 400 error page via the new `InvalidListParameterException` subtype handled in the same `ContentNegotiationProblemHandler` advice — the machine answer is unchanged; the collection HTML response's CSP gains `form-action 'self'`.
 

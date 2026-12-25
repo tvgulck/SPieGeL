@@ -86,10 +86,16 @@ final class ResourceUriTemplates {
 
   /**
    * Parses the document URI of a request — the tenant's base plus the raw request target — with the
-   * same attribution as {@link #parseResourceUri}: the base is a parsed {@link URI} and trusted,
-   * the request target is client-controlled, so a parse failure is refused as a client error when
-   * the base alone, with a minimal path, parses; a base that does not parse is a misconfiguration
-   * and keeps the server-error mapping.
+   * analogous attribution to {@link #parseResourceUri}: the base is a parsed {@link URI} and
+   * trusted, the request target is client-controlled, so a parse failure is refused as a client
+   * error when the base alone, with a minimal path, parses; a base that does not parse is a
+   * misconfiguration and keeps the server-error mapping.
+   *
+   * <p>Unlike {@link #parseResourceUri}, the trusted skeleton here contains only the tenant's base
+   * and a minimal path; it omits the endpoint's static path prefix and any servlet context path. An
+   * illegal character in that trusted static configuration can therefore be misattributed to the
+   * client (400 instead of 500). This known asymmetry is recorded here; correcting it requires the
+   * endpoint's static path context.
    */
   static URI parseDocumentUri(TenantConfiguration tenant, String documentUri) {
     try {

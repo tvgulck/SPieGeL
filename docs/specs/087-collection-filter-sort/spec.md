@@ -399,11 +399,25 @@ other deliberate 087 deviations are unchanged.
   `%3E` included, while the embedded Tomcat 11.0.27 connector refuses a raw `>` or space in the request
   target with 400 before the application (raw-socket probe) — the tests pin the handler-level mapping
   for requests that reach the handler (MockMvc slices, direct probes, customised containers or
-  firewalls), not a claim that a raw `>` reaches a shipped Tomcat application. Remaining residuals: a
-  value that does not land in the resource URI still flows to the binding layer (A5's 400 for
-  guard-refused terms; a value the guard does not refuse, such as a space bound as an IRI, can still
-  fail at query parsing as a 500), and the document handler's own document URI is not
-  `URI.create`-parsed there.
+  firewalls), not a claim that a raw `>` reaches a shipped Tomcat application.
+
+  **Remaining residuals:**
+
+  - a value that does not land in the resource URI still flows to the binding layer (A5's 400 for
+    guard-refused terms; a value the guard does not refuse, such as a space bound as an IRI, can still
+    fail at query parsing as a 500);
+  - the document URI is not `URI.create`-parsed at `DocumentEndpointHandler.toSpResource` or at the
+    subject-bound `CollectionEndpointHandler.toSpResource`; it flows to the binding layer and Jena at
+    both sites;
+  - parseable values are returned unchanged. On stacks that deliver them, decoded `?` or `#`, `%`-escape
+    splicing across a value/template boundary and literal template syntax such as `{base}` can still
+    change URI structure or fill semantics; an exotic template can also make the `pad` calculation fail
+    when the parsed raw path contains no `/`. These remain binding-layer and template-arithmetic
+    concerns, so this follow-up is not complete client-value sanitisation;
+  - the document-URI trusted skeleton contains only the tenant's base and a minimal path, not the
+    endpoint's static path prefix or servlet context path. An illegal character in that trusted static
+    configuration can therefore be misattributed to the client (400 instead of 500); correcting the
+    asymmetry requires the endpoint's static path context.
 
 **Amended implementation — AC-2.4 (emission order) is implemented only for a verified, opted-in
 source (feature 099, ADR 0127 / spec 099).** The original criterion assumed that emission order
