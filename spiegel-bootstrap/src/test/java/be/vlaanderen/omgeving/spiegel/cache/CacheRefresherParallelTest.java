@@ -271,14 +271,18 @@ class CacheRefresherParallelTest {
     Thread round = startRound(refresher);
 
     assertThat(twoStarted.await(5, TimeUnit.SECONDS)).isTrue();
-    // The two busy workers took the two entries whose expiry comes first, not just any two.
-    assertThat(order).containsExactly("1", "2");
+    // The two busy workers took the two entries whose expiry comes first, not just any two. The
+    // list records the order in which the workers entered their reloads, not the submission order;
+    // within a cohort that entry order is not deterministic, so the priority contract pinned here
+    // is the cohort membership, not the order within the cohort.
+    assertThat(order).containsExactlyInAnyOrder("1", "2");
 
     release.countDown();
     round.join(5000);
 
     assertThat(round.isAlive()).isFalse();
-    assertThat(order.subList(0, 2)).containsExactly("1", "2");
+    assertThat(order).hasSize(4);
+    assertThat(order.subList(0, 2)).containsExactlyInAnyOrder("1", "2");
     assertThat(order.subList(2, 4)).containsExactlyInAnyOrder("3", "4");
   }
 
