@@ -63,6 +63,18 @@ import org.thymeleaf.spring6.SpringTemplateEngine;
  * the triples of a CONSTRUCT/DESCRIBE are written to the response as they arrive from the store,
  * instead of being materialised first. HEAD, ASK, HTML, the service description and the formats
  * that need the whole graph keep the materialised path, byte for byte.
+ *
+ * <p>Feature 092 (FR-META-02, ADR 0120 decision 5, amendment of 2026-12-25): the licence output
+ * follows the effective query. A request without a query is the default-facing service description
+ * and carries the tenant default licence — in the composed {@code Link} header of the RDF answers
+ * (next to the alternates) and in the model, footer and {@code Link} header of the HTML editor page
+ * (next to the {@code describedby}) — for every caller, so the configuration-built model, footer
+ * and {@code Link} header stay level-independent; this handler emits neither {@code ETag} nor
+ * {@code Cache-Control}. A request with a query is a query result: the HTML editor page carries the
+ * caller's resolved licence ({@link LicenceResolver#licenceOf}) in its model, footer and composed
+ * {@code Link} header, while the non-HTML and streaming answers keep the licence correction of
+ * {@code LicenceLinkFilter}. Every composed {@code Link} header preserves the existing alternates
+ * and {@code describedby} and carries at most one {@code rel="license"}.
  */
 public class SparqlEndpointHandler {
 
@@ -341,7 +353,11 @@ public class SparqlEndpointHandler {
 
   /**
    * Answers a request without a query with the SPARQL 1.1 Service Description (FR-META-03), in the
-   * negotiated format, HTML included.
+   * negotiated format, HTML included. The answer is default-facing (ADR 0120, decision 5): the RDF
+   * responses carry the tenant default licence in their composed {@code Link} header next to the
+   * alternates, and the HTML editor page carries it in its model, footer and {@code Link} header
+   * next to the {@code describedby} — for every caller, so the configuration-built model stays
+   * level-independent.
    */
   private ResponseEntity<?> serviceDescription(HttpServletRequest request, String serviceUri) {
     ContentNegotiator.Negotiation negotiation = negotiator.negotiate(request);
@@ -353,7 +369,7 @@ public class SparqlEndpointHandler {
     }
     Model model = serviceModel(serviceUri);
     if (negotiation.html()) {
-      return editorPage(request, serviceUri, null, negotiation, null);
+      return editorPage(request, serviceUri, null, negotiation, null, defaultLicence());
     }
     RdfFormat.Variant variant = negotiation.candidates().get(0);
     ResponseEntity.BodyBuilder response =
@@ -445,7 +461,11 @@ public class SparqlEndpointHandler {
       // A browser (an Accept header that asks for text/html) gets the editor with the results as a
       // table; without an Accept header the SPARQL protocol default stays SPARQL JSON.
       if (negotiation.html() && accept != null && !accept.isBlank()) {
-        return editorPage(request, serviceUri, query, negotiation, result);
+        // FR-META-02 (feature 092, ADR 0120 decision 5): a query result is not default-facing, so
+        // the editor page carries the caller's resolved licence in its model, footer and composed
+        // Link header.
+        return editorPage(
+            request, serviceUri, query, negotiation, result, LicenceResolver.licenceOf(request));
       }
       MediaType format = resultFormatOf(accept);
       if (format == null) {
@@ -752,28 +772,43 @@ public class SparqlEndpointHandler {
    * The HTML answer of this endpoint (FR-SPARQL-03): the editor page with the query form
    * pre-filled, the tenant's prefixes as {@code PREFIX} lines, the tenant's example queries with
    * their URLs, and, when a SELECT or ASK was run, the results as a table with clickable IRIs.
+   *
+   * <p>FR-META-02 (feature 092, ADR 0120 decision 5; amendment of 2026-12-25): the page carries its
+   * licence in the model, the footer and the composed {@code Link} header next to the {@code
+   * describedby} — the tenant default on the default-facing service description, the caller's
+   * resolved licence on a query result. The handler-composed header replaces the filter's early
+   * licence header, so the licence is repeated here; exactly one {@code rel="license"} is written.
+   *
+   * @param licence the licence of the page as a string, or {@code null} when there is none
    */
   private ResponseEntity<?> editorPage(
       HttpServletRequest request,
       String serviceUri,
       String query,
       ContentNegotiator.Negotiation negotiation,
-      QueryResult result) {
+      QueryResult result,
+      String licence) {
     LanguageNegotiator.Selection language = languageNegotiator.negotiate(request, tenant);
     String html =
         templateEngine.process(
             "sparql",
-            new Context(Locale.ENGLISH, editorModel(serviceUri, query, result, language)));
+            new Context(Locale.ENGLISH, editorModel(serviceUri, query, result, language, licence)));
+    List<String> links = new ArrayList<>();
+    links.add(
+        "<"
+            + tenant.base()
+            + DatasetDescriptionHandler.PATH
+            + ">; rel=\"describedby\"; type=\"text/turtle\"");
+    if (licence != null) {
+      // FR-META-02: the licence rides along in the Link header (the filter's own licence header is
+      // replaced when this header is written, so it is repeated here).
+      links.add("<" + licence + ">; rel=\"license\"");
+    }
     ResponseEntity.BodyBuilder response =
         ResponseEntity.ok()
             .contentType(ContentNegotiator.HTML_MEDIA_TYPE)
             .header(HttpHeaders.CONTENT_LANGUAGE, language.language())
-            .header(
-                HttpHeaders.LINK,
-                "<"
-                    + tenant.base()
-                    + DatasetDescriptionHandler.PATH
-                    + ">; rel=\"describedby\"; type=\"text/turtle\"")
+            .header(HttpHeaders.LINK, links.toArray(new String[0]))
             // Feature 096, phase 1 (ADR 0124, decision 7; spec 096 AC-3.1): the page gains the
             // external island script from SPieGeL's own host, so the strict policy names
             // script-src 'self' explicitly. No 'unsafe-inline' in any directive; the island
@@ -792,19 +827,30 @@ public class SparqlEndpointHandler {
   }
 
   /**
-   * The model of the editor page: endpoint, form, prefixes, example queries and results.
+   * The model of the editor page: endpoint, form, prefixes, example queries, results and the
+   * licence of the page.
    *
    * <p>Feature 096, phase 1 (ADR 0124, decisions 5 and 6; spec 096 AC-2.1, AC-6.1): the model
    * carries the island data — the pinned script URL on the tenant's own host, the prefixes and the
    * example queries as inert JSON data blocks (the {@link JsonDataBlocks} escaping included), and
    * the island chrome texts from the {@link InterfaceTexts} bundles of the negotiated language. The
    * island reads all of it from the page; no extra browser→endpoint fetch exists in phase 1.
+   *
+   * <p>FR-META-02 (feature 092, ADR 0120 decision 5; amendment of 2026-12-25): the model carries
+   * the page's licence ({@code licence}) and its footer label ({@code texts.licenceLabel}) — the
+   * tenant default on the default-facing service description, the caller's resolved licence on a
+   * query result, passed in explicitly by {@link #editorPage}.
    */
   private Map<String, Object> editorModel(
-      String serviceUri, String query, QueryResult result, LanguageNegotiator.Selection language) {
+      String serviceUri,
+      String query,
+      QueryResult result,
+      LanguageNegotiator.Selection language,
+      String licence) {
     Map<String, Object> view = new LinkedHashMap<>();
     view.put("endpointUri", serviceUri);
     view.put("pageLang", language.language());
+    view.put("licence", licence);
     // Feature 089 (ADR 0117, decision 4; AC-2.2): the skip link's text comes from the interface
     // text bundles of the negotiated page language, carried on a texts map like on the other
     // templates. The remaining fixed chrome of this template stays phased per family (ADR 0102,
@@ -812,6 +858,8 @@ public class SparqlEndpointHandler {
     InterfaceTexts texts = InterfaceTexts.of(language.language());
     Map<String, String> textLabels = new LinkedHashMap<>();
     textLabels.put("skipToContentLabel", texts.text(InterfaceTexts.SKIP_TO_CONTENT_LABEL));
+    // FR-META-02 (feature 092): the licence label of the page footer, from the same bundles.
+    textLabels.put("licenceLabel", texts.text(InterfaceTexts.LICENCE_LABEL));
     // Feature 096, phase 1: the island chrome texts. islandQueryLabel deliberately resolves to
     // the word the page already showed ("Query" in every bundle that carries the key, with the
     // per-key fallback to the base bundle elsewhere), so the visible label stays byte-identical
@@ -912,8 +960,19 @@ public class SparqlEndpointHandler {
         : UserContext.of("anonymous", Set.of());
   }
 
+  /**
+   * The {@code Link} header values of the service description: the tenant default licence
+   * (FR-META-02, feature 092 — the service description is default-facing, ADR 0120 decision 5, so
+   * every caller gets the default) and an {@code alternate} for each format.
+   */
   private List<String> alternateLinks(HttpServletRequest request) {
     List<String> links = new ArrayList<>();
+    String licence = defaultLicence();
+    if (licence != null) {
+      // FR-META-02: the licence rides along in the Link header (the filter's own licence header is
+      // replaced when this header is written, so it is repeated here).
+      links.add("<" + licence + ">; rel=\"license\"");
+    }
     for (RdfFormat format : RdfFormat.values()) {
       links.add(
           "<"
@@ -923,6 +982,17 @@ public class SparqlEndpointHandler {
               + "\"");
     }
     return links;
+  }
+
+  /**
+   * The tenant's default licence IRI as a string (FR-META-02), or {@code null} when the tenant
+   * configures none. The default-facing service description uses this default for every caller,
+   * never the per-level override, so its output stays level-independent (ADR 0120, decision 5).
+   */
+  private String defaultLicence() {
+    return tenant.dataset() != null && tenant.dataset().licence() != null
+        ? tenant.dataset().licence().toString()
+        : null;
   }
 
   private String suffixUrl(HttpServletRequest request, RdfFormat format) {

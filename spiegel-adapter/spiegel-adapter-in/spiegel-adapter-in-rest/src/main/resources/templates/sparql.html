@@ -75,6 +75,14 @@
         </table>
       </section>
     </main>
+    <!--/* FR-META-02 (feature 092, ADR 0120 decision 5; amendment of 2026-12-25): the licence
+         footer, the established pattern of the other templates. The handler carries the licence
+         and its label on the model — the tenant default on the default-facing service
+         description, the caller's resolved licence on a query result. This comment is
+         prototype-only: it never reaches the rendered page. */-->
+    <footer th:if="${licence != null}">
+      <th:block th:text="${texts.licenceLabel}">Licence:</th:block> <a th:href="${licence}" th:text="${licence}">licence</a>
+    </footer>
   </vl-page>
 
   <!--/* Feature 096, phase 1 (ADR 0124, decision 6; spec 096 AC-2.1): the one external island

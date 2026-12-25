@@ -44,6 +44,11 @@ import org.thymeleaf.spring6.SpringTemplateEngine;
  * render. In an RDF format the page serves the same dataset description as {@code
  * /.well-known/void}. The page language is negotiated like any HTML page (feature 012).
  *
+ * <p>FR-META-02 (feature 092, ADR 0120 decision 5; product-owner approval of 2026-12-25): the page
+ * is default-facing, so the HTML answer composes the tenant default licence as exactly one {@code
+ * rel="license"} Link next to the existing {@code describedby} — never the caller's per-level
+ * override — matching the default the model and the footer already carry for every caller.
+ *
  * <p>Since feature 059 (NFR-PERF-02 phase 3, ADR 0087) the block cache gets the same refresh-ahead,
  * stale-if-error and drop semantics as the description cache (feature 048, ADR 0075) and the
  * derived dataset statistics (feature 056, ADR 0084), reusing the tenant's {@code cache-refresh}
@@ -219,16 +224,26 @@ public class PageEndpointHandler implements AutoCloseable {
       // from the dataset description's DCAT facts.
       HtmlEmbed.enrichFindability(view, embed, request, datasetUri, tenant, "website");
       String html = templateEngine.process("frontpage", new Context(Locale.ENGLISH, view));
+      // FR-META-02 (feature 092, ADR 0120 decision 5; product-owner approval of 2026-12-25): the
+      // front page is default-facing, so its composed Link carries the tenant default licence next
+      // to the describedby — never the caller's per-level override — exactly once. The composed
+      // header replaces the filter's early licence header, so the default is repeated here; the
+      // model and footer already carry the same default, so the page never contradicts itself.
+      List<String> links = new ArrayList<>();
+      links.add(
+          "<"
+              + tenant.base()
+              + DatasetDescriptionHandler.PATH
+              + ">; rel=\"describedby\"; type=\"text/turtle\"");
+      String licence = defaultLicence();
+      if (licence != null) {
+        links.add("<" + licence + ">; rel=\"license\"");
+      }
       ResponseEntity.BodyBuilder response =
           ResponseEntity.ok()
               .contentType(ContentNegotiator.HTML_MEDIA_TYPE)
               .header(HttpHeaders.CONTENT_LANGUAGE, language.language())
-              .header(
-                  HttpHeaders.LINK,
-                  "<"
-                      + tenant.base()
-                      + DatasetDescriptionHandler.PATH
-                      + ">; rel=\"describedby\"; type=\"text/turtle\"")
+              .header(HttpHeaders.LINK, links.toArray(new String[0]))
               // script-src 'unsafe-inline' allows the embedded JSON-LD block (FR-HTML-04).
               .header("Content-Security-Policy", "default-src 'self'; script-src 'unsafe-inline'");
       if (language.byHeader()) {
@@ -253,6 +268,18 @@ public class PageEndpointHandler implements AutoCloseable {
     // AC-3.10, FR-CN-09 (feature 039): HEAD answers with the same status and headers as GET —
     // among them the Content-Length of the GET body — and an empty body.
     return HeadContentLength.respond(response, request, model, variant.mediaType());
+  }
+
+  /**
+   * The tenant's default licence IRI as a string (FR-META-02), or {@code null} when the tenant
+   * configures none. The default-facing front page carries this default in its composed {@code
+   * Link} header for every caller — never a per-level override — so its model, footer and header
+   * stay level-independent (ADR 0120, decision 5).
+   */
+  private String defaultLicence() {
+    return tenant.dataset() != null && tenant.dataset().licence() != null
+        ? tenant.dataset().licence().toString()
+        : null;
   }
 
   /**
