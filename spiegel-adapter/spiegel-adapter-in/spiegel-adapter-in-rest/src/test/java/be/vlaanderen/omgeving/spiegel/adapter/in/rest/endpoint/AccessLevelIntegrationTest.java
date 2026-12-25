@@ -27,6 +27,7 @@ import java.util.Map;
 import java.util.concurrent.atomic.AtomicReference;
 import org.apache.commons.rdf.api.Graph;
 import org.apache.commons.rdf.simple.SimpleRDF;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.SpringBootConfiguration;
@@ -58,10 +59,18 @@ class AccessLevelIntegrationTest {
   private static final String BASE = "https://data.example.org";
   private static final String DOCUMENT = "/doc/organisatie/42";
   private static final String DOCUMENT_2 = "/doc/organisatie/43";
-  private static final String DOCUMENT_3 = "/doc/organisatie/44";
   private static final String DOCUMENT_4 = "/doc/organisatie/45";
 
   @Autowired private MockMvc mockMvc;
+  @Autowired private StubDescriptionCache descriptionCache;
+
+  @BeforeEach
+  void clearDescriptionCache() {
+    // The stub cache is a singleton shared by every test method, and a cached graph
+    // short-circuits the use case; clear it so each request's outbound-context assertions
+    // observe this caller, whatever the method execution order.
+    descriptionCache.clear();
+  }
 
   @SpringBootConfiguration
   @EnableAutoConfiguration
@@ -136,7 +145,7 @@ class AccessLevelIntegrationTest {
     }
 
     @Bean
-    be.vlaanderen.omgeving.spiegel.application.port.out.DescriptionCache descriptionCache() {
+    StubDescriptionCache descriptionCache() {
       return new StubDescriptionCache();
     }
 
@@ -199,8 +208,9 @@ class AccessLevelIntegrationTest {
 
   @Test
   void highestMappedLevelWins() throws Exception {
-    // Both roles mapped: CONFIDENTIAL beats INTERNAL, and the cache key differs from the public
-    // one.
+    // Both roles mapped: CONFIDENTIAL beats INTERNAL. All three callers request the SAME
+    // document, so the access level is the only difference between the requests and the pairwise
+    // ETag inequality isolates the level (OQ 44: the level is part of the cache key and tag).
     MvcResult internal =
         mockMvc
             .perform(
@@ -208,13 +218,16 @@ class AccessLevelIntegrationTest {
                     .with(serverName("data.example.org"))
                     .accept("text/turtle")
                     .with(jwt().jwt(j -> j.subject("jane").claim("roles", List.of("beheerder")))))
+            .andExpect(status().isOk())
             .andReturn();
     // OQ 44: the outbound context carries the mapped level of this caller.
     assertThat(TestApp.LAST_USER.get().accessLevel()).isEqualTo("internal");
+    String internalEtag = internal.getResponse().getHeader("ETag");
+    assertThat(internalEtag).isNotNull();
     MvcResult confidential =
         mockMvc
             .perform(
-                get(DOCUMENT_3)
+                get(DOCUMENT)
                     .with(serverName("data.example.org"))
                     .accept("text/turtle")
                     .with(
@@ -223,18 +236,26 @@ class AccessLevelIntegrationTest {
                                 j ->
                                     j.subject("jane")
                                         .claim("roles", List.of("beheerder", "domeinbeheerder")))))
+            .andExpect(status().isOk())
             .andReturn();
     // OQ 44: CONFIDENTIAL beats INTERNAL in the outbound context too.
     assertThat(TestApp.LAST_USER.get().accessLevel()).isEqualTo("confidential");
+    String confidentialEtag = confidential.getResponse().getHeader("ETag");
+    assertThat(confidentialEtag).isNotNull();
     MvcResult anonymous =
         mockMvc
-            .perform(get(DOCUMENT_2).with(serverName("data.example.org")).accept("text/turtle"))
+            .perform(get(DOCUMENT).with(serverName("data.example.org")).accept("text/turtle"))
+            .andExpect(status().isOk())
             .andReturn();
-    assertThat(confidential.getResponse().getHeader("ETag"))
-        .isNotEqualTo(internal.getResponse().getHeader("ETag"))
-        .isNotEqualTo(anonymous.getResponse().getHeader("ETag"));
+    String anonymousEtag = anonymous.getResponse().getHeader("ETag");
+    assertThat(anonymousEtag).isNotNull();
     // OQ 44: the anonymous caller stays public in the outbound context too.
     assertThat(TestApp.LAST_USER.get().accessLevel()).isEqualTo("public");
+    // Same document URI and variant for all three callers: only the access level differs, so
+    // the entity tags must differ pairwise.
+    assertThat(internalEtag).isNotEqualTo(confidentialEtag);
+    assertThat(internalEtag).isNotEqualTo(anonymousEtag);
+    assertThat(confidentialEtag).isNotEqualTo(anonymousEtag);
   }
 
   @Test
