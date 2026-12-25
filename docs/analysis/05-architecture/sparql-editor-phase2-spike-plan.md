@@ -1,82 +1,133 @@
-# SPARQL editor phase 2 — measurement and spike plan (not yet run)
+# SPARQL editor phase 2 — conceptual measurement proposal (not executable; no GO or build authorised)
 
-- **Status:** Plan document. **The spike has not run; no code is changed and no phase-2 build is started.** This plan operationalises recommendation R5 of the [rate-limit assessment](sparql-editor-phase2-rate-limit-assessment.md) and decision 5 of [ADR 0025](../../adr/0025-federated-query-in-the-portal.md) ("the limit for `/sparql` is chosen with federation in mind, and checked in a spike with typical federated queries"). It is the measurement half of the design-first workflow; the design half is the [polite-fetch design](sparql-editor-phase2-polite-fetch-design.md).
+> **CONCEPTUAL MEASUREMENT PROPOSAL ONLY — NOT EXECUTABLE AND NOT AUTHORISED FOR GO OR BUILD.** No measurement has run and no evidence is complete. Nothing here authorises a harness, scaffold, staging run, third-party traffic, a GO/no-GO decision, a limit change, an ADR amendment or a build. The blockers below are open and every owner is unassigned. No GO or build may be considered unless and until every listed measurement-design blocker and product gate is explicitly resolved by an assigned owner through a separate authorisation. R1–R8, spec 096, the ADR 0120 caching residual, foreign budgets and the build gate remain open. Accepted ADR constraints still bind; everything marked *proposed* or *conceptual* is undecided.
+
+- **Status:** Conceptual measurement questions only. **The spike has not run, is not authorised, and no code is changed or phase-2 build started.** This document responds conceptually to recommendation R5 of the [rate-limit assessment](sparql-editor-phase2-rate-limit-assessment.md) and decision 5 of [ADR 0025](../../adr/0025-federated-query-in-the-portal.md); it does not operationalise an executable spike. The design context is the [polite-fetch design](sparql-editor-phase2-polite-fetch-design.md), which has the same conceptual status.
 - **Date:** 2026-12-25
-- **Author:** implementation agent, on the standing instruction to work through the open list autonomously; all thresholds below are *proposed* go/no-go values to be confirmed with the product owner before the spike runs.
+- **Author:** documentation-only correction. No measurement activity or measurement owner is authorised or assigned. All scripts, values, thresholds and evidence ideas below are proposals or withdrawn material, not approved policy or evidence.
 
-## 1. Purpose
+## Open measurement-design blockers (owners unassigned)
 
-The spike produces the evidence that decides two things:
+- **B1 — Authorisation and evidence sources.** No measurement activity, harness, scaffold, staging run or third-party traffic is authorised. Existing metrics and logs have not been proven to supply the correlations that candidate questions would need. **Owner: unassigned.**
+- **B2 — Counting and response-status semantics.** I/V/R examples are arithmetic proposals only. In the M1-R example, the initial I receives `429` (not `200`), the successful retry is R and receives `200`, two same-session reloads are V, and N = 4. A `200` expectation is restricted to clean I examples; there is no universal “I answers 200” rule. Confirmation of the counting semantics is open. **Owner: unassigned.**
+- **B3 — Independent callers and access-level transitions.** Independent PUBLIC and INTERNAL callers have independent in-memory/`sessionStorage` validators, so each caller's first request is I, never V for the other caller. V is only a within-one-client-session concept. A same-browser access-level transition is unspecified: its trigger/credential change, sessionStorage survival, cache invalidation or keying, expected I/V/R classes and tag behaviour are open under ADR 0037, NFR-SEC-03 and the ADR 0120 residual. No transition or cache sharing is assumed. **Owner: unassigned.**
+- **B4 — Fixed-window and limit evidence.** `RateLimiter.java:32-47` windows at `tryAcquire` and keys counters by client/tenant/kind. `RequestIdFilter.java:41-55` logs request id, method, path, status and duration, but those fields do not establish node or `tryAcquire` correlation. No existing evidence source has been proven sufficient, and new instrumentation is prohibited. The candidate fixed-window formula and 5 % threshold are withdrawn from GO requirements; the limit decision and evidence plan remain open. Any future discarded scaffold would need separate explicit authorisation and a discard plan. **Owner: unassigned.**
+- **B5 — Operation-scope evidence.** The earlier unrelated-control idea is insufficient. A future authorised design would need a different operation id on the **same origin and client**, survival for a predeclared post-abort interval, subsequent successful completion, and raw timestamps plus abort evidence. No such evidence source or test is authorised, so no operation-scope claim is made. **Owner: unassigned.**
+- **B6 — Product and ADR gates.** Explicit disposition of every R1–R8, the spec-096 R1–R3/inventory amendment, the ADR 0120 caching-header residual and any ADR 0120/0037 amendment, each federated target's own agreed budget, and the final build green light are all open. **Owner: unassigned.**
 
-1. **Design validation** — do the polite-fetch parameters of the [design](sparql-editor-phase2-polite-fetch-design.md) (pattern A session cache, per-origin concurrency cap, `Retry-After` handling, `ETag` revalidation, overall time-out) behave as designed under realistic load?
-2. **Limit decision** (R5; ADR 0025 decision 5) — is the shipped **60 requests/minute per client and tenant** default for the `sparql` kind the right default once autocomplete sessions and typical federated queries exist, at the **real node count**? Only spike evidence may justify raising it; absent evidence, the default stands (R4).
+## 1. Purpose and authorisation status
 
-The spike is a **measurement activity with throwaway harnesses** (scripts, browser automation, HAR logs) — not product code and nothing merged. Building the phase-2 feature itself remains gated until the product owner gives a green light after reviewing these results (assessment R8 and §6).
+This document only records questions that a future, separately authorised measurement design might answer. It produces no evidence and decides nothing. In particular, it does not authorise the spike named by assessment R5 or ADR 0025 decision 5.
 
-## 2. Questions the spike must answer
+Two product questions remain open:
 
-- **Q1.** What load does one pattern-A autocomplete session actually put on `/sparql` (requests, bytes, budget fraction)?
-- **Q2.** Do the service-description `ETag`/`Cache-Control` validators (design §3.5) realise conditional requests in practice — i.e. what `304` rate is achieved on repeat loads of an unchanged description?
-- **Q3.** What does a typical federated query fan out today (baseline, current `/editor` without polite fetch): requests per domain, peak concurrency per domain, `429`/`503` incidence, completion time?
-- **Q4.** With the polite-fetch prototype harness active, do the same queries stay within per-origin concurrency caps, honour every `Retry-After` window, and complete in acceptable time — and what does visitor cancel cost?
-- **Q5.** How does the per-node fixed-window approximation multiply bursts at the **real node count** n (assessment §4: up to ~n× the intended global limit within one window)?
-- **Q6.** What happens behind a **shared address** (G1 scenario): how quickly do k concurrent editor sessions behind one NAT address exhaust the 60/min `sparql` budget, including for plain query submissions? (Evidence for the separate G1 follow-up, R6 — not a fix in this spike.)
+1. **Design validation.** Could the *proposed* polite-fetch parameters in the [design](sparql-editor-phase2-polite-fetch-design.md) (pattern A cache, per-origin concurrency, `Retry-After` handling, weak validators and overall time-out) behave as intended? No behaviour has been measured (B1–B5).
+2. **Limit decision.** Is SPieGeL's shipped **60 requests/minute per client and tenant** `sparql` default appropriate once autocomplete and federation exist? The default is unchanged unless the product owner deliberately changes it after authorised evidence and every product gate. No formula, threshold or limit recommendation is made here (B4/B6).
 
-## 3. Measurements
+Assessment §5 R8 requires R1–R3 in the island spec and R5 evidence before build; assessment §6 names product-owner confirmation of R1–R3, a decision on R6, the polite-fetch design and the R5 spike. The all-R1–R8 disposition and conditional §8 ordering are **proposed additions**, not requirements quoted from those sections or approved workflow (B6).
 
-All server-side numbers come from the **existing per-tenant/per-kind metrics** — request counts and `MetricsRecorder.recordRateLimited` (NFR-OPS-05) — plus reverse-proxy/`RateLimitFilter` logs where already emitted; **no new server instrumentation is built for the spike**. Client-side detail (per-origin timing, concurrency, header values) comes from browser automation HAR logs and the harness's own counters.
+## 2. Conceptual questions (none authorised)
 
-| ID | Measurement | Method | Proposed pass threshold |
-|---|---|---|---|
-| **M1** | Autocomplete session load (Q1) | Harness drives a 10-minute continuous-editing session against a test tenant with the pattern-A prototype: count requests to the service description, bytes transferred, and the session's share of the 60/min `sparql` budget | ≤ 2 description requests per session; 0 requests triggered by typing; ≤ 5 % of the per-minute budget while editing continuously |
-| **M2** | Validator realisation (Q2) | Repeat loads/reloads of an unchanged service description with `If-None-Match`; count `200` vs `304` and bytes saved; repeat after a deliberate description change to confirm the tag changes | `304` rate ≥ 95 % when unchanged; `200` with new `ETag` after a change (100 %) |
-| **M3** | Federation baseline (Q3) | Run the agreed set of typical federated queries (§4) on the current `/editor` without polite fetch; record per-domain request counts, peak concurrency, `429`/`503` events with their `Retry-After` values, total time | Recorded as-is — this measurement documents the problem; no pass threshold |
-| **M4** | Polite-fetch behaviour (Q4) | Same query set through the prototype polite fetch: per-origin concurrency trace, requests during `Retry-After` windows, retries per request, completion-time delta vs M3, cancel latency | Concurrency never above cap (2); **zero** requests to an origin during its `Retry-After` window in 100 % of observed `429`/`503` events; ≤ 3 retries per request; cancel stops all in-flight/queued requests within 1 s; p95 completion-time increase vs M3 ≤ 50 % |
-| **M5** | Node-count multiplication (Q5) | Repeat M3/M4 against the deployment at its **real node count n**; compare effective per-client allowance observed vs configured limit | Recorded; result feeds the limit decision (§5) — no pass threshold, but any observed multiplication beyond ~n× is reported as a finding |
-| **M6** | Shared-address scenario (Q6) | Simulate k = 5 and k = 20 concurrent editor sessions from one client address (test tenant, harness); measure time until the shared 60/min `sparql` budget is exhausted and whether plain query submissions start receiving `429` | Recorded as evidence for the G1 follow-up (R6); no pass threshold — the outcome informs prioritisation, not a phase-2 change |
+- **Q1.** What would pattern-A sessions put on their respective origins, using per-variant/client-session I/V/R counts and N = I + V + R? What limit evidence could exist at all, given B4? No rate or budget formula is approved.
+- **Q2.** Could clean same-session I/V examples distinguish initial requests from conditional revalidation, and could independent PUBLIC and INTERNAL I requests establish server model/tag/header invariance? V is only within one client session; same-browser access-level transition is open under B3, and the ADR 0120 residual is open under B6.
+- **Q3.** What would typical federated queries fan out, and what is each target's **own agreed budget**? No foreign 60/min budget is assumed, and no baseline traffic is authorised (B1/B6).
+- **Q4.** Could proposed concurrency, `Retry-After`, per-failure announcements, timeout and cancellation behaviour be observed with adequate operation-scope evidence? The control requirements in B5 are unmet and no test is authorised.
+- **Q5.** What would the real node count change about bursts and allowances? The necessary `tryAcquire`/node evidence is unproven (B4), so no multiplication formula or limit conclusion is made.
+- **Q6.** What would shared-address sessions show about the separate G1 follow-up (R6)? This is an open evidence question, not a fix or prioritisation decision (B6).
 
-## 4. Method
+## 3. Candidate measurement topics (not methods or pass criteria)
 
-- **Environment.** A staging deployment of the current mainline at the **real node count**, with test tenants configured at the shipped defaults (600/min shared, 60/min `sparql`, 60 s fixed window). No production tenant is loaded by the spike.
-- **Typical query set.** Agreed with the product owner before the spike: *proposed* 5–10 federated queries of the shapes ADR 0025 names (per-triple-pattern fan-out, `ASK`/count source discovery, joins across 2–5 sources), plus one autocomplete session script per M1. "Typical" is recorded explicitly so the evidence is interpretable later.
-- **Federated targets.** Only public endpoints of domains that have been **informed and agreed** (R7); the spike's own traffic — baseline included — runs through the prototype polite fetch wherever the measurement allows, and the M3 baseline is kept small and announced. Domains that decline are excluded and recorded as a coverage limitation.
-- **Harnesses.** Throwaway browser-automation scripts and a small Node harness implementing the design's polite-fetch rules; HAR logs per run; all harness code lives outside the product tree and is not merged. Where a measurement needs the server-side validators (M2), a **throwaway patch** on a staging build provides them; that patch is spike scaffolding, not the phase-2 build, and is discarded afterwards.
-- **Repeats.** Each measurement runs at least 3 times; results are reported as p50/p95 with the raw counts attached.
-- **Time box.** *Proposed:* 3 working days including write-up; a measurement that cannot be made honestly in the box is recorded as **not measured**, per repository convention.
+| ID | Conceptual topic only | Open blocker |
+|---|---|---|
+| **M1** | Pattern-A request counting and the unanswered limit-evidence question | B2/B4 |
+| **M2** | Validator, language and independent-caller invariance questions | B3/B6 |
+| **M3** | Federated baseline and per-target budget questions | B1/B6 |
+| **M4** | Polite-fetch behaviour and operation-scope questions | B1/B5 |
+| **M5** | Real-node-count and burst questions | B4 |
+| **M6** | Shared-address/G1 evidence question | B6 |
 
-## 5. Go/no-go criteria and the limit decision
+No row is an authorised method, a required measurement, an evidence source or a pass threshold.
 
-Proposed thresholds (to be confirmed before the spike runs):
+### M1 arithmetic counting examples (not scripts)
 
-- **GO for the autocomplete design** if M1 and M2 meet their thresholds — pattern A plus validators keep autocomplete at noise level against the shipped defaults.
-- **GO for the federation design** if M4 meets its thresholds — the polite fetch contains fan-out and honours every `Retry-After` window.
-- **Limit decision** (R5; ADR 0025 decision 5): if, at the real node count, the typical query set with the polite fetch active keeps a single visitor within the 60/min `sparql` budget at every target domain (M4/M5), the default is **confirmed**. If not, the spike report proposes a specific per-tenant or default change **with the measured numbers attached** — and that change is a separate product decision, not part of any phase-2 build.
-- **M6 outcome** is attached to the G1 follow-up (R6) as its evidence base; whatever it shows, it does not widen phase-2 scope.
-- Any threshold miss is recorded honestly with numbers; a miss does not get silently re-thresholded after the fact.
+These examples illustrate only the proposed counting semantics in design §3.4. They are not sessions to run, evidence of behaviour, or inputs to a GO decision (B1/B2/B4).
 
-## 6. Risks
+| Example | I | V | R | N = I + V + R | Status illustration only |
+|---|---:|---:|---:|---:|---|
+| **M1-S — clean single variant** | 1 | 2 | 0 | 3 | The clean initial I may be expected to answer `200`; two V requests would be conditional revalidations within the same client session with a cached validator. |
+| **M1-M — clean multiple variants** | 2 | 3 | 0 | 5 | Each of two variants has its own clean first I, which may be expected to answer `200`; three V requests would be within that same client session. |
+| **M1-R — failure/retry example** | 1 | 2 | 1 | 4 | **The initial I receives `429`, not `200`.** The successful retry is R and receives `200`; two reloads are V only within the same client session after a validator is cached. |
 
-| Risk | Mitigation |
-|---|---|
-| Spike traffic itself impolite towards federated domains | Informed domains only (§4); polite-fetch harness for all but the small announced M3 baseline; R7 coordination |
-| Staging differs from production (node count, data size, latency) | Real node count is mandatory (M5); differences recorded as limitations |
-| Throwaway validator patch (M2) diverges from what a real build would do | Patch implements exactly design §3.5; divergence risk recorded; the phase-2 build re-verifies AC-PF-3 |
-| Harness bugs masquerading as design flaws (or vice versa) | HAR logs attached to every run; results reviewable against raw traces |
-| Scope creep from "spike" into "phase-2 build" | Hard rule: harnesses are throwaway and unmerged; any product code requires the green light of §7 |
-| Shared-address simulation (M6) mistaken for a G1 fix | M6 is evidence only; G1 remains a separate follow-up with its own decision (R6) |
+There is no universal “I answers `200`” rule: the `200` illustration is restricted to the clean I examples. Independent callers do not share in-memory/`sessionStorage` validators, so independent PUBLIC and INTERNAL callers each have their own first I; V is never inferred across those callers (B3). These counts are not per-minute rates and supply no limit evidence (B4).
+
+### M2 conceptual validator comparisons (not a test method)
+
+- The current state recorded by ADR 0120 and the assessment is that SPARQL emits neither `ETag` nor `Cache-Control`. That is a documentation baseline, not a newly authorised baseline run (B1/B6).
+- A future server-invariance comparison could use **independent I requests for each PUBLIC and INTERNAL caller** and compare models, tags and headers. Independent callers do not share client validators, so neither caller's first request is V for the other (B3).
+- V would be examined only **within one client session** with that session's cached validator. No cross-caller V or shared-cache reuse is assumed.
+- A **same-browser access-level transition** is a separate open design question (B3): trigger/credential change, sessionStorage survival, cache invalidation or keying, expected I/V/R classes and tag behaviour are unspecified and gated under ADR 0037/NFR-SEC-03 and ADR 0120. No transition is assumed or authorised.
+- RDF and HTML language/header questions remain separate under ADR 0039: RDF has no `Content-Language` and no `pageLang` variant; HTML carries `Content-Language` and conditional `Vary: Accept-Language`. No HTML validator is proposed. Editor/query pages remain level-resolved and are outside default-facing invariance questions.
+- The ADR 0120 caching-header residual, exact variant composition, inventory invalidation and any access-level tag/key/model alternative or level-inclusive/level-independent client-key exception remain open (B3/B6). No `304` rate, validator GO threshold or residual approval is stated.
+
+### M4 conceptual scenarios (not required cells)
+
+- Candidate questions cover `429` and `503` with `Retry-After` as delta-seconds, HTTP-date or absent, including the previously missing 503/delta-seconds combination and the *proposed* 5 s/15 s/60 s absent-header fallback. These are design questions only; there is no required C1–C6 matrix, stub, deadline assertion or pass threshold (B1).
+- A candidate announcement question asks whether **every scripted failure/wait cycle** has its own matching bundle-sourced `aria-live` announcement before its corresponding release. The absent-header example has three cycles, so one announcement per cell would not answer it. No percentage threshold or browser evidence source is authorised (B1/B2).
+- A single-description timeout concept needs only in-flight work; a federated timeout/cancel concept can have queued and in-flight work in one operation. These are coverage questions, not required T-DESC/T-FED cases or timing thresholds (B5).
+- Operation-scope proof is explicitly open (B5): a future design would need a different operation id on the **same origin and client**, survival for a predeclared post-abort interval, subsequent successful completion, and raw timestamps plus abort evidence. The earlier unrelated-control idea does not prove this and is not retained as an assertion.
+- Cap 2 versus cap 4 and the proposed source cap of 5 are design values only. No saturation run, concurrency threshold or source-cap pass criterion is authorised (B1).
+- Own-server `503` behaviour remains unverified and no header guarantee is made. Live-domain observations would remain separate from controlled scenarios; no live or third-party traffic is authorised, and every foreign budget remains open (B1/B6).
+
+### Withdrawn fixed-window formula and open limit evidence
+
+The previously drafted fixed-window formula and 5 % budget threshold are **withdrawn from GO requirements and are not restated here as a measurement method**. `RateLimiter.java:32-47` windows at `tryAcquire` and keys by client/tenant/kind. `RequestIdFilter.java:41-55` records request id, method, path, status and duration, but those completion-log fields do not prove node or `tryAcquire` correlation. No existing evidence source has been demonstrated to supply the required correlation, and new instrumentation is prohibited (B4).
+
+The limit decision and its evidence plan therefore remain **open**. This document does not define C(client,tenant,kind,node,window), claim an existing source for it, or authorise a substitute scaffold. If a future discarded measurement scaffold is proposed, it would need separate explicit authorisation, an assigned owner and a discard plan; none is granted here (B1/B4).
+
+## 4. Evidence and authorisation constraints
+
+- **No environment, run, harness, repeat count or time box is authorised.** References to staging, browser automation, HAR logs or a Node harness in earlier drafts were conceptual possibilities, not approved methods (B1).
+- **Existing metrics and logs are candidate sources only.** Their sufficiency for client/tenant/kind/node/`tryAcquire` correlation, independent-caller comparisons or operation-scope proof has not been demonstrated (B3–B5).
+- **No new instrumentation is authorised.** If existing sources cannot answer a question, that question remains unmeasured and open rather than being estimated (B4).
+- **No production tenant load or unannounced third-party traffic is authorised.** Every federated target's own agreed budget and any coordination remain open (B6).
+- **Any future scaffold would be separate, explicitly authorised, owned, unmerged and discarded.** This document grants no such authorisation and assigns no owner (B1).
+
+## 5. No GO criteria; open limit decision
+
+**All former numerical pass/GO thresholds and GO recommendations are withdrawn.** That includes budget, validator-rate, announcement, concurrency, retry, timeout, cancellation and completion-time thresholds. No GO, NO-GO, design acceptance or limit recommendation can be based on this conceptual proposal.
+
+SPieGeL's own 60/min `sparql` default is unchanged unless the product owner deliberately changes it after separately authorised evidence and every applicable gate. Each federated target's own agreed budget remains separate and open; no foreign 60/min assumption is made (B4/B6). M6/G1 and all other candidate topics are questions only, not evidence for prioritisation or scope change (B6).
+
+## 6. Open risks
+
+- **Unauthorised or impolite traffic:** no run or third-party contact is authorised (B1/B6).
+- **Missing or non-correlatable evidence:** existing logs have not been proven sufficient for limit, caller or operation-scope questions (B3–B5).
+- **Conceptual scaffold divergence:** any future scaffold could diverge from product behaviour and would need separate authorisation and discard; none exists here (B1/B6).
+- **Caller/cache confusion:** independent callers each have I; V is session-local, and same-browser level transition is unresolved (B3).
+- **Validator/residual confusion:** current no-header behaviour, proposed validators and the ADR 0120 residual are different questions (B6).
+- **Scope creep:** conceptual material must not be treated as an authorised spike, GO or build (B1/B6).
+- **G1 misreading:** shared-address questions inform no fix or prioritisation while R6 remains open (B6).
+
+Every risk owner is **unassigned**.
 
 ## 7. Explicit non-goals
 
-- **No phase-2 product code** — no autocomplete, no Comunica-on-island feature code, no merged server change; the spike's scaffolding is discarded.
-- **No limit change decided by the spike alone** — the spike proposes; the product owner decides (R5).
-- **No G1/identity fix**, no rate-limit mechanism change, no new endpoint kind (R4, R6).
-- **No load test of production tenants** and no unannounced traffic to third-party domains.
-- **No new server instrumentation** built for the spike; existing NFR-OPS-05 metrics plus client-side logs suffice (§3).
-- **No Maven or product build runs as part of this plan document**; this document changes documentation only.
+- **No phase-2 product code and no authorised measurement** — no autocomplete, Comunica-on-island feature code, merged server change, harness, scaffold, staging run or third-party request (B1).
+- **No GO, evidence-complete claim or limit decision** — all former measurement/GO thresholds are withdrawn (B4/B6).
+- **No spec-096 amendment, R1–R8 disposition, workflow approval, ADR amendment or ADR 0120 residual decision** — all remain open (B6).
+- **No G1/identity fix, rate-limit mechanism change, new endpoint kind or foreign-budget assumption** (R4/R6/B6).
+- **No production load, unannounced third-party traffic or new instrumentation** (B1/B4/B6).
+- **No Maven or product build runs for this document**; this document changes documentation only.
 
-## 8. After the spike
+## 8. Open product gates (conditional ordering only)
 
-1. Results are written up as a spike report next to this plan, with raw numbers per measurement M1–M6 and every "not measured" named.
-2. The report is reviewed against §5; the product owner then gives — or withholds — the **explicit green light** for a phase-2 build.
-3. Only with that green light does phase 2 (autocomplete per design §3.4, validators per design §3.5, Comunica engine with the polite fetch per design §3.1–3.3) enter implementation, starting from the post-089 revalidation points of ADR 0124 decision 9 and updating spec 096 with the inventory amendment of R3.
-4. Without the green light, phase 2 remains gated and no phase-2 code exists.
+No spike report, spike review or GO exists. This ordering merely preserves the open product gates and mirrors design §7 steps 4–8 **conditionally**; it is not an approved or scheduled workflow, and every owner is unassigned (B1–B6).
+
+1. **No report exists.** A future report would need separately authorised raw evidence and explicit limitations; this proposal supplies neither (B1–B5).
+2. **No review is authorised.** Any future review would be conditional on a separate measurement authorisation and would approve no R1–R8 item, ADR deviation, residual or build.
+3. **Explicit disposition of every R1–R8 — open (design §7 step 5).** Assessment §6 names only R1–R3/R6; requiring disposition of R4/R5/R7/R8 as well is a proposed additional gate, not a quotation from §6 (B6).
+4. **Spec-096 phase-2 amendment (R1–R3 + inventory) — open (design §7 step 6).** Assessment §5 R8 requires R1–R3 in the island spec and R5 evidence before build; inventory/FR-META-03 content and placement remain open (B6).
+5. **ADR 0120 caching-header residual and any ADR 0120/0037 amendment — open (design §7 step 7).** No decision permits the proposed headers, and no access-level tag/key/model alternative or level-inclusive/level-independent client-key exception is chosen. Same-browser transition and NFR-SEC-03/ADR 0037 client keying remain under B3 (B6).
+6. **Explicit build green light — open (design §7 step 8).** Independently of this conditional ordering, no build starts without a product-owner go satisfying assessment §5 R8/§6 and accepted ADR constraints. **No GO or build approval can be based on this conceptual proposal.**
+7. **No implementation without that green light.** Autocomplete, validators and Comunica-on-island remain unimplemented.
+8. **Without the green light, phase 2 remains gated and no phase-2 code exists.**
