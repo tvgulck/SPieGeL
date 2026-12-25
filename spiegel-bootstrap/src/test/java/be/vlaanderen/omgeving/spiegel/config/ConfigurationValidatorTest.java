@@ -1930,4 +1930,73 @@ class ConfigurationValidatorTest {
     assertThat(ConfigurationValidator.validate(propertiesWithDataSource(store)))
         .anyMatch(v -> v.contains("unsupported kind 'yaml'") && v.contains("'xml'"));
   }
+
+  private static TenantProperties tenantWithLicences(
+      Map<String, EndpointProperties> endpoints, Map<String, URI> licencePerLevel) {
+    return new TenantProperties(
+        URI.create("https://data.example.org"),
+        null,
+        "store",
+        endpoints,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        licencePerLevel);
+  }
+
+  @Test
+  void licencePerLevelWithAnUnknownLevelIsRefused() {
+    SpiegelProperties props =
+        properties(
+            tenantWithLicences(
+                Map.of("doc", document("/doc/{id}", "{base}/id/{id}")),
+                Map.of("WRONG", URI.create("https://example.org/terms"))));
+    assertThat(ConfigurationValidator.validate(props))
+        .anyMatch(v -> v.contains("licence-per-level") && v.contains("WRONG"));
+  }
+
+  @Test
+  void licencePerLevelWithValidLevelsPasses() {
+    SpiegelProperties props =
+        properties(
+            tenantWithLicences(
+                Map.of("doc", document("/doc/{id}", "{base}/id/{id}")),
+                Map.of(
+                    "INTERNAL", URI.create("https://example.org/internal"),
+                    "PUBLIC", URI.create("https://example.org/public"))));
+    assertThat(ConfigurationValidator.validate(props)).isEmpty();
+  }
 }

@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.net.URI;
 import java.time.LocalDate;
+import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.context.properties.bind.Binder;
 import org.springframework.mock.env.MockEnvironment;
@@ -86,5 +87,33 @@ class TenantPropertiesBindingTest {
     TenantProperties tenant = properties.tenants().get("example");
     assertThat(tenant.eventStreams()).isEmpty();
     assertThat(tenant.dumps()).isEmpty();
+  }
+
+  @Test
+  void licencePerLevelBindsFromTheYamlKeys() {
+    MockEnvironment environment =
+        new MockEnvironment()
+            .withProperty("spiegel.tenants.example.base", "https://data.example.org")
+            .withProperty("spiegel.tenants.example.licence", "https://example.org/default")
+            .withProperty(
+                "spiegel.tenants.example.licence-per-level[INTERNAL]",
+                "https://example.org/internal");
+    SpiegelProperties properties =
+        Binder.get(environment).bind("spiegel", SpiegelProperties.class).get();
+    TenantProperties tenant = properties.tenants().get("example");
+    assertThat(tenant.licence()).isEqualTo(URI.create("https://example.org/default"));
+    assertThat(tenant.licencePerLevel())
+        .containsExactlyEntriesOf(Map.of("INTERNAL", URI.create("https://example.org/internal")));
+  }
+
+  @Test
+  void licencePerLevelIsEmptyWhenNotConfigured() {
+    MockEnvironment environment =
+        new MockEnvironment()
+            .withProperty("spiegel.tenants.example.base", "https://data.example.org");
+    SpiegelProperties properties =
+        Binder.get(environment).bind("spiegel", SpiegelProperties.class).get();
+    TenantProperties tenant = properties.tenants().get("example");
+    assertThat(tenant.licencePerLevel()).isEmpty();
   }
 }
