@@ -33,8 +33,11 @@ import org.apache.jena.sparql.exec.http.QueryExecutionHTTPBuilder;
  * The cross-domain label extraction of feature 094 phase 1 (ADR 0122, spec 094 story 2): runs one
  * configured, bounded {@code SELECT} against the source tenant's <b>public</b> endpoint and writes
  * a sorted, diff-readable Turtle extract ahead of time — never while a request is handled
- * (NFR-SEC-06). The extract is an ordinary {@code label-sources.files} entry consumed by the
- * existing {@code VocabularyLabels}; this tool changes no runtime code.
+ * (NFR-SEC-06). The extract is consumed through the explicit {@code
+ * label-sources.cross-domain-files} component. At each fresh process-JVM start, the runtime builds
+ * one immutable AC-2.5 snapshot per tenant, fingerprinting every configured file in order with its
+ * classpath path and SHA-256; a refresh therefore lands at a new OS process/JVM start, not through
+ * same-JVM live reload.
  *
  * <p>The configured query projects exactly three variables — {@code ?resource} (the resource IRI),
  * {@code ?predicate} (the label predicate) and {@code ?label} (the label literal) — and should
@@ -47,8 +50,10 @@ import org.apache.jena.sparql.exec.http.QueryExecutionHTTPBuilder;
  *   <li>only literals in the configured interface languages or untagged are kept;
  *   <li>at most {@code maxResources} distinct resources: a source that exceeds the bound fails the
  *       refresh with a clear message instead of producing an unbounded extract (AC-2.3);
- *   <li>the output is written atomically — on any failure the previous extract stays untouched and
- *       the failure is reported (AC-2.4).
+ *   <li>the output is written with an atomic move — on any failure the previous extract stays
+ *       untouched and the failure is reported (AC-2.4). The target filesystem must support {@code
+ *       ATOMIC_MOVE}; an unsupported atomic move fails closed before replacing the previous
+ *       extract, with no non-atomic fallback.
  * </ul>
  *
  * <p>The tool runs with the source's <b>public</b> credentials only (spec 094, AC-2.1, per the
@@ -184,8 +189,8 @@ public final class LabelExtractor {
    * @throws IllegalArgumentException when the configuration is unreadable or invalid, the source is
    *     unknown or not a valid SPARQL source, no public key is configured, the guard key mismatches
    *     or the endpoint differs from the bound source URL — all before any HTTP request
-   * @throws ExtractFailedException when the query or the atomic write fails; the previous extract
-   *     at {@code out} is left untouched in every case
+   * @throws ExtractFailedException when secret resolution, query/setup or the atomic write fails;
+   *     the previous extract at {@code out} is left untouched in every case
    */
   public static Result run(
       Path configFile, String source, Options options, Clock clock, SecretResolver secrets)
@@ -464,9 +469,11 @@ public final class LabelExtractor {
   }
 
   /**
-   * Writes the extract atomically: a temporary file in the same directory, moved over the target
-   * only when the whole extract is written, so a failed refresh never touches the previous extract
-   * (AC-2.4).
+   * Writes the extract through a temporary file in the same directory and a mandatory {@code
+   * ATOMIC_MOVE} with {@code REPLACE_EXISTING}. An unsupported atomic move or any other {@link
+   * IOException} deletes the temporary file and wraps the original exception, so the previous
+   * extract is never replaced by a non-atomic fallback (AC-2.4, product owner decision "Stop met
+   * fout").
    */
   private static void writeAtomically(Path out, String turtle) throws ExtractFailedException {
     Path absolute = out.toAbsolutePath();
@@ -479,15 +486,8 @@ public final class LabelExtractor {
       Files.createDirectories(parent);
       temporary = Files.createTempFile(parent, absolute.getFileName().toString(), ".tmp");
       Files.writeString(temporary, turtle, StandardCharsets.UTF_8);
-      try {
-        Files.move(
-            temporary,
-            absolute,
-            StandardCopyOption.ATOMIC_MOVE,
-            StandardCopyOption.REPLACE_EXISTING);
-      } catch (java.nio.file.AtomicMoveNotSupportedException e) {
-        Files.move(temporary, absolute, StandardCopyOption.REPLACE_EXISTING);
-      }
+      Files.move(
+          temporary, absolute, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
     } catch (IOException e) {
       if (temporary != null) {
         try {

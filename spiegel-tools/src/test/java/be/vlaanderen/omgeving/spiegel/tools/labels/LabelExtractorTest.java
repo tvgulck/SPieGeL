@@ -2,6 +2,7 @@ package be.vlaanderen.omgeving.spiegel.tools.labels;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.catchThrowable;
 
 import com.sun.net.httpserver.HttpServer;
 import java.io.ByteArrayOutputStream;
@@ -10,24 +11,40 @@ import java.io.PrintStream;
 import java.net.InetSocketAddress;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.AtomicMoveNotSupportedException;
+import java.nio.file.CopyOption;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.util.Arrays;
+import java.util.List;
 import java.util.Optional;
+import java.util.Set;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.stream.Stream;
 import org.apache.jena.rdf.model.Model;
 import org.apache.jena.rdf.model.ModelFactory;
 import org.apache.jena.riot.Lang;
 import org.apache.jena.riot.RDFDataMgr;
+import org.assertj.core.api.SoftAssertions;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.api.parallel.Isolated;
+import org.mockito.MockedStatic;
+import org.mockito.Mockito;
 
 /**
  * Tests of the cross-domain label extraction tool (feature 094 phase 1, ADR 0122, spec 094 story 2)
  * against a stub SPARQL endpoint that answers SELECT queries with SPARQL/JSON results.
  */
+@Isolated
 class LabelExtractorTest {
 
   private static final String RDFS_LABEL = "http://www.w3.org/2000/01/rdf-schema#label";
@@ -325,5 +342,162 @@ class LabelExtractorTest {
         .isEqualTo(0);
     assertThat(outBytes.toString(StandardCharsets.UTF_8)).contains("Wrote").contains("1 resources");
     assertThat(Files.readString(extract)).contains("\"Alpha\"@nl");
+  }
+
+  @Test
+  void anUnsupportedAtomicMoveFailsClosedAndPreservesThePreviousExtract() throws Exception {
+    URI endpoint = stubEndpoint(row(A, RDFS_LABEL, label("Alpha", "nl")));
+    Path outputDirectory = Files.createDirectory(dir.resolve("atomic-engine"));
+    Path out = outputDirectory.resolve("previous.ttl");
+    byte[] previousBytes = nonUtf8PreviousBytes();
+    Files.write(out, previousBytes);
+    AtomicMoveProbe probe = new AtomicMoveProbe();
+    Throwable failure;
+    try (probe) {
+      failure =
+          catchThrowable(
+              () ->
+                  LabelExtractor.run(options(endpoint, out, 10_000), Clock.systemUTC(), secrets()));
+    }
+
+    byte[] actualBytes = Files.readAllBytes(out);
+    List<Path> children = directoryChildren(outputDirectory);
+    SoftAssertions.assertSoftly(
+        softly -> {
+          softly.assertThat(failure).isInstanceOf(ExtractFailedException.class);
+          if (failure != null) {
+            softly.assertThat(failure.getCause()).isSameAs(probe.failure.get());
+            softly
+                .assertThat(failure.getCause())
+                .isExactlyInstanceOf(AtomicMoveNotSupportedException.class);
+          }
+          assertAtomicMoveState(softly, probe, out, previousBytes, actualBytes, children);
+        });
+    if (failure != null) {
+      FailureReports.assertSanitized(failure, SECRET);
+    }
+  }
+
+  @Test
+  void theCliStopsWithExitTwoWhenAtomicMoveIsUnsupported() throws Exception {
+    URI endpoint = stubEndpoint(row(A, RDFS_LABEL, label("Alpha", "nl")));
+    Path outputDirectory = Files.createDirectory(dir.resolve("atomic-cli"));
+    Path out = outputDirectory.resolve("previous.ttl");
+    byte[] previousBytes = nonUtf8PreviousBytes();
+    Files.write(out, previousBytes);
+    Path query = dir.resolve("atomic-cli.rq");
+    Files.writeString(query, QUERY);
+    Path config =
+        ReviewedConfigFixtures.writePublicKeyConfig(dir, SOURCE, endpoint, CREDENTIAL_KEY);
+    String[] args =
+        ReviewedConfigFixtures.withConfig(
+            new String[] {
+              "--endpoint", endpoint.toString(),
+              "--query-file", query.toString(),
+              "--out", out.toString(),
+              "--source-tenant", SOURCE,
+              "--credential-key", CREDENTIAL_KEY
+            },
+            config,
+            SOURCE);
+    ByteArrayOutputStream outBytes = new ByteArrayOutputStream();
+    ByteArrayOutputStream errBytes = new ByteArrayOutputStream();
+    PrintStream stdout = new PrintStream(outBytes, true, StandardCharsets.UTF_8);
+    PrintStream stderr = new PrintStream(errBytes, true, StandardCharsets.UTF_8);
+    AtomicMoveProbe probe = new AtomicMoveProbe();
+    int exitCode;
+    try (probe) {
+      exitCode = LabelExtractTool.run(args, stdout, stderr, secrets());
+    }
+
+    byte[] actualBytes = Files.readAllBytes(out);
+    List<Path> children = directoryChildren(outputDirectory);
+    String report =
+        outBytes.toString(StandardCharsets.UTF_8) + errBytes.toString(StandardCharsets.UTF_8);
+    SoftAssertions.assertSoftly(
+        softly -> {
+          softly.assertThat(exitCode).isEqualTo(2);
+          softly.assertThat(report).contains("Label extract failed");
+          assertAtomicMoveState(softly, probe, out, previousBytes, actualBytes, children);
+        });
+    FailureReports.assertSanitizedReport(report, SECRET);
+  }
+
+  private static byte[] nonUtf8PreviousBytes() {
+    return new byte[] {(byte) 0xC3, (byte) 0x28, (byte) 0xFF, 0x00, 0x41};
+  }
+
+  private static List<Path> directoryChildren(Path directory) throws IOException {
+    try (Stream<Path> children = Files.list(directory)) {
+      return children.toList();
+    }
+  }
+
+  private static void assertAtomicMoveState(
+      SoftAssertions softly,
+      AtomicMoveProbe probe,
+      Path out,
+      byte[] previousBytes,
+      byte[] actualBytes,
+      List<Path> children) {
+    softly.assertThat(probe.moves.get()).isEqualTo(1);
+    softly.assertThat(probe.moveOptions).hasSize(1);
+    if (!probe.moveOptions.isEmpty()) {
+      softly
+          .assertThat(probe.moveOptions.get(0))
+          .contains(StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+    }
+    softly.assertThat(probe.target.get()).isEqualTo(out.toAbsolutePath());
+    softly.assertThat(probe.sourceExistedAtMove.get()).isTrue();
+    softly.assertThat(Files.exists(probe.source.get())).isFalse();
+    softly.assertThat(actualBytes).containsExactly(previousBytes);
+    softly.assertThat(children).containsExactly(out);
+  }
+
+  /** A scoped Files mock that fails only the first move and executes every later move for real. */
+  private static final class AtomicMoveProbe implements AutoCloseable {
+    private final AtomicInteger moves = new AtomicInteger();
+    private final List<Set<CopyOption>> moveOptions = new CopyOnWriteArrayList<>();
+    private final AtomicReference<Path> source = new AtomicReference<>();
+    private final AtomicReference<Path> target = new AtomicReference<>();
+    private final AtomicBoolean sourceExistedAtMove = new AtomicBoolean();
+    private final AtomicReference<AtomicMoveNotSupportedException> failure =
+        new AtomicReference<>();
+    private final MockedStatic<Files> mockedFiles;
+
+    private AtomicMoveProbe() {
+      mockedFiles =
+          Mockito.mockStatic(
+              Files.class,
+              invocation -> {
+                if (invocation.getMethod().getName().equals("move")) {
+                  int move = moves.incrementAndGet();
+                  CopyOption[] options = (CopyOption[]) invocation.getRawArguments()[2];
+                  moveOptions.add(Set.copyOf(Arrays.asList(options)));
+                  if (move == 1) {
+                    Path sourcePath = invocation.getArgument(0);
+                    Path targetPath = invocation.getArgument(1);
+                    source.set(sourcePath);
+                    target.set(targetPath);
+                    // A non-move invocation: the default answer below calls the real method.
+                    sourceExistedAtMove.set(Files.exists(sourcePath));
+                    AtomicMoveNotSupportedException exception =
+                        new AtomicMoveNotSupportedException(
+                            sourcePath.toString(),
+                            targetPath.toString(),
+                            "forced atomic move failure");
+                    failure.set(exception);
+                    throw exception;
+                  }
+                }
+                // Every non-move invocation, and every subsequent move, calls the real method.
+                return invocation.callRealMethod();
+              });
+    }
+
+    @Override
+    public void close() {
+      mockedFiles.close();
+    }
   }
 }

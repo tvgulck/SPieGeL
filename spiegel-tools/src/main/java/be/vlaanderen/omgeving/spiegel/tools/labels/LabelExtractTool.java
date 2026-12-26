@@ -40,10 +40,13 @@ import java.util.Set;
  * resolved public key is rejected before any HTTP request, so an internal or level key cannot be
  * passed directly. There is no anonymous fallback.
  *
- * <p>Exit codes: {@code 0} success (a one-line report on stdout), {@code 1} usage or configuration
- * error (including an unreadable or malformed reviewed configuration, an unknown source, a missing
- * public key or a credential-key mismatch — all before any HTTP request), {@code 2} extraction
- * failure (the report on stderr names the failure; the previous extract stays untouched).
+ * <p>Exit codes: {@code 0} success (a one-line report on stdout); {@code 1} CLI, binding, reviewed
+ * source, public-key, credential-guard or endpoint errors (including an unreadable or malformed
+ * configuration, an unknown source, a missing public key or a guard/endpoint mismatch — all before
+ * any HTTP request); {@code 2} extraction or setup failures, including an absent or blank secret, a
+ * source/query failure and a write failure. The target filesystem must support {@code ATOMIC_MOVE}:
+ * an unsupported atomic move is exit {@code 2}, deletes the temporary file and leaves the previous
+ * extract untouched; there is no non-atomic fallback.
  */
 public final class LabelExtractTool {
 
