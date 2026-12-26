@@ -37,8 +37,15 @@ public final class VocabularyLabels {
           "http://www.w3.org/2004/02/skos/core#prefLabel",
           "http://purl.org/dc/terms/title");
 
-  /** The parsed extracts, cached per list of classpath resources. */
-  private static final Map<List<String>, VocabularyLabels> CACHE = new ConcurrentHashMap<>();
+  /**
+   * The parsed extracts, cached per label-source configuration. The cache is keyed by the whole
+   * {@link TenantConfiguration.LabelSources} value (vocabulary and cross-domain files), so two
+   * configurations that differ in either group never share an index. It never reloads: within one
+   * application start the classpath is immutable, and a refresh lands at a new start (the
+   * restart-only contract of AC-2.5), which starts a new JVM with an empty cache.
+   */
+  private static final Map<TenantConfiguration.LabelSources, VocabularyLabels> CACHE =
+      new ConcurrentHashMap<>();
 
   private final Map<String, List<Label>> labelsByIri;
 
@@ -55,20 +62,26 @@ public final class VocabularyLabels {
   }
 
   /**
-   * The labels of the tenant's configured extracts, loaded once and cached per list of files. A
-   * missing file fails the boot, like a missing example query file.
+   * The labels of the tenant's configured extracts, loaded once and cached per label-source
+   * configuration. A missing file fails the boot, like a missing example query file.
    */
   public static VocabularyLabels load(TenantConfiguration.LabelSources sources) {
-    List<String> files = sources == null ? List.of() : sources.files();
-    if (files.isEmpty()) {
+    if (sources == null || (sources.files().isEmpty() && sources.crossDomainFiles().isEmpty())) {
       return empty();
     }
-    return CACHE.computeIfAbsent(files, VocabularyLabels::parse);
+    return CACHE.computeIfAbsent(sources, VocabularyLabels::parse);
   }
 
-  /** Parses the extracts into an index of term IRI to its labels. */
-  private static VocabularyLabels parse(List<String> files) {
+  /**
+   * Parses the extracts into an index of term IRI to its labels: the vocabulary extracts first,
+   * then the cross-domain extracts, each group in configured order (ADR 0122, decision 1: the two
+   * groups hold disjoint namespaces, so their relative order is immaterial; within a group the
+   * configured order decides which label wins a language-priority tie).
+   */
+  private static VocabularyLabels parse(TenantConfiguration.LabelSources sources) {
     Map<String, List<Label>> index = new HashMap<>();
+    List<String> files = new ArrayList<>(sources.files());
+    files.addAll(sources.crossDomainFiles());
     for (String file : files) {
       Model model = ModelFactory.createDefaultModel();
       try (InputStream input = VocabularyLabels.class.getClassLoader().getResourceAsStream(file)) {

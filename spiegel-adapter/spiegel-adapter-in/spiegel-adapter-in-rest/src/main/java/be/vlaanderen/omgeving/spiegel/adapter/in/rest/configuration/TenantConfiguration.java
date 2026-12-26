@@ -335,15 +335,38 @@ public record TenantConfiguration(
    * extracts are parsed once at handler construction and cached, and nothing is ever fetched from
    * the web while a request is handled (NFR-SEC-06).
    *
-   * @param files the classpath resources of the extracts, consulted in order
+   * @param files the classpath resources of the vocabulary extracts, consulted in order
+   * @param crossDomainFiles the classpath resources of the cross-domain extracts (feature 094, spec
+   *     094, ADR 0122): reviewed extracts of labels of resources of OTHER domains, produced ahead
+   *     of time by the extraction tool in {@code spiegel-tools}. This is an EXPLICIT, separate
+   *     component — not a path convention — so that only these files join the configuration version
+   *     and the entity tags (AC-2.5); vocabulary extracts and tenants without cross-domain extracts
+   *     keep their exact legacy versions, tags and pages (AC-3.1). Both groups are consumed by
+   *     {@code VocabularyLabels}: the vocabulary extracts first, then the cross-domain extracts,
+   *     each in configured order (ADR 0122, decision 1: their namespaces are disjoint, so the
+   *     relative order of the two groups is immaterial; within a group the configured order decides
+   *     label priority).
+   *     <p>Insertion position (feature 094, AC-2.5 amendment approved by the product owner): {@code
+   *     crossDomainFiles} is <strong>appended after {@code files}</strong> as one single component,
+   *     per the insertion-position rule of ADR 0054, decision 5 and ADR 0122, decision 1, so every
+   *     existing positional argument keeps its meaning.
    */
-  public record LabelSources(List<String> files) {
+  public record LabelSources(List<String> files, List<String> crossDomainFiles) {
 
     /** No label sources configured. */
-    public static final LabelSources EMPTY = new LabelSources(List.of());
+    public static final LabelSources EMPTY = new LabelSources(List.of(), List.of());
 
     public LabelSources {
       files = files == null ? List.of() : List.copyOf(files);
+      crossDomainFiles = crossDomainFiles == null ? List.of() : List.copyOf(crossDomainFiles);
+    }
+
+    /**
+     * Constructor with only vocabulary extracts (the signature before {@code crossDomainFiles} was
+     * appended).
+     */
+    public LabelSources(List<String> files) {
+      this(files, List.of());
     }
   }
 

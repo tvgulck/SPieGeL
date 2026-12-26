@@ -62,6 +62,7 @@ public class DatasetDescriptionHandler {
   private final SpringTemplateEngine templateEngine;
   private final DatasetStatistics statistics;
   private final VocabularyLabels vocabularyLabels;
+  private final CrossDomainExtractSnapshot crossDomainExtracts;
 
   public DatasetDescriptionHandler(
       TenantConfiguration tenant, SpringTemplateEngine templateEngine) {
@@ -72,11 +73,27 @@ public class DatasetDescriptionHandler {
       TenantConfiguration tenant,
       SpringTemplateEngine templateEngine,
       DatasetStatistics statistics) {
+    this(tenant, templateEngine, statistics, CrossDomainExtractSnapshot.of(tenant.labelSources()));
+  }
+
+  /**
+   * Constructor with the per-boot cross-domain extract snapshot shared by all of the tenant's
+   * handlers (AC-2.5), so the extract bytes are read once per tenant per application start, not
+   * once per handler.
+   */
+  public DatasetDescriptionHandler(
+      TenantConfiguration tenant,
+      SpringTemplateEngine templateEngine,
+      DatasetStatistics statistics,
+      CrossDomainExtractSnapshot crossDomainExtracts) {
     this.tenant = tenant;
     this.templateEngine = templateEngine;
     this.statistics = statistics;
     // FR-HTML-11 (feature 027): the tenant's vocabulary extracts, parsed once and cached.
     this.vocabularyLabels = VocabularyLabels.load(tenant.labelSources());
+    // AC-2.5 (spec 094, ADR 0122, decision 9, as amended): the cross-domain extracts join this
+    // page's entity tag through the shared per-boot snapshot.
+    this.crossDomainExtracts = crossDomainExtracts;
   }
 
   /** Handles a request for {@code /.well-known/void} of this tenant. */
@@ -315,22 +332,34 @@ public class DatasetDescriptionHandler {
    * pav:createdOn} (FR-META-01, feature 025): a new data version changes the tag even when every
    * other fact of the description stays the same, so caches revalidate exactly when the data
    * version moves.
+   *
+   * <p>AC-2.5 (spec 094, ADR 0122, decision 9, as amended; review correction: this handler's tag is
+   * in scope for HTML): the cross-domain extract snapshot joins the digest for affected
+   * configurations only, so a refresh at a new application start changes this page's tag and its
+   * HTML revalidation follows. The tag is shared by every variant of the well-known URI, so it
+   * conservatively changes for RDF validators too, while the RDF triples themselves carry no
+   * extract enrichment (presentation only, ADR 0021, decision 8). A tenant without cross-domain
+   * extracts keeps the exact legacy digest byte for byte (AC-3.1).
    */
   private String weakTag(Model model) {
     ByteArrayOutputStream buffer = new ByteArrayOutputStream();
     RDFDataMgr.write(buffer, model, Lang.TURTLE);
+    StringBuilder input =
+        new StringBuilder()
+            .append(tenant.id())
+            .append('\n')
+            .append(configuredVersion())
+            .append('\n')
+            .append(configuredReleaseDate())
+            .append('\n');
+    if (!crossDomainExtracts.isEmpty()) {
+      input.append(crossDomainExtracts.material()).append('\n');
+    }
+    input.append(buffer.toString(StandardCharsets.UTF_8));
     try {
       byte[] digest =
           MessageDigest.getInstance("SHA-1")
-              .digest(
-                  (tenant.id()
-                          + "\n"
-                          + configuredVersion()
-                          + "\n"
-                          + configuredReleaseDate()
-                          + "\n"
-                          + buffer.toString(StandardCharsets.UTF_8))
-                      .getBytes(StandardCharsets.UTF_8));
+              .digest(input.toString().getBytes(StandardCharsets.UTF_8));
       return "W/\"" + HexFormat.of().formatHex(digest) + "\"";
     } catch (NoSuchAlgorithmException exception) {
       throw new IllegalStateException(exception);

@@ -1,5 +1,6 @@
 package be.vlaanderen.omgeving.spiegel.tools.labels;
 
+import be.vlaanderen.omgeving.spiegel.config.DataSourceProperties;
 import java.io.IOException;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
@@ -10,18 +11,23 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Base64;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.concurrent.TimeUnit;
+import org.apache.jena.atlas.web.HttpException;
 import org.apache.jena.query.QueryExecution;
 import org.apache.jena.query.QuerySolution;
 import org.apache.jena.query.ResultSet;
 import org.apache.jena.rdf.model.Literal;
 import org.apache.jena.rdf.model.RDFNode;
+import org.apache.jena.sparql.engine.http.QueryExceptionHTTP;
 import org.apache.jena.sparql.exec.http.QueryExecutionHTTP;
+import org.apache.jena.sparql.exec.http.QueryExecutionHTTPBuilder;
 
 /**
  * The cross-domain label extraction of feature 094 phase 1 (ADR 0122, spec 094 story 2): runs one
@@ -45,8 +51,22 @@ import org.apache.jena.sparql.exec.http.QueryExecutionHTTP;
  *       the failure is reported (AC-2.4).
  * </ul>
  *
- * <p>The tool is anonymous on purpose: phase 1 extracts public labels only (NFR-SEC-02,
- * NFR-SEC-07), so it accepts no credentials. Authenticated extraction is a decision of its own.
+ * <p>The tool runs with the source's <b>public</b> credentials only (spec 094, AC-2.1, per the
+ * product owner's choice "met inloggegevens bouwen"). The public config-aware entry reads the
+ * reviewed {@code spiegel.data-sources} configuration and resolves {@code
+ * level-credential-keys.PUBLIC} when present, otherwise the source {@code credential-key} fallback
+ * (FR-AC-03, ADR 0047). It validates the source and bound URL and checks the optional credential
+ * guard before any HTTP request. The key resolves through the platform's secret-store convention
+ * (ADR 0028, decision 6) into a {@code username:password} secret, sent as the same Basic {@code
+ * Authorization} header the outbound SPARQL adapters build ({@code
+ * SparqlQueryPort.authorizationFor}).
+ *
+ * <p>The public raw-key signatures fail closed; the package-private engine has only the validated
+ * config-aware delegation, pinned by {@code LabelExtractToolArchitectureTest}. {@link
+ * SecretResolver} is public so programmatic callers can inject the secret lookup, while the command
+ * line uses the environment-based implementation. There is no anonymous or raw-key fallback.
+ * Credential values never appear in logs, reports or exception messages: every failure report is
+ * sanitized at the source.
  */
 public final class LabelExtractor {
 
@@ -68,7 +88,15 @@ public final class LabelExtractor {
 
   private LabelExtractor() {}
 
-  /** The options of one extraction run. */
+  /**
+   * The options of one extraction run.
+   *
+   * @param credentialKey an optional guard compared with the public key resolved from the reviewed
+   *     data-source configuration by the config-aware entry; never the secret itself. A mismatch is
+   *     rejected before HTTP. The public raw-key entries refuse execution, so there is no anonymous
+   *     or raw-key fallback (spec 094, AC-2.1). Appended at the END of the record, per the
+   *     insertion-position rule
+   */
   public record Options(
       URI endpoint,
       String query,
@@ -77,7 +105,8 @@ public final class LabelExtractor {
       String sourceTenant,
       URI sourceEndpoint,
       Set<String> languages,
-      Duration timeout) {
+      Duration timeout,
+      String credentialKey) {
 
     public Options {
       if (maxResources < 1) {
@@ -88,6 +117,32 @@ public final class LabelExtractor {
       timeout = timeout == null ? DEFAULT_TIMEOUT : timeout;
       sourceEndpoint = sourceEndpoint == null ? endpoint : sourceEndpoint;
     }
+
+    /**
+     * Kept so existing callers compile unchanged (review turn 1, finding 2): no credential key,
+     * which fails closed before any query is sent — the extraction runs with the source's public
+     * credentials only (spec 094, AC-2.1); there is no anonymous fallback.
+     */
+    public Options(
+        URI endpoint,
+        String query,
+        Path out,
+        int maxResources,
+        String sourceTenant,
+        URI sourceEndpoint,
+        Set<String> languages,
+        Duration timeout) {
+      this(
+          endpoint,
+          query,
+          out,
+          maxResources,
+          sourceTenant,
+          sourceEndpoint,
+          languages,
+          timeout,
+          null);
+    }
   }
 
   /** The report of a successful extraction. */
@@ -97,19 +152,83 @@ public final class LabelExtractor {
   private record Label(String predicate, String text, String language) {}
 
   /**
-   * Runs the extraction and writes the extract atomically.
-   *
-   * @throws ExtractFailedException when the source cannot be queried, the result violates the
-   *     extract contract or the bound, or the output cannot be written; the previous extract at
-   *     {@code out} is left untouched in every case
+   * Fail-closed compatibility delegate (review turn 2, finding 1): raw-key execution through the
+   * public API is not allowed — the public credential must be resolved from the reviewed
+   * configuration. Kept so existing callers still link; it refuses before any HTTP request. Use
+   * {@link #run(Path, String, Options, Clock, SecretResolver)}.
    */
   public static Result run(Options options) throws ExtractFailedException {
     return run(options, Clock.systemUTC());
   }
 
-  /** Runs the extraction with a given clock (the retrieval date of the header), for tests. */
+  /**
+   * Fail-closed compatibility delegate (review turn 2, finding 1): see {@link #run(Options)}.
+   *
+   * @throws ExtractFailedException always — raw-key execution fails closed before any HTTP request
+   */
   public static Result run(Options options, Clock clock) throws ExtractFailedException {
-    Map<String, List<Label>> labelsByResource = fetch(options);
+    throw new ExtractFailedException(
+        "raw-key execution is not allowed: resolve the source's public credential from the"
+            + " reviewed configuration via run(configFile, source, options, clock, secrets) (spec"
+            + " 094, AC-2.1); there is no anonymous or raw-key fallback");
+  }
+
+  /**
+   * Config-aware execution entry (review turn 2, findings 1-3) — the only public way to execute.
+   * Loads and validates the reviewed data-source configuration, resolves the source's PUBLIC
+   * credential key, checks the optional raw-key guard in {@code options.credentialKey()} and that
+   * the request endpoint matches the bound data source's URL, and only then fetches. The extract's
+   * source endpoint is the bound data source's URL. Programmatic callers outside this package
+   * inject the secret lookup through the public {@link SecretResolver} interface.
+   *
+   * @throws IllegalArgumentException when the configuration is unreadable or invalid, the source is
+   *     unknown or not a valid SPARQL source, no public key is configured, the guard key mismatches
+   *     or the endpoint differs from the bound source URL — all before any HTTP request
+   * @throws ExtractFailedException when the query or the atomic write fails; the previous extract
+   *     at {@code out} is left untouched in every case
+   */
+  public static Result run(
+      Path configFile, String source, Options options, Clock clock, SecretResolver secrets)
+      throws ExtractFailedException {
+    SourceConfiguration config = SourceConfiguration.load(configFile);
+    DataSourceProperties dataSource = config.requireValidSparqlSource(source);
+    String publicKey = config.publicCredentialKey(source);
+    if (options.credentialKey() != null && !options.credentialKey().equals(publicKey)) {
+      throw new IllegalArgumentException(
+          "the supplied credential key does not match the data source's public credential key in"
+              + " the reviewed configuration; an internal or level key is rejected (spec 094,"
+              + " AC-2.1)");
+    }
+    if (options.endpoint() == null || !options.endpoint().equals(dataSource.url())) {
+      throw new IllegalArgumentException(
+          "the request endpoint does not match the data source '"
+              + source
+              + "' URL in the reviewed configuration; credentials are only sent to the bound source"
+              + " (spec 094, AC-2.1)");
+    }
+    Options resolved =
+        new Options(
+            dataSource.url(),
+            options.query(),
+            options.out(),
+            options.maxResources(),
+            options.sourceTenant(),
+            dataSource.url(),
+            options.languages(),
+            options.timeout(),
+            publicKey);
+    return run(resolved, clock, secrets);
+  }
+
+  /**
+   * Runs the extraction with a given clock and secret resolver. This is the package-private engine:
+   * the config-aware entry above resolves and validates the credential before its sole production
+   * delegation here, pinned by {@code LabelExtractToolArchitectureTest}. Tests use it directly to
+   * pin the extract contract; no public raw-key route is provided.
+   */
+  static Result run(Options options, Clock clock, SecretResolver secrets)
+      throws ExtractFailedException {
+    Map<String, List<Label>> labelsByResource = fetch(options, secrets);
     String turtle = serialize(options, labelsByResource, clock);
     writeAtomically(options.out(), turtle);
     int labels = labelsByResource.values().stream().mapToInt(List::size).sum();
@@ -117,44 +236,141 @@ public final class LabelExtractor {
   }
 
   /**
-   * Runs the configured query against the source's public endpoint and collects the kept labels per
-   * resource IRI, failing fast when the distinct-resource bound is exceeded.
+   * The {@code Authorization} header value of the source's public credentials: the configured
+   * credential key resolved through the platform's secret-store convention into a {@code
+   * username:password} secret, sent as the same Basic header the outbound SPARQL adapters build
+   * ({@code SparqlQueryPort.authorizationFor}). Fails before any query is sent when the key is
+   * missing or resolves to nothing — there is no anonymous fallback (spec 094, AC-2.1) — and the
+   * failure names the key and the expected environment variable, never the secret value.
    */
-  private static Map<String, List<Label>> fetch(Options options) throws ExtractFailedException {
+  private static String authorizationOf(Options options, SecretResolver secrets)
+      throws ExtractFailedException {
+    String key = options.credentialKey();
+    if (key == null || key.isBlank()) {
+      throw new ExtractFailedException(
+          "No credential key configured: the extraction runs with the source's public credentials"
+              + " only (spec 094, AC-2.1); configure the data source's public credential-key"
+              + " (--credential-key on the command line)");
+    }
+    Optional<String> secret;
+    try {
+      secret = secrets.secret(key);
+    } catch (RuntimeException e) {
+      // A failing resolver is a setup failure: the report names the key only — never the
+      // resolver's message or cause, which could carry credential material (review turn 1,
+      // finding 1).
+      throw new ExtractFailedException(
+          "The credential key '"
+              + key
+              + "' could not be resolved in the platform's secret store; the extraction runs with"
+              + " the source's public credentials only (spec 094, AC-2.1)");
+    }
+    if (secret.isEmpty()) {
+      throw new ExtractFailedException(
+          "The credential key '"
+              + key
+              + "' resolves to no secret in the platform's secret store (expected environment"
+              + " variable "
+              + EnvironmentSecretResolver.environmentVariableFor(key)
+              + " holding a username:password secret); the extraction runs with the source's"
+              + " public credentials only (spec 094, AC-2.1)");
+    }
+    return "Basic "
+        + Base64.getEncoder().encodeToString(secret.get().getBytes(StandardCharsets.UTF_8));
+  }
+
+  /**
+   * Runs the configured query against the source's public endpoint with the source's public
+   * credentials and collects the kept labels per resource IRI, failing fast when the
+   * distinct-resource bound is exceeded.
+   */
+  private static Map<String, List<Label>> fetch(Options options, SecretResolver secrets)
+      throws ExtractFailedException {
+    String authorization = authorizationOf(options, secrets);
     Map<String, List<Label>> labelsByResource = new TreeMap<>();
-    try (QueryExecution execution =
-        QueryExecutionHTTP.service(options.endpoint().toString())
-            .query(options.query())
-            .timeout(options.timeout().toMillis(), TimeUnit.MILLISECONDS)
-            .build()) {
-      ResultSet rows = execution.execSelect();
-      while (rows.hasNext()) {
-        QuerySolution row = rows.next();
-        Label label = keptLabel(row, options.languages());
-        if (label == null) {
-          continue;
-        }
-        String resource = row.get("resource").asResource().getURI();
-        List<Label> labels = labelsByResource.computeIfAbsent(resource, key -> new ArrayList<>());
-        if (!labels.contains(label)) {
-          labels.add(label);
-        }
-        if (labelsByResource.size() > options.maxResources()) {
-          throw new ExtractFailedException(
-              "The source holds more than the bound of "
-                  + options.maxResources()
-                  + " resources per extract; narrow the configured query or raise the bound"
-                  + " deliberately (spec 094, AC-2.3)");
+    try {
+      // Builder and header setup sit inside the guarded path: an unchecked failure here is a setup
+      // failure and is sanitized exactly like a query failure (review turn 1, finding 1).
+      QueryExecutionHTTPBuilder builder =
+          QueryExecutionHTTP.service(options.endpoint().toString())
+              .timeout(options.timeout().toMillis(), TimeUnit.MILLISECONDS);
+      builder.query(options.query());
+      builder.httpHeader("Authorization", authorization);
+      try (QueryExecution execution = builder.build()) {
+        ResultSet rows = execution.execSelect();
+        while (rows.hasNext()) {
+          QuerySolution row = rows.next();
+          Label label = keptLabel(row, options.languages());
+          if (label == null) {
+            continue;
+          }
+          String resource = row.get("resource").asResource().getURI();
+          List<Label> labels = labelsByResource.computeIfAbsent(resource, key -> new ArrayList<>());
+          if (!labels.contains(label)) {
+            labels.add(label);
+          }
+          if (labelsByResource.size() > options.maxResources()) {
+            throw new ExtractFailedException(
+                "The source holds more than the bound of "
+                    + options.maxResources()
+                    + " resources per extract; narrow the configured query or raise the bound"
+                    + " deliberately (spec 094, AC-2.3)");
+          }
         }
       }
     } catch (ExtractFailedException e) {
       throw e;
     } catch (RuntimeException e) {
-      throw new ExtractFailedException(
-          "The source endpoint " + options.endpoint() + " could not be queried: " + e.getMessage(),
-          e);
+      throw queryFailure(options, e);
     }
     return labelsByResource;
+  }
+
+  /**
+   * Maps any runtime query or setup failure to a report that names only the endpoint and, for an
+   * HTTP response, its numeric status. The raw exception, its message and its cause are
+   * deliberately not attached: Jena exception messages can embed the server's response body, and
+   * neither that body nor any credential material may reach the refresh report or a stack trace
+   * (review turn 1, finding 1).
+   */
+  private static ExtractFailedException queryFailure(Options options, RuntimeException failure) {
+    Integer status = httpStatusOf(failure);
+    if (status != null && (status == 401 || status == 403)) {
+      return new ExtractFailedException(
+          "The source endpoint "
+              + options.endpoint()
+              + " rejected the configured public credentials (HTTP "
+              + status
+              + "); check the credential key and its secret-store entry (spec 094, AC-2.1)");
+    }
+    if (status != null) {
+      return new ExtractFailedException(
+          "The source endpoint "
+              + options.endpoint()
+              + " could not be queried (HTTP "
+              + status
+              + ")");
+    }
+    return new ExtractFailedException(
+        "The source endpoint " + options.endpoint() + " could not be queried");
+  }
+
+  /**
+   * The HTTP status code in the cause chain of a query failure, or {@code null} when there is none.
+   */
+  private static Integer httpStatusOf(Throwable e) {
+    for (Throwable cause = e; cause != null; cause = cause.getCause()) {
+      if (cause instanceof QueryExceptionHTTP http) {
+        return http.getStatusCode();
+      }
+      if (cause instanceof HttpException http) {
+        return http.getStatusCode();
+      }
+      if (cause.getCause() == cause) {
+        break;
+      }
+    }
+    return null;
   }
 
   /**

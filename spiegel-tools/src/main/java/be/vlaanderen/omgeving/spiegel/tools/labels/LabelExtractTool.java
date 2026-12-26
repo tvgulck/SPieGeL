@@ -5,6 +5,7 @@ import java.io.PrintStream;
 import java.net.URI;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Clock;
 import java.time.Duration;
 import java.util.LinkedHashSet;
 import java.util.Set;
@@ -18,22 +19,38 @@ import java.util.Set;
  *
  * <pre>
  * usage: LabelExtractTool --endpoint &lt;url&gt; --query-file &lt;file&gt; --out &lt;file&gt;
+ *        --config &lt;file&gt; --source &lt;name&gt;
+ *        [--credential-key &lt;key&gt;]
  *        [--max-resources &lt;n&gt;] [--source-tenant &lt;id&gt;] [--source-endpoint &lt;url&gt;]
  *        [--languages &lt;en,nl&gt;] [--timeout-seconds &lt;n&gt;]
  * </pre>
  *
  * The configured query projects exactly {@code ?resource ?predicate ?label} and should carry its
  * own {@code LIMIT} as defence in depth; the tool enforces the label predicates, the languages and
- * the resource bound itself. The tool is anonymous: phase 1 extracts public labels only.
+ * the resource bound itself. The tool runs with the source's <b>public</b> credentials only (spec
+ * 094, AC-2.1), resolved from the <b>reviewed</b> data-source configuration rather than from an
+ * arbitrary raw key name (product owner follow-up choice "Koppel aan bronconfiguratie"): {@code
+ * --config} names the reviewed YAML and {@code --source} the data source under {@code
+ * spiegel.data-sources}, whose public credential key is {@code level-credential-keys.PUBLIC} when
+ * present, otherwise the source {@code credential-key} fallback — the runtime's exact semantics
+ * (FR-AC-03, ADR 0047), read with the existing Spring binding of spiegel-bootstrap (ADR 0026,
+ * decision 2). The key resolves through the platform's secret-store convention (ADR 0028, decision
+ * 6; {@code SPIEGEL_SECRET_<KEY>}) — never the secret itself. An unknown source, a source without a
+ * public key, a malformed configuration, or a {@code --credential-key} that does not match the
+ * resolved public key is rejected before any HTTP request, so an internal or level key cannot be
+ * passed directly. There is no anonymous fallback.
  *
- * <p>Exit codes: {@code 0} success (a one-line report on stdout), {@code 1} usage error, {@code 2}
- * extraction failure (the report on stderr names the failure; the previous extract stays
- * untouched).
+ * <p>Exit codes: {@code 0} success (a one-line report on stdout), {@code 1} usage or configuration
+ * error (including an unreadable or malformed reviewed configuration, an unknown source, a missing
+ * public key or a credential-key mismatch — all before any HTTP request), {@code 2} extraction
+ * failure (the report on stderr names the failure; the previous extract stays untouched).
  */
 public final class LabelExtractTool {
 
   private static final String USAGE =
       "usage: LabelExtractTool --endpoint <url> --query-file <file> --out <file>"
+          + " --config <file> --source <name>"
+          + " [--credential-key <key>]"
           + " [--max-resources <n>] [--source-tenant <id>] [--source-endpoint <url>]"
           + " [--languages <en,nl>] [--timeout-seconds <n>]";
 
@@ -48,6 +65,30 @@ public final class LabelExtractTool {
 
   /** Runs the tool; separated from {@link #main(String[])} so tests can call it directly. */
   static int run(String[] args, PrintStream out, PrintStream err) {
+    return run(args, out, err, new EnvironmentSecretResolver());
+  }
+
+  /**
+   * Runs the tool with a given secret resolver, for tests; the command line uses the platform's
+   * environment-based {@link EnvironmentSecretResolver}.
+   */
+  static int run(String[] args, PrintStream out, PrintStream err, SecretResolver secrets) {
+    try {
+      return runGuarded(args, out, err, secrets);
+    } catch (RuntimeException e) {
+      // No unchecked failure escapes the command line (review turn 1, finding 1): the report is
+      // generic and carries no exception message or stack trace that could expose server bodies or
+      // credential material. The previous extract stays untouched — a failed run never reaches the
+      // atomic move.
+      err.println(
+          "Label extract failed: an unexpected error occurred; no details are reported that could"
+              + " expose credentials, and the previous extract stays untouched");
+      return 2;
+    }
+  }
+
+  private static int runGuarded(
+      String[] args, PrintStream out, PrintStream err, SecretResolver secrets) {
     Parsed parsed;
     try {
       parsed = parse(args);
@@ -64,7 +105,11 @@ public final class LabelExtractTool {
       return 1;
     }
     try {
-      LabelExtractor.Result result = LabelExtractor.run(options);
+      // Config-aware execution entry: configuration is enforced inside LabelExtractor (review turn
+      // 2, finding 1), before any HTTP request.
+      LabelExtractor.Result result =
+          LabelExtractor.run(
+              parsed.configFile(), parsed.source(), options, Clock.systemUTC(), secrets);
       out.println(
           "Wrote "
               + result.written()
@@ -75,13 +120,17 @@ public final class LabelExtractTool {
               + " labels from "
               + options.endpoint());
       return 0;
+    } catch (IllegalArgumentException e) {
+      // Configuration/validation/guard/endpoint error, reported before any HTTP request.
+      err.println("Label extract: " + e.getMessage());
+      return 1;
     } catch (ExtractFailedException e) {
       err.println("Label extract failed: " + e.getMessage());
       return 2;
     }
   }
 
-  /** The parsed command line, before the query file is read. */
+  /** The parsed command line, before the query file and the reviewed configuration are read. */
   private record Parsed(
       URI endpoint,
       Path queryFile,
@@ -90,7 +139,10 @@ public final class LabelExtractTool {
       String sourceTenant,
       URI sourceEndpoint,
       Set<String> languages,
-      Duration timeout) {}
+      Duration timeout,
+      String credentialKey,
+      Path configFile,
+      String source) {}
 
   private static Parsed parse(String[] args) {
     URI endpoint = null;
@@ -101,6 +153,9 @@ public final class LabelExtractTool {
     URI sourceEndpoint = null;
     Set<String> languages = LabelExtractor.DEFAULT_LANGUAGES;
     Duration timeout = LabelExtractor.DEFAULT_TIMEOUT;
+    String credentialKey = null;
+    Path configFile = null;
+    String source = null;
     for (int i = 0; i < args.length; i++) {
       String arg = args[i];
       String value = i + 1 < args.length ? args[i + 1] : null;
@@ -137,6 +192,18 @@ public final class LabelExtractTool {
           timeout = Duration.ofSeconds(integer(value, arg));
           i++;
         }
+        case "--credential-key" -> {
+          credentialKey = required(value, arg);
+          i++;
+        }
+        case "--config" -> {
+          configFile = path(value, arg);
+          i++;
+        }
+        case "--source" -> {
+          source = required(value, arg);
+          i++;
+        }
         default -> throw new IllegalArgumentException("unknown argument: " + arg);
       }
     }
@@ -149,8 +216,28 @@ public final class LabelExtractTool {
     if (out == null) {
       throw new IllegalArgumentException("--out is required");
     }
+    if (configFile == null) {
+      throw new IllegalArgumentException(
+          "--config is required: the public credential is resolved from the reviewed data-source"
+              + " configuration, not from an arbitrary raw key name (spec 094, AC-2.1)");
+    }
+    if (source == null) {
+      throw new IllegalArgumentException(
+          "--source is required: it names the data source under spiegel.data-sources whose public"
+              + " credential key is resolved");
+    }
     return new Parsed(
-        endpoint, queryFile, out, maxResources, sourceTenant, sourceEndpoint, languages, timeout);
+        endpoint,
+        queryFile,
+        out,
+        maxResources,
+        sourceTenant,
+        sourceEndpoint,
+        languages,
+        timeout,
+        credentialKey,
+        configFile,
+        source);
   }
 
   private static LabelExtractor.Options toOptions(Parsed parsed) throws IOException {
@@ -166,6 +253,9 @@ public final class LabelExtractTool {
     if (!query.toUpperCase(java.util.Locale.ROOT).contains("SELECT")) {
       throw new IllegalArgumentException("the configured query must be a SELECT");
     }
+    // The credential key is resolved from the reviewed configuration inside LabelExtractor's
+    // config-aware entry (review turn 2, finding 1); here the raw --credential-key is carried only
+    // as the optional guard that entry checks.
     return new LabelExtractor.Options(
         parsed.endpoint(),
         query,
@@ -174,7 +264,8 @@ public final class LabelExtractTool {
         parsed.sourceTenant(),
         parsed.sourceEndpoint(),
         parsed.languages(),
-        parsed.timeout());
+        parsed.timeout(),
+        parsed.credentialKey());
   }
 
   private static String required(String value, String arg) {

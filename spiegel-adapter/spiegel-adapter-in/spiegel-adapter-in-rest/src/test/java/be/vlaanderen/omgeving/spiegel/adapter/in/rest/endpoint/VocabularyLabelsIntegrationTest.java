@@ -98,8 +98,12 @@ class VocabularyLabelsIntegrationTest {
               TenantConfiguration.DEFAULT_PAGE_SIZE,
               Map.of("dct", DCT, "skos", SKOS),
               List.of("nl", "en"),
+              // Feature 094 AC-2.5 amendment: the cross-domain extract is configured through the
+              // EXPLICIT cross-domain component, next to the vocabulary extracts — not through a
+              // path convention. Both groups are consumed with the existing resolution order.
               new TenantConfiguration.LabelSources(
-                  List.of("vocabularies/test-vocabulary.ttl", "labels/algemeen-code-list.ttl")));
+                  List.of("vocabularies/test-vocabulary.ttl"),
+                  List.of("labels/algemeen-code-list.ttl")));
       return new WebAdapterConfiguration(List.of(example), List.of());
     }
 
@@ -216,9 +220,12 @@ class VocabularyLabelsIntegrationTest {
   @Test
   void crossDomainObjectInTheExtractShowsItsLabelAsLinkText() throws Exception {
     // Feature 094 phase 1, AC-1.1: the linked concept of the other domain (algemeen) has no label
-    // in the description graph; the cross-domain extract — an ordinary label-sources.files entry
-    // in the extraction tool's format — supplies it, chosen by the tenant's language priority
-    // (nl before en), and the link still points to the concept's IRI.
+    // in the description graph; the cross-domain extract — configured through the EXPLICIT
+    // label-sources.cross-domain-files component (not an ordinary label-sources.files entry), in
+    // the extraction tool's format — supplies it, chosen by the tenant's language priority
+    // (nl before en), and the link still points to the concept's IRI. A refreshed extract lands at
+    // a fresh process JVM (restart-only contract): this in-JVM test reads the fixed classpath
+    // extract once, so it proves consumption, not a same-JVM reload.
     assertThat(html())
         .contains(
             "<a href=\"https://data.algemeen.example.org/id/concept/123\">Milieuvergunning</a>")

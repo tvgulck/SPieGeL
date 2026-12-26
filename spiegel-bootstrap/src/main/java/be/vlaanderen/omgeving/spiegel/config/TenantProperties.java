@@ -4,6 +4,7 @@ import java.net.URI;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
+import org.springframework.boot.context.properties.bind.ConstructorBinding;
 
 /**
  * One tenant (domain) of SPieGeL.
@@ -369,9 +370,31 @@ public record TenantProperties(
    * external vocabularies as classpath resources, e.g. {@code vocabularies/dcterms.ttl}, each
    * holding per term its labels ({@code rdfs:label}, {@code skos:prefLabel}, {@code dct:title}).
    *
-   * @param files the classpath resources of the extracts, consulted in order
+   * @param files the classpath resources of the vocabulary extracts, consulted in order
+   * @param crossDomainFiles the classpath resources of the cross-domain extracts (feature 094, spec
+   *     094, ADR 0122): an explicit, separate component — not a path convention — so that only
+   *     these files join the configuration version and the entity tags (AC-2.5); vocabulary
+   *     extracts and tenants without cross-domain extracts keep their exact legacy versions, tags
+   *     and pages (AC-3.1). Appended after {@code files} per the insertion-position rule of ADR
+   *     0054, decision 5; may be omitted.
    */
-  public record LabelSourcesProperties(List<String> files) {}
+  public record LabelSourcesProperties(List<String> files, List<String> crossDomainFiles) {
+
+    // @ConstructorBinding pins the canonical constructor now that the convenience constructor
+    // below keeps old call sites compiling: Spring Boot deduces a bind constructor only when at
+    // most one candidate is non-private, so without this annotation the label-sources binding
+    // silently stops (same pattern as EndpointProperties and DataSourceProperties).
+    @ConstructorBinding
+    public LabelSourcesProperties {}
+
+    /**
+     * Constructor with only the vocabulary extracts (the signature before {@code crossDomainFiles}
+     * was appended), so existing call sites keep their meaning.
+     */
+    public LabelSourcesProperties(List<String> files) {
+      this(files, List.of());
+    }
+  }
 
   /**
    * The page-layout rules of a tenant (FR-HTML-03, feature 028), evaluated in order on the HTML

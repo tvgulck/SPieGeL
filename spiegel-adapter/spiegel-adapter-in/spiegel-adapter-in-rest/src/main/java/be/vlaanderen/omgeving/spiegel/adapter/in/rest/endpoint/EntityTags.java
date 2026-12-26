@@ -23,7 +23,15 @@ import org.springframework.http.MediaType;
  * without serialisation.
  *
  * <p>One instance serves one tenant; the configuration version is the hash of that tenant's
- * endpoint configuration.
+ * endpoint configuration and, since AC-2.5 (spec 094, ADR 0122, decision 9, as amended by the
+ * product owner), of its EXPLICIT cross-domain label extracts alone.
+ *
+ * <p>Refresh contract (product owner amendment): a refresh of an extract lands at a NEW application
+ * start, delivered as a new configuration artefact (ADR 0013). The cross-domain content snapshot is
+ * computed once per tenant per boot and shared by the handlers ({@link
+ * CrossDomainExtractSnapshot}); same-JVM mutation of the classpath and shared or live-reloading
+ * caches are out of scope. The description cache key is unchanged under this contract: the
+ * in-memory cache is bound to one boot and never crosses a restart.
  */
 public final class EntityTags {
 
@@ -37,14 +45,18 @@ public final class EntityTags {
   private final String configurationVersion;
   private final String bootId;
 
-  public EntityTags(DeploymentInfo deployment, TenantConfiguration tenant) {
-    this(deployment.bootId(), tenant);
+  public EntityTags(
+      DeploymentInfo deployment,
+      TenantConfiguration tenant,
+      CrossDomainExtractSnapshot crossDomainExtracts) {
+    this(deployment.bootId(), tenant, crossDomainExtracts);
   }
 
-  public EntityTags(String bootId, TenantConfiguration tenant) {
+  public EntityTags(
+      String bootId, TenantConfiguration tenant, CrossDomainExtractSnapshot crossDomainExtracts) {
     this.bootId = bootId;
     this.spiegelVersion = spiegelVersion();
-    this.configurationVersion = configurationVersion(tenant);
+    this.configurationVersion = configurationVersion(tenant, crossDomainExtracts);
   }
 
   /**
@@ -103,14 +115,28 @@ public final class EntityTags {
 
   /**
    * The version of the tenant's configuration: a short hash of its endpoints (kind, path, location,
-   * status and resource template), so a rollout of the configuration changes every tag even when
-   * the data did not.
+   * status and resource template) and of its cross-domain extracts, so a rollout of the
+   * configuration changes every tag even when the data did not.
+   *
+   * <p>AC-2.5 (spec 094, ADR 0122, decision 9, as amended): ONLY the explicit cross-domain
+   * component joins the version, through the per-boot {@link CrossDomainExtractSnapshot} — each
+   * extract in configured order (the order decides label priority, ADR 0122, decision 1) with its
+   * classpath path and the SHA-256 of its raw bytes. A refresh rewrites the extract at the same
+   * path, so hashing only the paths would miss it; the content hash moves exactly when the bytes
+   * move. Vocabulary extracts never join the version, and a tenant without cross-domain extracts
+   * keeps the exact canonical string of before, so its version, tags, cache keys and pages stay
+   * byte-identical to the previous release (AC-3.1). A tenant that adds the cross-domain component
+   * for the first time sees a one-time version change on that rollout.
    */
-  static String configurationVersion(TenantConfiguration tenant) {
+  static String configurationVersion(
+      TenantConfiguration tenant, CrossDomainExtractSnapshot crossDomainExtracts) {
     StringBuilder canonical = new StringBuilder(tenant.id());
     for (EndpointConfiguration endpoint : tenant.endpoints()) {
       // The record's toString is deterministic: kind, path, location, status, resource.
       canonical.append('|').append(endpoint);
+    }
+    if (!crossDomainExtracts.isEmpty()) {
+      canonical.append('|').append(crossDomainExtracts.material());
     }
     return shortHash(canonical.toString());
   }

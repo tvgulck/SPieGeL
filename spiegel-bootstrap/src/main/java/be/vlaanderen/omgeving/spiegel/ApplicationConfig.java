@@ -266,14 +266,21 @@ public class ApplicationConfig {
   }
 
   /**
-   * Maps the tenant's label sources (FR-HTML-11, feature 027, ADR 0021): the reviewed extracts of
-   * external vocabularies as classpath resources, or {@code null} when the tenant configures none.
+   * Maps the tenant's label sources (FR-HTML-11, feature 027, ADR 0021; feature 094, AC-2.5): the
+   * reviewed extracts of external vocabularies and the explicit cross-domain extracts as classpath
+   * resources, or {@code null} when the tenant configures neither. The cross-domain component is
+   * mapped separately so that only it joins the configuration version and the entity tags.
    */
   private static TenantConfiguration.LabelSources labelSourcesOf(TenantProperties tenant) {
-    if (tenant.labelSources() == null || tenant.labelSources().files() == null) {
+    if (tenant.labelSources() == null) {
       return null;
     }
-    return new TenantConfiguration.LabelSources(tenant.labelSources().files());
+    java.util.List<String> files = tenant.labelSources().files();
+    java.util.List<String> crossDomainFiles = tenant.labelSources().crossDomainFiles();
+    if (files == null && crossDomainFiles == null) {
+      return null;
+    }
+    return new TenantConfiguration.LabelSources(files, crossDomainFiles);
   }
 
   /**

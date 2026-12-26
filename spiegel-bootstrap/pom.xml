@@ -126,6 +126,11 @@
       <plugin>
         <groupId>org.springframework.boot</groupId>
         <artifactId>spring-boot-maven-plugin</artifactId>
+        <configuration>
+          <!-- Keep the main artifact an ordinary thin JAR for the offline label tool; attach the
+               executable Spring Boot archive separately as spiegel-bootstrap-...-exec.jar. -->
+          <classifier>exec</classifier>
+        </configuration>
       </plugin>
     </plugins>
   </build>

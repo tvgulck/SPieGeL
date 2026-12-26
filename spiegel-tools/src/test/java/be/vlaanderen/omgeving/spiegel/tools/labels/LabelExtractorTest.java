@@ -15,6 +15,7 @@ import java.nio.file.Path;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.util.Optional;
 import org.apache.jena.rdf.model.Model;
 import org.apache.jena.rdf.model.ModelFactory;
 import org.apache.jena.riot.Lang;
@@ -99,6 +100,18 @@ class LabelExtractorTest {
     return literalBinding("label", text, language);
   }
 
+  private static final String CREDENTIAL_KEY = "algemeen-public";
+  private static final String SOURCE = "algemeen";
+  private static final String SECRET = "public-user:public-pass";
+
+  /**
+   * A fake secret store (the platform's {@code SecretStore} convention, ADR 0028 decision 6): the
+   * credential key resolves to the test secret, as the CI environment would supply it.
+   */
+  private static SecretResolver secrets() {
+    return key -> CREDENTIAL_KEY.equals(key) ? Optional.of(SECRET) : Optional.empty();
+  }
+
   private static LabelExtractor.Options options(URI endpoint, Path out, int maxResources) {
     return new LabelExtractor.Options(
         endpoint,
@@ -108,7 +121,8 @@ class LabelExtractorTest {
         "algemeen",
         endpoint,
         LabelExtractor.DEFAULT_LANGUAGES,
-        LabelExtractor.DEFAULT_TIMEOUT);
+        LabelExtractor.DEFAULT_TIMEOUT,
+        CREDENTIAL_KEY);
   }
 
   @Test
@@ -132,7 +146,8 @@ class LabelExtractorTest {
     Path out = dir.resolve("labels/algemeen.ttl");
     Clock clock = Clock.fixed(Instant.parse("2026-12-25T00:00:00Z"), ZoneOffset.UTC);
 
-    LabelExtractor.Result result = LabelExtractor.run(options(endpoint, out, 10_000), clock);
+    LabelExtractor.Result result =
+        LabelExtractor.run(options(endpoint, out, 10_000), clock, secrets());
 
     assertThat(result.resources()).isEqualTo(2);
     assertThat(result.labels()).isEqualTo(6);
@@ -187,7 +202,8 @@ class LabelExtractorTest {
     Files.createDirectories(out.getParent());
     Files.writeString(out, "previous extract\n");
 
-    assertThatThrownBy(() -> LabelExtractor.run(options(endpoint, out, 2)))
+    assertThatThrownBy(
+            () -> LabelExtractor.run(options(endpoint, out, 2), Clock.systemUTC(), secrets()))
         .isInstanceOf(ExtractFailedException.class)
         .hasMessageContaining("bound of 2 resources");
     assertThat(Files.readString(out)).isEqualTo("previous extract\n");
@@ -200,7 +216,11 @@ class LabelExtractorTest {
     Files.writeString(out, "previous extract\n");
 
     assertThatThrownBy(
-            () -> LabelExtractor.run(options(URI.create("http://127.0.0.1:1/sparql"), out, 10_000)))
+            () ->
+                LabelExtractor.run(
+                    options(URI.create("http://127.0.0.1:1/sparql"), out, 10_000),
+                    Clock.systemUTC(),
+                    secrets()))
         .isInstanceOf(ExtractFailedException.class)
         .hasMessageContaining("could not be queried");
     assertThat(Files.readString(out)).isEqualTo("previous extract\n");
@@ -212,6 +232,9 @@ class LabelExtractorTest {
     ByteArrayOutputStream errBytes = new ByteArrayOutputStream();
     PrintStream out = new PrintStream(outBytes, true, StandardCharsets.UTF_8);
     PrintStream err = new PrintStream(errBytes, true, StandardCharsets.UTF_8);
+    URI unreachable = URI.create("http://127.0.0.1:1/sparql");
+    Path config =
+        ReviewedConfigFixtures.writePublicKeyConfig(dir, SOURCE, unreachable, CREDENTIAL_KEY);
 
     // Usage error: no arguments.
     assertThat(LabelExtractTool.run(new String[] {}, out, err)).isEqualTo(1);
@@ -224,12 +247,22 @@ class LabelExtractorTest {
     assertThat(
             LabelExtractTool.run(
                 new String[] {
-                  "--endpoint", "http://127.0.0.1:1/sparql",
-                  "--query-file", badQuery.toString(),
-                  "--out", dir.resolve("x.ttl").toString()
+                  "--endpoint",
+                  "http://127.0.0.1:1/sparql",
+                  "--query-file",
+                  badQuery.toString(),
+                  "--out",
+                  dir.resolve("x.ttl").toString(),
+                  "--credential-key",
+                  CREDENTIAL_KEY,
+                  "--config",
+                  config.toString(),
+                  "--source",
+                  SOURCE
                 },
                 out,
-                err))
+                err,
+                secrets()))
         .isEqualTo(1);
     assertThat(errBytes.toString(StandardCharsets.UTF_8)).contains("?predicate");
 
@@ -240,31 +273,55 @@ class LabelExtractorTest {
     assertThat(
             LabelExtractTool.run(
                 new String[] {
-                  "--endpoint", "http://127.0.0.1:1/sparql",
-                  "--query-file", query.toString(),
-                  "--out", dir.resolve("x.ttl").toString()
+                  "--endpoint",
+                  "http://127.0.0.1:1/sparql",
+                  "--query-file",
+                  query.toString(),
+                  "--out",
+                  dir.resolve("x.ttl").toString(),
+                  "--credential-key",
+                  CREDENTIAL_KEY,
+                  "--config",
+                  config.toString(),
+                  "--source",
+                  SOURCE
                 },
                 out,
-                err))
+                err,
+                secrets()))
         .isEqualTo(2);
     assertThat(errBytes.toString(StandardCharsets.UTF_8)).contains("Label extract failed");
 
-    // Success against the stub endpoint.
+    // Success against the stub endpoint; the reviewed configuration's URL is the stub URL, so the
+    // request endpoint matches the bound data source (review turn 2, finding 2).
     URI endpoint = stubEndpoint(row(A, RDFS_LABEL, label("Alpha", "nl")));
+    config = ReviewedConfigFixtures.writePublicKeyConfig(dir, SOURCE, endpoint, CREDENTIAL_KEY);
     Path extract = dir.resolve("labels/algemeen.ttl");
     outBytes.reset();
     errBytes.reset();
     assertThat(
             LabelExtractTool.run(
                 new String[] {
-                  "--endpoint", endpoint.toString(),
-                  "--query-file", query.toString(),
-                  "--out", extract.toString(),
-                  "--source-tenant", "algemeen",
-                  "--max-resources", "100"
+                  "--endpoint",
+                  endpoint.toString(),
+                  "--query-file",
+                  query.toString(),
+                  "--out",
+                  extract.toString(),
+                  "--source-tenant",
+                  "algemeen",
+                  "--max-resources",
+                  "100",
+                  "--credential-key",
+                  CREDENTIAL_KEY,
+                  "--config",
+                  config.toString(),
+                  "--source",
+                  SOURCE
                 },
                 out,
-                err))
+                err,
+                secrets()))
         .isEqualTo(0);
     assertThat(outBytes.toString(StandardCharsets.UTF_8)).contains("Wrote").contains("1 resources");
     assertThat(Files.readString(extract)).contains("\"Alpha\"@nl");

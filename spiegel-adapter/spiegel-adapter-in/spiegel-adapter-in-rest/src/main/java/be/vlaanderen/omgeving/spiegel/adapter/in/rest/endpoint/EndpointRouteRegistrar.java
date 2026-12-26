@@ -83,11 +83,18 @@ public class EndpointRouteRegistrar implements SmartInitializingSingleton {
       // tenant, shared by the front page and the well-known description, whose background refresh
       // is started once here.
       DatasetStatistics statistics = statisticsOf(tenant);
+      // AC-2.5 (spec 094, ADR 0122, decision 9, as amended): ONE immutable snapshot of the
+      // tenant's cross-domain extracts per application start, shared by the document, collection
+      // and dataset-description handlers below, so the extract bytes are read once per tenant per
+      // boot — not once per endpoint. It is a plain value passed by construction, never a static
+      // cache, and it never reloads within a boot (restart-only contract).
+      CrossDomainExtractSnapshot crossDomainExtracts =
+          CrossDomainExtractSnapshot.of(tenant.labelSources());
       for (EndpointConfiguration endpoint : tenant.endpoints()) {
         if (endpoint.kind() == EndpointConfiguration.Kind.REDIRECT) {
           registerRedirect(tenant, endpoint);
         } else if (endpoint.kind() == EndpointConfiguration.Kind.DOCUMENT) {
-          registerDocument(tenant, endpoint);
+          registerDocument(tenant, endpoint, crossDomainExtracts);
         } else if (endpoint.kind() == EndpointConfiguration.Kind.STATIC) {
           registerStatic(tenant, endpoint);
         } else if (endpoint.kind() == EndpointConfiguration.Kind.SPARQL) {
@@ -97,7 +104,7 @@ public class EndpointRouteRegistrar implements SmartInitializingSingleton {
         } else if (endpoint.kind() == EndpointConfiguration.Kind.PORTAL) {
           registerPortal(tenant, endpoint);
         } else if (endpoint.kind() == EndpointConfiguration.Kind.COLLECTION) {
-          registerCollection(tenant, endpoint);
+          registerCollection(tenant, endpoint, crossDomainExtracts);
         } else if (endpoint.kind() == EndpointConfiguration.Kind.EVENTS) {
           registerEvents(tenant, endpoint);
         } else if (endpoint.kind() == EndpointConfiguration.Kind.SEARCH) {
@@ -106,7 +113,7 @@ public class EndpointRouteRegistrar implements SmartInitializingSingleton {
       }
       // Feature 006 (FR-META-01): every tenant also serves its dataset description at the fixed
       // well-known path, with the derived statistics of feature 016 shared with the front page.
-      registerDatasetDescription(tenant, statistics);
+      registerDatasetDescription(tenant, statistics, crossDomainExtracts);
       // Feature 018 (FR-HTML-16, ADR 0019): every tenant also serves its sitemap and robots.txt.
       registerSitemap(tenant);
       registerRobots(tenant);
@@ -189,9 +196,11 @@ public class EndpointRouteRegistrar implements SmartInitializingSingleton {
    * document (feature 005, ADR 0027).
    */
   private void registerDatasetDescription(
-      TenantConfiguration tenant, DatasetStatistics statistics) {
+      TenantConfiguration tenant,
+      DatasetStatistics statistics,
+      CrossDomainExtractSnapshot crossDomainExtracts) {
     DatasetDescriptionHandler handler =
-        new DatasetDescriptionHandler(tenant, templateEngine, statistics);
+        new DatasetDescriptionHandler(tenant, templateEngine, statistics, crossDomainExtracts);
     Method method =
         ReflectionUtils.findMethod(
             DatasetDescriptionHandler.class, "describe", HttpServletRequest.class);
@@ -289,14 +298,17 @@ public class EndpointRouteRegistrar implements SmartInitializingSingleton {
    * resource URI from the path variables and fetches its description graph through the use case,
    * with the same {@link DescriptionCache} and {@link EntityTags} as a document handler.
    */
-  private void registerCollection(TenantConfiguration tenant, EndpointConfiguration endpoint) {
+  private void registerCollection(
+      TenantConfiguration tenant,
+      EndpointConfiguration endpoint,
+      CrossDomainExtractSnapshot crossDomainExtracts) {
     CollectionEndpointHandler handler =
         new CollectionEndpointHandler(
             tenant,
             endpoint,
             useCase,
             descriptionCache,
-            new EntityTags(deploymentInfo, tenant),
+            new EntityTags(deploymentInfo, tenant, crossDomainExtracts),
             templateEngine,
             metricsRecorder);
     Method method =
@@ -435,7 +447,10 @@ public class EndpointRouteRegistrar implements SmartInitializingSingleton {
     handlerMapping.registerMapping(info, handler, method);
   }
 
-  private void registerDocument(TenantConfiguration tenant, EndpointConfiguration endpoint) {
+  private void registerDocument(
+      TenantConfiguration tenant,
+      EndpointConfiguration endpoint,
+      CrossDomainExtractSnapshot crossDomainExtracts) {
     // Feature 030 (FR-HTML-05): the thesaurus hierarchy of concept scheme pages uses only the
     // tenant's default data source; page blocks and events instead honour an endpoint override.
     // Without a default source no section is shown.
@@ -447,7 +462,7 @@ public class EndpointRouteRegistrar implements SmartInitializingSingleton {
             endpoint,
             useCase,
             descriptionCache,
-            new EntityTags(deploymentInfo, tenant),
+            new EntityTags(deploymentInfo, tenant, crossDomainExtracts),
             templateEngine,
             metricsRecorder,
             binding);

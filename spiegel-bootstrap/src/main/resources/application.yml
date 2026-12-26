@@ -392,6 +392,13 @@ spiegel:
       # ships one small example extract at vocabularies/dcterms.ttl.
       # label-sources:
       #   files: ["vocabularies/dcterms.ttl"]
+      #   # Cross-domain label extracts (feature 094, AC-2.5, ADR 0122 decision 9): EXPLICIT
+      #   # classpath resources holding labels of another domain's resources. Only this component
+      #   # joins the configuration version and the entity tags, fingerprinted once per tenant per
+      #   # process boot (path + SHA-256 of the raw bytes, in configured order). A refresh lands at
+      #   # a NEW PROCESS-JVM START via a new configuration artefact — same-JVM live reload is not
+      #   # supported. Vocabulary-only tenants omit this and keep their exact legacy tags (AC-3.1).
+      #   cross-domain-files: ["labels/algemeen-code-list.ttl"]
       # Page layouts per kind of resource or URI pattern (feature 028, FR-HTML-03): the first
       # matching rule selects the Thymeleaf template of the HTML document page; without a match
       # the default 'description' template renders the page. A rule has a 'template' and exactly

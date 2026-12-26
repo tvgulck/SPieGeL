@@ -1,0 +1,3 @@
+# Cross-domain label extract for the AC-2.5 bootstrap mapping/tag tests (feature 094, ADR 0122).
+# A SINGLE nl label per cross-domain IRI so the rendered label winner is deterministic.
+<https://data.algemeen.example.org/id/concept/9001> <http://www.w3.org/2000/01/rdf-schema#label> "Een"@nl .

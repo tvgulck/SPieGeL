@@ -1,0 +1,6 @@
+# Cross-domain label extract for the AC-2.5 handler/tag tests (feature 094, ADR 0122).
+# A SINGLE nl label per cross-domain IRI, so the rendered label winner is deterministic (the VOID
+# and document pages pass no explicit label-language priority, so a multi-language extract would
+# leave the winner to statement order). Content is refreshed between process starts in the
+# bootstrap two-process restart test; here it is a fixed classpath resource.
+<https://data.algemeen.example.org/id/concept/9001> <http://www.w3.org/2000/01/rdf-schema#label> "Een"@nl .
