@@ -64,13 +64,17 @@ import org.springframework.test.web.servlet.request.RequestPostProcessor;
  * the resource URI as sent, still percent-encoded. Such a test cannot show two different <em>wire
  * </em> encodings, so the last tests put raw query strings on the request instead.
  *
- * <p>Those wire-level tests pin only the unambiguous AC-1.3 characterization subset: two distinct
- * raw wire encodings of the query string that the container decodes once to the exact same {@code
- * uri} string resolve to the same resource, share one cache entry and carry the same non-null weak
- * ETag for the same variant. Deliberately <em>not</em> pinned here — that part of AC-1.3 is an open
- * product decision: two <em>different</em> decoded strings that are merely equivalent after
- * normalisation (an encoded-unreserved or hex-case spelling of the same resource). These tests
- * neither assert nor lock the current behaviour of that case.
+ * <p>Those wire-level tests pin situation 1 of the AC-1.3 amendment the product owner approved on
+ * 2026-12-25 ("Alleen situatie 1"): two distinct raw wire encodings of the query string that the
+ * container decodes once to the exact same {@code uri} string resolve to the same resource, share
+ * one cache entry and carry the same non-null weak ETag for the same variant. The last two tests
+ * pin the complementary situation 2 of the same amendment: two <em>different</em> once-decoded
+ * strings — even when the allowlist comparison normalises them equal, as with {@code
+ * HTTPS://DATA.EXAMPLE.ORG:443/id/42} versus {@code https://data.example.org/id/42} — remain
+ * separate resources with two cache entries, two use-case calls and distinct non-null ETags, and
+ * one string's tag never answers the other string's conditional request with {@code 304}. No other
+ * normalisation form is pinned. AC-1.3 itself stays unticked in spec 093 pending parent
+ * verification (focused/full reactor and independent review).
  */
 @SpringBootTest(
     classes = UriParameterResolverIntegrationTest.TestApp.class,
@@ -667,5 +671,100 @@ class UriParameterResolverIntegrationTest {
     assertWirePairSharesCacheEntryAndETag(
         "uri=https%3A%2F%2Fdata.example.org%2Fid%2F%2536%2532",
         "uri=https://data.example.org/id/%2536%2532", "https://data.example.org/id/%36%32");
+  }
+
+  /**
+   * Performs a {@code GET} of the describe endpoint with the given once-decoded {@code uri} value.
+   */
+  private MvcResult describeParam(String uri) throws Exception {
+    return mockMvc
+        .perform(
+            get(DESCRIBE)
+                .with(serverName("data.example.org"))
+                .param("uri", uri)
+                .accept("text/turtle"))
+        .andExpect(status().isOk())
+        .andReturn();
+  }
+
+  @Test
+  void normalizedEquivalentButDifferentDecodedStringsKeepSeparateCacheEntriesAndETags()
+      throws Exception {
+    // AC-1.3 amendment (product owner, 2026-12-25, "Alleen situatie 1"), situation 2: two
+    // once-decoded strings that differ — here only in scheme/host case and a default port, which
+    // the allowlist comparison normalises equal — both pass that comparison (both 200) yet remain
+    // separate resources: two cache entries, two use-case calls and distinct non-null ETags. Each
+    // captured resource URI stays exactly the presented string, so the split keeps them apart. No
+    // other normalisation form is pinned here.
+    String upper = "HTTPS://DATA.EXAMPLE.ORG:443/id/42";
+    String lower = "https://data.example.org/id/42";
+    assertThat(upper).isNotEqualTo(lower);
+    MvcResult first = describeParam(upper);
+    assertThat(capturedUri()).isEqualTo(upper);
+    MvcResult second = describeParam(lower);
+    assertThat(capturedUri()).isEqualTo(lower);
+    // Both strings passed the allowlist comparison, yet each was resolved and queried on its own:
+    // two use-case calls and two cache entries, not one shared entry.
+    assertThat(TestApp.USECASE_CALLS.get()).isEqualTo(2);
+    assertThat(cache.size()).isEqualTo(2);
+    // Distinct non-null weak ETags for the same variant (media type text/turtle, default profile,
+    // public access level, same tenant configuration version and boot id): the resolved string is
+    // part of the tag through the cache key.
+    String etagUpper = first.getResponse().getHeader(HttpHeaders.ETAG);
+    String etagLower = second.getResponse().getHeader(HttpHeaders.ETAG);
+    assertThat(etagUpper).isNotNull().matches("W/\"[0-9a-f]{16}\"");
+    assertThat(etagLower).isNotNull().matches("W/\"[0-9a-f]{16}\"");
+    assertThat(etagUpper).isNotEqualTo(etagLower);
+    assertThat(first.getResponse().getHeader(HttpHeaders.CACHE_CONTROL)).isEqualTo(CACHE_CONTROL);
+    assertThat(second.getResponse().getHeader(HttpHeaders.CACHE_CONTROL)).isEqualTo(CACHE_CONTROL);
+  }
+
+  @Test
+  void aConditionalRequestWithTheOtherNormalizedEquivalentStringsTagIsNotAnswered304()
+      throws Exception {
+    // AC-1.3 amendment (product owner, 2026-12-25, "Alleen situatie 1"), situation 2, the
+    // revalidation half: one normalisation-equivalent string's tag must never answer the other
+    // string's conditional request with 304 — the strings are different resources with different
+    // cache keys, so the other string's tag does not match and the full 200 of the request's own
+    // variant is answered from its own cache entry.
+    String upper = "HTTPS://DATA.EXAMPLE.ORG:443/id/42";
+    String lower = "https://data.example.org/id/42";
+    String etagUpper = describeParam(upper).getResponse().getHeader(HttpHeaders.ETAG);
+    String etagLower = describeParam(lower).getResponse().getHeader(HttpHeaders.ETAG);
+    assertThat(etagUpper).isNotNull();
+    assertThat(etagLower).isNotNull().isNotEqualTo(etagUpper);
+    assertThat(TestApp.USECASE_CALLS.get()).isEqualTo(2);
+    assertThat(cache.size()).isEqualTo(2);
+    // The lower string's request carrying the upper string's tag: no match, so 200 with the lower
+    // string's own tag and a full body — not an incorrect 304.
+    MvcResult crossLower =
+        mockMvc
+            .perform(
+                get(DESCRIBE)
+                    .with(serverName("data.example.org"))
+                    .param("uri", lower)
+                    .accept("text/turtle")
+                    .header(HttpHeaders.IF_NONE_MATCH, etagUpper))
+            .andExpect(status().isOk())
+            .andExpect(header().string(HttpHeaders.ETAG, etagLower))
+            .andReturn();
+    assertThat(crossLower.getResponse().getContentAsString()).isNotEmpty();
+    // The mirror image: the upper string's request carrying the lower string's tag.
+    MvcResult crossUpper =
+        mockMvc
+            .perform(
+                get(DESCRIBE)
+                    .with(serverName("data.example.org"))
+                    .param("uri", upper)
+                    .accept("text/turtle")
+                    .header(HttpHeaders.IF_NONE_MATCH, etagLower))
+            .andExpect(status().isOk())
+            .andExpect(header().string(HttpHeaders.ETAG, etagUpper))
+            .andReturn();
+    assertThat(crossUpper.getResponse().getContentAsString()).isNotEmpty();
+    // Neither conditional request re-ran the use case or created a third cache entry: each was
+    // served from its own string's entry.
+    assertThat(TestApp.USECASE_CALLS.get()).isEqualTo(2);
+    assertThat(cache.size()).isEqualTo(2);
   }
 }
