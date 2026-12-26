@@ -9,18 +9,18 @@
 > (work item B option 2, depending on the OQ 44 propagation fix of 2026-12-25) and the single-level
 > reachability rule over the configured endpoints (work item A option B — the "full single-level
 > rule" label is qualified: it is the configured-endpoint rule WITH the recorded residuals of
-> readings 3–4, not residual-free). **Open residuals remain and are recorded, not closed:** the
-> PUBLIC query paths (front page, events, sitemap, thesaurus, portal,
-> dataset-description statistics) are explicitly deferred and not counted by the validator
-> (work-item-A option-B amendment, deliberate reading 3, "Residual, recorded not fixed" — lines
-> 246-257 of this ADR before this header, lines 279-300 in the current file); the all-level search
-> count is a conservative
-> over-approximation (deliberate reading 4, still open and product-gated). The cross-source fan-out
+> readings 3–4, not residual-free). **Both recorded residuals were approved on 2026-12-25 and
+> implemented in this increment with direct evidence** (approval status block after the fan-out
+> verification entry below): the six PUBLIC query paths of reading 3 (lines 279-300 in the current
+> file) now count when active, and the search primary and fan-out sources count PUBLIC only
+> instead of every tenant level (reading 4). Parent verification complete: focused 328 tests,
+> full offline reactor BUILD SUCCESS 2,063 tests, 0 failures (evidence blocks below). The
+> cross-source fan-out
 > omission recorded in reading 4 is **historical**: the validator now counts configured SPARQL
 > sources named by `search-settings.sources` like the primary source and skips unconfigured and
 > non-SPARQL sources (matching `ApplicationConfig.crossSourceSearchServices`) — implemented in this increment, with
-> parent integration evidence in the current verification entry below. Relaxing the search count and adding the
-> deferred paths remain product decisions. Statements below that describe unimplemented, gated or
+> parent integration evidence in the current verification entry below. Both product decisions were
+> approved on 2026-12-25 (see above). Statements below that describe unimplemented, gated or
 > decision-needed state are marked as state at writing time; the decision text and amendment history
 > are preserved unchanged.
 
@@ -276,8 +276,8 @@ force next to this one, and undeclared `graph-permissions` never fires either ru
 2. **Levels are counted as distinct level names, unioned over tenants** (the approved definition);
    cross-tenant sharing of one source by the same level name is a separate concern, not smuggled
    in here.
-3. **Residual, recorded not fixed (wording corrected 2026-12-25; path list completed
-   2026-12-25):** the deferred PUBLIC query paths —
+3. **Residual, recorded not fixed (wording corrected 2026-12-25; state at that amendment —
+   approved and implemented later on 2026-12-25, see below):** the deferred PUBLIC query paths —
    the dataset-description (void) statistics (`DatasetStatistics`),
    sitemap (`SitemapHandler`), portal (`PortalEndpointHandler`), front-page blocks
    (`PageEndpointHandler`), events (`EventsEndpointHandler`) and thesaurus
@@ -298,8 +298,9 @@ force next to this one, and undeclared `graph-permissions` never fires either ru
    tenant's `/sparql` endpoint, which the rule already counts for every level. The residual that
    remains is that these public-level paths sit outside the validator's reachability count;
    counting them explicitly remains a product-gated later tightening, not made here.
-4. **Search counting: a conservative over-approximation (recorded 2026-12-25, still open and
-   product-gated); the fan-out omission is historical.** The rule counts every `search` endpoint's
+4. **Search counting: a conservative over-approximation (recorded 2026-12-25; state at that
+   amendment — approved and implemented later on 2026-12-25, see the approval status block below);
+   the fan-out omission is historical.** The rule counts every `search` endpoint's
    source as reached by
    **all** of the tenant's levels, but `SearchEndpointHandler` currently executes each keyword as
    **anonymous/public** — `UserContext.of("anonymous", Set.of())` — so the all-level search count
@@ -308,14 +309,17 @@ force next to this one, and undeclared `graph-permissions` never fires either ru
    *(Historical — state at the option-B amendment: the cross-source search fan-out sources
    named in the tenant's `searchSettings.sources` (FR-SRCH-02, feature 054, ADR 0082) were
    **omitted** from the count — only the search endpoint's own data source was counted.)*
-   **Current status (implemented in this increment; parent evidence below):** the validator now
-   counts configured SPARQL sources named by `search-settings.sources` like the primary source —
-   each is counted for all of the tenant's levels exactly like the search endpoint's own source —
-   while unconfigured and non-SPARQL sources are skipped and count for nothing, matching the
-   runtime wiring of `ApplicationConfig.crossSourceSearchServices`. Adding the still-deferred
-   public paths (reading 3) to the count remains a product decision, not made here.
+   **Current status (fan-out counting implemented in the previous increment; both search sources
+   PUBLIC only since approval 2 of 2026-12-25 — see the approval status block below):** the
+   validator counts configured SPARQL sources named by `search-settings.sources` like the primary
+   source — since approval 2 both count PUBLIC only, matching the anonymous runtime — while
+   unconfigured and non-SPARQL sources are skipped and count for nothing, matching the runtime
+   wiring of `ApplicationConfig.crossSourceSearchServices`. The six public paths of reading 3 are
+   counted when active since approval 1 of 2026-12-25 (approval status block below).
 
-**Operator warning (2026-12-25).** The PUBLIC query paths — front page
+**Operator warning (2026-12-25; state at the option-B amendment — these paths are counted
+since approval 1 of 2026-12-25, see the approval status block below).** The PUBLIC query paths —
+front page
 (`PageEndpointHandler`), events (`EventsEndpointHandler`), sitemap (`SitemapHandler`), thesaurus
 (`ThesaurusHierarchy`), portal (`PortalEndpointHandler`) and dataset-description statistics
 (`DatasetStatistics`) — execute as anonymous/public: the front-page blocks and the events query
@@ -339,15 +343,21 @@ endpoint, and a pin that undeclared `graph-permissions` never fires. Full reacto
 0 failures at that amendment. With this increment the three design steps of the tech-ontop design
 analysis are implemented; its section 6 records the status. The residuals recorded at this
 amendment — the uncounted PUBLIC query paths (deliberate reading 3) and the conservative
-all-level search count (deliberate reading 4) — remain open and product-gated; the fan-out
+all-level search count (deliberate reading 4) — remained open and product-gated at that
+amendment (both approved later on 2026-12-25, see the approval status block below); the fan-out
 omission also recorded in reading 4 was historical and is addressed by the change implemented in
 this increment, described there.
 
-**Current verification (fan-out counting, implemented in this increment).** The change adds three
-validator tests in `ConfigurationValidatorTest`:
-`graphPermissionsFalseReachedByTwoLevelsViaCrossSourceSearchFanOutIsRefused` (two-level refusal
-via a fan-out source), `graphPermissionsFalseOnANonSparqlCrossSourceSearchSourceIsNotCounted`
-(non-SPARQL control) and `graphPermissionsFalseReachedByOneLevelViaCrossSourceSearchFanOutIsAccepted`
+**Verification at the fan-out increment (historical — state at that increment; test names updated
+to the current ones).** The change added three validator tests in `ConfigurationValidatorTest`:
+`graphPermissionsFalseReachedByPublicViaFanOutAndInternalViaDocumentIsRefused` (positive
+two-level refusal: PUBLIC via the fan-out plus INTERNAL via document routing, naming both levels;
+restored in security review turn 1 after the approvals turn reworked the original all-levels
+refusal test into the PUBLIC-only acceptance
+`graphPermissionsFalseReachedByPublicOnlyViaCrossSourceSearchFanOutIsAccepted`),
+`graphPermissionsFalseOnANonSparqlCrossSourceSearchSourceIsNotCounted` (non-SPARQL control, now
+two-level and kind-filter-sensitive) and
+`graphPermissionsFalseReachedByOneLevelViaCrossSourceSearchFanOutIsAccepted`
 (one-level control). **Parent integration evidence, 2026-12-25T15:04:50+01:00, on the integrated
 working tree:** full offline reactor BUILD SUCCESS in 01:03 — 1,780 tests, 0 failures, 0 errors,
 16 skipped across 12 modules; focused runs on the same tree: `ConfigurationValidatorTest` 147/147
@@ -356,9 +366,100 @@ working tree:** full offline reactor BUILD SUCCESS in 01:03 — 1,780 tests, 0 f
 `DocumentListEmissionOrderIntegrationTest` 8/8, all zero failures/errors. Independent Ontop
 reviewer turn3 reported NO BLOCKERS. Supplementary worker evidence, not a substitute for the
 parent runs: a direct config-package run of 200/200 tests and a red-on-HEAD check failing exactly
-on the new regression test. The deferred PUBLIC query paths (reading 3) and the SEARCH
-all-level over-approximation (reading 4) remain explicitly open and product-gated; they are not
-claimed fixed.
+on the new regression test. At that increment the deferred PUBLIC query paths (reading 3) and the
+SEARCH all-level over-approximation (reading 4) remained explicitly open and product-gated; both
+were approved later on 2026-12-25 — see the approval status block below.
+
+**Approval status (product approvals 1 and 2 of 2026-12-25; implemented in this increment with
+direct evidence — parent verification complete, see the security review turn 1 block item (8)
+below).** **Approval 1** adds the six deferred PUBLIC query paths
+of reading 3 to `validateGraphPermissionsReachability`, counted only when actually active and with
+the runtime's source selection: front-page blocks and events anonymous/PUBLIC on the endpoint's own
+data source first, else the tenant default (`EndpointRouteRegistrar.registerPage` /
+`registerEvents`); sitemap and void/dataset-description statistics anonymous/PUBLIC on the tenant
+default; thesaurus hierarchy anonymous/PUBLIC on the tenant default via the document registration,
+only when enabled; portal catalogue anonymous/PUBLIC on the tenant default, only with a portal
+endpoint and portal-source catalogue or both *(original approval-1 wording — superseded by the
+worker turn-11 decision recorded below: configuration mode including unset now also counts PUBLIC
+on a configured SPARQL tenant default)*. Example queries stay on the already-counted `/sparql`
+endpoint (no duplicate path); the document/collection/SPARQL counting and the configured-SPARQL
+fan-out counting are preserved. **Approval 2** counts the search primary source and every wired
+fan-out source PUBLIC only, matching the anonymous runtime (`SearchEndpointHandler.runSearch`
+creates `UserContext.of("anonymous", Set.of())`), instead of every tenant level; the
+configured-SPARQL filtering of `ApplicationConfig.crossSourceSearchServices` is preserved.
+**Direct evidence (interim, direct javac/JUnit, not a Maven run):** against the pre-approval
+validator exactly seven red-first tests fail — five previous false approvals (deferred default
+routes, page-blocks override, events override, portal catalogue, enabled hierarchy: the
+graph-permissions:false source reached PUBLIC via the newly counted route and INTERNAL via
+document routing) and two previous false refusals (search primary and fan-out counted every tenant
+level) — while all six controls and all 200 pre-existing config-package tests pass before and
+after; with the fix the config package ran 212/212 at that increment (228 executed / 228 passed
+after security review turn 1 and the worker turn-11 portal decision — see the blocks below).
+Runtime context-capturing tests prove the anonymous/public context reaches the primary port and
+every fan-out source:
+`CrossSourceSearchServiceTest` 10/10, `CrossSourceSearchIntegrationTest` 9/9 (three context
+proofs), `SearchIntegrationTest` 8/8, `ListSearchIntegrationTest` 7/7. The known limitation
+flagged here for the parent security review (now complete — turn 3 reported no findings) — the
+sitemap, statistics, hierarchy, portal and default-fallback page/events routes all contributing
+PUBLIC on the same tenant default, so their per-route conditions were not independently
+observable — is addressed in the security review turn 1 block below (per-route seam plus mutation
+evidence). Reading 3's operator warning and
+reading 4's over-approximation wording above describe the state at their writing time and are
+preserved as history; this block records the approvals, the block below the current status.
+
+**Security review turn 1 (2026-12-25, validation security reviewer; implemented with direct
+evidence — parent verification complete (item (8) below).** (1) Restored positive
+fan-out coverage: `graphPermissionsFalseReachedByPublicViaFanOutAndInternalViaDocumentIsRefused`
+refuses a fan-out source that document routing also gives to INTERNAL, naming [INTERNAL, PUBLIC];
+the non-SPARQL fan-out control is now two-level and kind-filter-sensitive. Mutation evidence:
+deleting the fan-out loop fails exactly the positive refusal test; removing the SPARQL kind filter
+fails exactly the non-SPARQL control. (2) Per-route contributions are exposed through the
+package-private `ConfigurationValidator.routeLevels` seam (`QueryRoute` enum), with independent
+active/inactive tests for sitemap, statistics, portal, hierarchy and page/events override and
+default fallback; disabling each named route fails exactly its own test (mutation runs M3–M7),
+and the page/events override positives keep passing when the fallback is disabled (M7). (3) Every
+approval-1 PUBLIC route contribution is now gated on the resolved source being a configured SPARQL
+data source (`ApplicationConfig.dataSourceBindings` creates query bindings only for kind sparql),
+with non-SPARQL default and page/events-override controls for csv, json, postgresql and xml;
+removing each gate fails exactly its control (M8–M11). (4) Primary replacement measured:
+`CrossSourceSearchIntegrationTest.whenBothPrimaryAndCrossSourceAreWiredThePrimaryPortIsNotCalled`
+proves zero primary calls with both wired (cross-source replaces primary at runtime); the
+validator counts the primary source too — conservative safe direction, unchanged pending decision.
+Pre-existing primary-kind residual unchanged: the runtime wires the primary port only for a
+configured SPARQL source (`ApplicationConfig.searchPorts`) while the primary count is not
+kind-filtered — conservative safe direction, unchanged pending decision. (5) Portal configuration
+mode measured (test `configurationModePortalHtmlRunsTheCatalogueQueryOnceOnTheDefaultBinding` in
+`PortalIntegrationTest`): the HTML serve path triggers the tenant's portal query anonymously on
+the default binding once per boot, with exact query text and anonymous/public context captured.
+**Worker turn-11 decision (inside the approved "all six active PUBLIC routes" scope, option a):**
+configuration-mode portal now counts PUBLIC on the tenant default like catalogue/both — a
+fail-closed, validator-only change with no handler logic change; the measured once-per-boot
+anonymous query is the runtime fact behind it. New pins:
+`routeLevelsPortalConfigurationModeCountsPublicOnTheSparqlDefault` (mutation M12, disabling only
+the configuration-mode contribution, fails exactly this test), plus end-to-end refused / PUBLIC-
+accepted / non-SPARQL-default-excluded / unresolvable-empty controls. Honest scope note: the
+portal query runs on the tenant default, where the always-active sitemap/statistics routes
+already contribute PUBLIC, so the portal contribution is independently observable at the seam
+level; the end-to-end refusal pins the overall behaviour. (6) Option A proven
+independent: `graphPermissionsFalseWithLevelCredentialKeysFiresOptionAWhenOptionBDoesNot` — the
+credential-map rule fires while the reachability rule does not. (7) Counts reconciled from worker
+direct runs — the reviewer has not executed the mutations or Maven: the config package declares
+229 `@Test` methods and executes 228 (one opt-in skip per the reviewer's declaration); the worker
+direct run found 228, executed 228 and passed 228 on the new validator after worker turn 11
+(223/223 after security review turn 1). The separate pre-existing HEAD baseline is 200 executed
+tests, all passing on both old and new. The worker-reported HEAD-validator run passed 211 and
+failed exactly the 17 post-HEAD behaviour/API tests (7 approval red-first + the worker turn-11
+configuration-mode end-to-end refusal + 9 seam tests using the new `routeLevels` API), while the
+restored positive fan-out refusal, the upgraded non-SPARQL control, the non-SPARQL kind-gate
+controls and the option-A proof pass on both old and new. Worker-run mutations M1–M12 each fail
+exactly their intended test(s); no Maven was run by the worker. (8) Parent verification (combined,
+complete, parent-run): focused reactor 328 tests — `ConfigurationValidatorTest` 175/175,
+`CrossSourceSearchServiceTest` 10/10, `CrossSourceSearchIntegrationTest` 9/9,
+`SearchIntegrationTest` 8/8, `ListSearchIntegrationTest` 7/7, `PortalIntegrationTest` 4/4; full
+offline reactor BUILD SUCCESS — 2,063 tests, 0 failures, 0 errors, 16 skipped across 211 current
+reports; `fmt:check` and `git diff --check` green; validation-security-reviewer turn 3 reported
+NO BLOCKERS/HIGH/MEDIUM/LOW. Worker-direct numbers above (229 declared / 228 executed, M1–M12,
+211/17) remain worker-attributed, not parent proof.
 
 ## Amendment (2026-12-25): per-level routing depends on the OQ 44 propagation fix
 

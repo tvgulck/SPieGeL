@@ -1,4 +1,4 @@
-# Ontop per-level routing and the graph-permissions declaration — design analysis (implemented 2026-12-25; residuals open)
+# Ontop per-level routing and the graph-permissions declaration — design analysis (implemented 2026-12-25; residuals approved, parent verification complete)
 
 *Implementation-status note (2026-12-25):* the header block and §1 below record the state at
 writing time and are kept as history. **All three design steps are now implemented** (§6): work
@@ -7,11 +7,26 @@ item B option 2 (per-level routing through `data-sources-per-level`) and work it
 (the single-level reachability rule over the configured endpoints — the "full single-level rule"
 label qualified: with recorded residuals, not residual-free — `validateGraphPermissionsReachability`) — recorded in the amendments
 of [ADR 0116](../../adr/0116-ontop-r2rml-per-request-design.md); the product decisions of §4 are
-settled by those implementations. **Implementation is not residual-free:** the PUBLIC
-query paths (front page, events, sitemap, thesaurus, portal, void statistics) are explicitly
-deferred and not counted, and the all-level search count is a conservative over-approximation —
-both still open and product-gated. The cross-source fan-out omission is **historical**: the
-validator now counts configured SPARQL sources named by
+settled by those implementations. **Implementation is not residual-free:** both recorded
+residuals were approved on 2026-12-25 and implemented with direct evidence — the six PUBLIC
+query paths (front page, events, sitemap, thesaurus, portal, void statistics) now count when
+active, and the search primary and fan-out sources count PUBLIC only instead of every tenant
+level — parent verification complete (focused 328-test reactor; full offline reactor BUILD
+SUCCESS 2,063 tests, 0 failures — ADR 0116 security review block item (8)). **Security review
+turn 1 (2026-12-25)**
+hardened the rule without changing the approved scope: the approval-1 routes count only on
+configured SPARQL sources (query bindings exist only for kind sparql), per-route contributions are
+evidenced through the package-private `routeLevels` seam with per-route mutation evidence, positive
+fan-out refusal coverage is restored, and one residual is recorded pending decision — the
+primary source is counted although the runtime replaces it with the cross-source service when both
+are wired (measured: zero primary calls; primary-replacement and primary-kind residuals explicit
+and unchanged). The configuration-mode portal gap is resolved (worker turn 11, option a, inside
+the approved scope): configuration-mode portal HTML measurably runs the anonymous catalogue query
+once per boot on the default binding, and the validator now counts it — fail-closed,
+validator-only, no handler change. Config package 229 declared / 228 executed (one opt-in skip),
+228 passed in the worker direct run; parent verification complete (ADR 0116 security review
+block item (8) and worker turn-11 blocks). The cross-source fan-out omission is **historical**:
+the validator now counts configured SPARQL sources named by
 `search-settings.sources` like the primary source and skips unconfigured and non-SPARQL sources
 (matching `ApplicationConfig.crossSourceSearchServices`) — implemented in this increment with
 parent integration evidence — see §6 and the ADR 0116
@@ -110,26 +125,35 @@ Each step is a separate coherent increment with its own tests, ADR 0116/spec 088
   query paths (void statistics, sitemap, portal, front page, events, thesaurus) are a recorded
   residual, while example queries use the counted `/sparql` endpoint — are in the
   amendment of [ADR 0116](../../adr/0116-ontop-r2rml-per-request-design.md). The three design
-  steps are implemented; the analysis is **not residual-free**. Recorded residuals (ADR 0116,
-  work-item-A option-B amendment, deliberate readings 3–4): the PUBLIC query paths —
-  front page, events, sitemap, thesaurus, portal, void statistics — run anonymous/public
-  (`UserContext.of("anonymous", Set.of())`) and are explicitly deferred and not counted — they can
-  combine with counted routes to share a source across levels; the
-  all-level search count is a recorded conservative over-approximation although
-  `SearchEndpointHandler` currently queries as anonymous/public — both still open and product-gated.
+  steps are implemented; the analysis is **not residual-free**. Recorded residuals at the
+  option-B amendment (ADR 0116, work-item-A option-B amendment, deliberate readings 3–4; state at
+  that increment): the PUBLIC query paths — front page, events, sitemap, thesaurus, portal, void
+  statistics — ran anonymous/public (`UserContext.of("anonymous", Set.of())`) and were explicitly
+  deferred and not counted — they could combine with counted routes to share a source across
+  levels; the all-level search count was a recorded conservative over-approximation although
+  `SearchEndpointHandler` already queried as anonymous/public. **Both were approved on 2026-12-25
+  and implemented with direct evidence** — the six paths now count when active and the search
+  primary and fan-out sources count PUBLIC only; parent verification complete (ADR 0116 security
+  review block item (8)).
   *(Historical — state at the option-B amendment: the cross-source search fan-out
   sources (`searchSettings.sources`, FR-SRCH-02, feature 054) were omitted from the count.)*
   **Current status (implemented in this increment; parent evidence below):** the validator now
   counts configured SPARQL sources named by `search-settings.sources` like the primary source, and
   skips unconfigured and non-SPARQL sources, matching `ApplicationConfig.crossSourceSearchServices`.
-  **Operator warning:** a valid per-level configuration can still share a source across
-  levels through the deferred paths — passing the validator is not proof of single-level
-  exclusivity. Relaxing the search count and adding the deferred paths remain product decisions;
-  the validator is not expanded here for those deferred paths.
-- **Current change (fan-out counting) — implemented in this increment.** Three new validator tests
-  in `ConfigurationValidatorTest`:
-  `graphPermissionsFalseReachedByTwoLevelsViaCrossSourceSearchFanOutIsRefused` (two-level refusal),
-  `graphPermissionsFalseOnANonSparqlCrossSourceSearchSourceIsNotCounted` (non-SPARQL control) and
+  **Operator warning (state at the option-B amendment):** a valid per-level configuration could
+  still share a source across levels through the then-deferred paths — passing the validator was
+  not proof of single-level exclusivity. Both product decisions were approved on 2026-12-25 and
+  implemented (ADR 0116 approval status block); the known limitation of the level-set accounting
+  on the shared tenant default is flagged there for the parent security review, now complete
+  (turn 3 reported no findings).
+- **Change at the fan-out increment (historical — state at that increment; test names updated to
+  the current ones).** Three validator tests were added in `ConfigurationValidatorTest`:
+  `graphPermissionsFalseReachedByPublicViaFanOutAndInternalViaDocumentIsRefused` (positive
+  two-level refusal, restored in security review turn 1 after the approvals turn reworked the
+  original all-levels test into the PUBLIC-only acceptance
+  `graphPermissionsFalseReachedByPublicOnlyViaCrossSourceSearchFanOutIsAccepted`),
+  `graphPermissionsFalseOnANonSparqlCrossSourceSearchSourceIsNotCounted` (non-SPARQL control, now
+  two-level and kind-filter-sensitive) and
   `graphPermissionsFalseReachedByOneLevelViaCrossSourceSearchFanOutIsAccepted` (one-level control).
   **Parent integration evidence, 2026-12-25T15:04:50+01:00, on the integrated working tree:** full
   offline reactor BUILD SUCCESS in 01:03 — 1,780 tests, 0 failures, 0 errors, 16 skipped across 12
@@ -137,5 +161,7 @@ Each step is a separate coherent increment with its own tests, ADR 0116/spec 088
   failures/errors; the remaining focused runs of the same parent evidence are recorded in ADR 0116.
   Independent Ontop reviewer turn3 reported NO BLOCKERS. Supplementary worker evidence, not a
   substitute for the parent runs: a direct config-package run of 200/200 tests and a red-on-HEAD
-  check failing exactly on the new regression test. The deferred PUBLIC paths and the SEARCH
-  all-level over-approximation remain explicitly open and product-gated; they are not claimed fixed.
+  check failing exactly on the new regression test. At that increment the deferred PUBLIC paths
+  and the SEARCH all-level over-approximation remained explicitly open and product-gated; both
+  were approved later on 2026-12-25 — see the status note above and the ADR 0116 approval status
+  block.

@@ -3,11 +3,13 @@ package be.vlaanderen.omgeving.spiegel.config;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import be.vlaanderen.omgeving.spiegel.config.ConfigurationValidator.QueryRoute;
 import be.vlaanderen.omgeving.spiegel.config.EndpointProperties.Kind;
 import java.net.URI;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import org.junit.jupiter.api.Test;
 
 class ConfigurationValidatorTest {
@@ -2667,11 +2669,13 @@ class ConfigurationValidatorTest {
   }
 
   @Test
-  void graphPermissionsFalseReachedByTwoLevelsViaCrossSourceSearchFanOutIsRefused() {
-    // Per-level document routing keeps each level on its own source, but the search endpoint fans
-    // out to the additional source 'extra' named in search-settings.sources, which the runtime
-    // wires because it is a configured SPARQL data source: both levels reach 'extra' there, so a
-    // source without graph permissions is shared by two levels and refused.
+  void graphPermissionsFalseReachedByPublicOnlyViaCrossSourceSearchFanOutIsAccepted() {
+    // Approval 2 (2026-12-25), RED-FIRST evidence for the previous false refusal: the search
+    // fan-out counts PUBLIC only, matching the anonymous runtime (SearchEndpointHandler.runSearch),
+    // so the additional source 'extra' named in search-settings.sources is reached by PUBLIC alone
+    // even for this two-level tenant. The pre-approval validator counted every tenant level on the
+    // fan-out and refused this fixture. The deferred default-source routes reach 'store'
+    // (undeclared), not 'extra', and document routing keeps the levels on their own sources.
     SpiegelProperties properties =
         new SpiegelProperties(
             Map.of(
@@ -2698,18 +2702,15 @@ class ConfigurationValidatorTest {
             null,
             null);
 
-    assertThat(ConfigurationValidator.validate(properties))
-        .anyMatch(
-            v ->
-                v.contains("data source 'extra'")
-                    && v.contains("graph-permissions is false but 2 access levels reach it"));
+    assertThat(ConfigurationValidator.validate(properties)).isEmpty();
   }
 
   @Test
   void graphPermissionsFalseOnANonSparqlCrossSourceSearchSourceIsNotCounted() {
-    // CONTROL: the runtime skips a named fan-out source that is not a configured SPARQL data
-    // source (ApplicationConfig.crossSourceSearchServices logs a warning), so the csv source
-    // 'extra' in search-settings.sources is not counted and the rule does not fire for it.
+    // CONTROL (security review turn 1, item 1): two-level and kind-filter-sensitive — document
+    // routing sends INTERNAL to the csv source 'extra' and search-settings.sources names it, so
+    // the fixture is accepted only while the SPARQL kind filter keeps the fan-out from counting
+    // 'extra'; removing the filter adds PUBLIC and refuses it.
     SpiegelProperties properties =
         new SpiegelProperties(
             Map.of(
@@ -2725,7 +2726,7 @@ class ConfigurationValidatorTest {
                             Kind.DOCUMENT,
                             "/doc/{concept}/{id}",
                             null,
-                            Map.of("PUBLIC", "store", "INTERNAL", "other")),
+                            Map.of("PUBLIC", "other", "INTERNAL", "extra")),
                         "search",
                         endpointWithLevels(Kind.SEARCH, "/search", "store", Map.of())),
                     "store",
@@ -2736,8 +2737,7 @@ class ConfigurationValidatorTest {
             null,
             null);
 
-    assertThat(ConfigurationValidator.validate(properties))
-        .noneMatch(v -> v.contains("access levels reach it"));
+    assertThat(ConfigurationValidator.validate(properties)).isEmpty();
   }
 
   @Test
@@ -2773,5 +2773,1248 @@ class ConfigurationValidatorTest {
 
     assertThat(ConfigurationValidator.validate(properties))
         .noneMatch(v -> v.contains("access levels reach it"));
+  }
+
+  // Approvals 1 and 2 (2026-12-25): the six deferred PUBLIC query paths join the reachability
+  // calculation and the search routes count PUBLIC only, matching the anonymous runtime. The tests
+  // marked RED-FIRST fail against the pre-approval validator (previous false approval or false
+  // refusal); the controls pass before and after the change.
+
+  /**
+   * A tenant with the route-relevant knobs for the deferred PUBLIC query paths (approvals 1 and 2,
+   * 2026-12-25). Blocks, sitemap queries, the event query and the portal query are left unset on
+   * purpose: the runtime applies its shared defaults, so those routes are active whenever their
+   * source resolves.
+   */
+  private static TenantProperties tenantWithRoutes(
+      Map<String, EndpointProperties> endpoints,
+      String defaultDataSource,
+      Map<String, String> accessLevels,
+      TenantProperties.SearchSettingsProperties searchSettings,
+      String portalSource,
+      TenantProperties.HierarchyProperties hierarchy) {
+    return new TenantProperties(
+        URI.create("https://data.example.org"),
+        null,
+        defaultDataSource,
+        endpoints,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        accessLevels,
+        null,
+        null,
+        null,
+        null,
+        portalSource,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        hierarchy,
+        null,
+        null,
+        null,
+        null,
+        null,
+        searchSettings,
+        null,
+        null,
+        null,
+        null,
+        null);
+  }
+
+  @Test
+  void graphPermissionsFalseReachedByPublicOnlyViaSearchPrimaryIsAccepted() {
+    // Approval 2, RED-FIRST evidence for the previous false refusal: the search primary source
+    // counts PUBLIC only, matching the anonymous runtime, so this two-level tenant reaches 'store'
+    // through the search endpoint at PUBLIC alone and through document routing only on 'other'.
+    // The pre-approval validator counted every tenant level on the search endpoint and refused
+    // the fixture.
+    SpiegelProperties properties =
+        new SpiegelProperties(
+            Map.of("store", storeWithGraphPermissions(false, Map.of()), "other", SPARQL_STORE),
+            Map.of(
+                "example",
+                tenantWithRoutes(
+                    Map.of(
+                        "doc",
+                        endpointWithLevels(Kind.DOCUMENT, "/doc/{concept}/{id}", "other", Map.of()),
+                        "search",
+                        endpointWithLevels(Kind.SEARCH, "/search", "store", Map.of())),
+                    "other",
+                    Map.of("employee", "INTERNAL"),
+                    null,
+                    null,
+                    null)),
+            List.of(),
+            null,
+            null);
+
+    assertThat(ConfigurationValidator.validate(properties)).isEmpty();
+  }
+
+  @Test
+  void graphPermissionsFalseReachedByPublicViaSearchAndInternalViaDocumentIsRefused() {
+    // CONTROL (green before and after approval 2): the security property survives — PUBLIC via
+    // the search primary source and INTERNAL via per-level document routing still share 'store'.
+    SpiegelProperties properties =
+        new SpiegelProperties(
+            Map.of("store", storeWithGraphPermissions(false, Map.of()), "other", SPARQL_STORE),
+            Map.of(
+                "example",
+                tenantWithRoutes(
+                    Map.of(
+                        "doc",
+                        endpointWithLevels(
+                            Kind.DOCUMENT,
+                            "/doc/{concept}/{id}",
+                            "other",
+                            Map.of("PUBLIC", "other", "INTERNAL", "store")),
+                        "search",
+                        endpointWithLevels(Kind.SEARCH, "/search", "store", Map.of())),
+                    "other",
+                    Map.of("employee", "INTERNAL"),
+                    null,
+                    null,
+                    null)),
+            List.of(),
+            null,
+            null);
+
+    assertThat(ConfigurationValidator.validate(properties))
+        .anyMatch(
+            v ->
+                v.contains("data source 'store'")
+                    && v.contains("graph-permissions is false but 2 access levels reach it")
+                    && v.contains("[INTERNAL, PUBLIC]"));
+  }
+
+  @Test
+  void graphPermissionsFalseReachedByPublicViaDefaultRoutesAndInternalViaDocumentIsRefused() {
+    // Approval 1, RED-FIRST evidence for the previous false approval: the sitemap and the
+    // void/dataset-description statistics run anonymously on the tenant default for every tenant,
+    // so 'store' (the default) is reached by PUBLIC through those deferred routes and by INTERNAL
+    // through document routing — two levels, refused. The pre-approval validator counted no
+    // deferred route and approved the fixture with INTERNAL alone. The thesaurus hierarchy, the
+    // portal catalogue and default-fallback page/events share this same default source.
+    SpiegelProperties properties =
+        new SpiegelProperties(
+            Map.of("store", storeWithGraphPermissions(false, Map.of()), "other", SPARQL_STORE),
+            Map.of(
+                "example",
+                tenantWithRoutes(
+                    Map.of(
+                        "doc",
+                        endpointWithLevels(
+                            Kind.DOCUMENT,
+                            "/doc/{concept}/{id}",
+                            "other",
+                            Map.of("PUBLIC", "other", "INTERNAL", "store"))),
+                    "store",
+                    Map.of("employee", "INTERNAL"),
+                    null,
+                    null,
+                    null)),
+            List.of(),
+            null,
+            null);
+
+    assertThat(ConfigurationValidator.validate(properties))
+        .anyMatch(
+            v ->
+                v.contains("data source 'store'")
+                    && v.contains("graph-permissions is false but 2 access levels reach it")
+                    && v.contains("[INTERNAL, PUBLIC]"));
+  }
+
+  @Test
+  void graphPermissionsFalseReachedByPublicViaPageOverrideAndInternalViaDocumentIsRefused() {
+    // Approval 1, RED-FIRST evidence: a page endpoint with its own data source runs the front-page
+    // blocks anonymously on that override source, so 'extra' is reached by PUBLIC through the
+    // blocks and by INTERNAL through document routing — refused. The pre-approval validator
+    // counted no page route and approved the fixture with INTERNAL alone.
+    SpiegelProperties properties =
+        new SpiegelProperties(
+            Map.of(
+                "store", SPARQL_STORE,
+                "other", SPARQL_STORE,
+                "extra", storeWithGraphPermissions(false, Map.of())),
+            Map.of(
+                "example",
+                tenantWithRoutes(
+                    Map.of(
+                        "page",
+                        endpointWithLevels(Kind.PAGE, "/", "extra", Map.of()),
+                        "doc",
+                        endpointWithLevels(
+                            Kind.DOCUMENT,
+                            "/doc/{concept}/{id}",
+                            "other",
+                            Map.of("PUBLIC", "other", "INTERNAL", "extra"))),
+                    "store",
+                    Map.of("employee", "INTERNAL"),
+                    null,
+                    null,
+                    null)),
+            List.of(),
+            null,
+            null);
+
+    assertThat(ConfigurationValidator.validate(properties))
+        .anyMatch(
+            v ->
+                v.contains("data source 'extra'")
+                    && v.contains("graph-permissions is false but 2 access levels reach it"));
+  }
+
+  @Test
+  void graphPermissionsFalseReachedByPublicViaEventsOverrideAndInternalViaDocumentIsRefused() {
+    // Approval 1, RED-FIRST evidence: an events endpoint with its own data source runs the events
+    // query anonymously on that override source — the same shape as the page-blocks test above.
+    SpiegelProperties properties =
+        new SpiegelProperties(
+            Map.of(
+                "store", SPARQL_STORE,
+                "other", SPARQL_STORE,
+                "extra", storeWithGraphPermissions(false, Map.of())),
+            Map.of(
+                "example",
+                tenantWithRoutes(
+                    Map.of(
+                        "events",
+                        endpointWithLevels(Kind.EVENTS, "/events", "extra", Map.of()),
+                        "doc",
+                        endpointWithLevels(
+                            Kind.DOCUMENT,
+                            "/doc/{concept}/{id}",
+                            "other",
+                            Map.of("PUBLIC", "other", "INTERNAL", "extra"))),
+                    "store",
+                    Map.of("employee", "INTERNAL"),
+                    null,
+                    null,
+                    null)),
+            List.of(),
+            null,
+            null);
+
+    assertThat(ConfigurationValidator.validate(properties))
+        .anyMatch(
+            v ->
+                v.contains("data source 'extra'")
+                    && v.contains("graph-permissions is false but 2 access levels reach it"));
+  }
+
+  @Test
+  void graphPermissionsFalseOnPageAndEventsDefaultFallbackIsAccepted() {
+    // CONTROL (endpoint override versus default): page and events endpoints that name no data
+    // source fall back to the tenant default ('store', without a graph-permissions declaration),
+    // so 'extra' is reached by INTERNAL alone through document routing — accepted. A validator
+    // that wrongly counted the override source 'extra' for these endpoints would refuse.
+    SpiegelProperties properties =
+        new SpiegelProperties(
+            Map.of(
+                "store", SPARQL_STORE,
+                "other", SPARQL_STORE,
+                "extra", storeWithGraphPermissions(false, Map.of())),
+            Map.of(
+                "example",
+                tenantWithRoutes(
+                    Map.of(
+                        "page",
+                        endpointWithLevels(Kind.PAGE, "/", null, Map.of()),
+                        "events",
+                        endpointWithLevels(Kind.EVENTS, "/events", null, Map.of()),
+                        "doc",
+                        endpointWithLevels(
+                            Kind.DOCUMENT,
+                            "/doc/{concept}/{id}",
+                            "other",
+                            Map.of("PUBLIC", "other", "INTERNAL", "extra"))),
+                    "store",
+                    Map.of("employee", "INTERNAL"),
+                    null,
+                    null,
+                    null)),
+            List.of(),
+            null,
+            null);
+
+    assertThat(ConfigurationValidator.validate(properties)).isEmpty();
+  }
+
+  @Test
+  void graphPermissionsFalseWithNoPageEventsOrPortalEndpointIsAccepted() {
+    // CONTROL (inactive routes): with no page, events or portal endpoint configured, those routes
+    // run nothing; 'extra' is reached by INTERNAL alone through document routing — accepted, with
+    // no new refusal for the inactive routes.
+    SpiegelProperties properties =
+        new SpiegelProperties(
+            Map.of(
+                "store", SPARQL_STORE,
+                "other", SPARQL_STORE,
+                "extra", storeWithGraphPermissions(false, Map.of())),
+            Map.of(
+                "example",
+                tenantWithRoutes(
+                    Map.of(
+                        "doc",
+                        endpointWithLevels(
+                            Kind.DOCUMENT,
+                            "/doc/{concept}/{id}",
+                            "other",
+                            Map.of("PUBLIC", "other", "INTERNAL", "extra"))),
+                    "store",
+                    Map.of("employee", "INTERNAL"),
+                    null,
+                    null,
+                    null)),
+            List.of(),
+            null,
+            null);
+
+    assertThat(ConfigurationValidator.validate(properties)).isEmpty();
+  }
+
+  @Test
+  void graphPermissionsFalseOnUnresolvableDeferredRoutesIsAccepted() {
+    // CONTROL (inactive routes): with no tenant default and no endpoint data source on the page
+    // endpoint, the page blocks, sitemap, statistics, hierarchy and portal catalogue all resolve
+    // to nothing and run no query; 'store' is reached by INTERNAL alone through document routing
+    // — accepted, with no new refusal for the inactive routes.
+    SpiegelProperties properties =
+        new SpiegelProperties(
+            Map.of("store", storeWithGraphPermissions(false, Map.of()), "other", SPARQL_STORE),
+            Map.of(
+                "example",
+                tenantWithRoutes(
+                    Map.of(
+                        "page",
+                        endpointWithLevels(Kind.PAGE, "/", null, Map.of()),
+                        "doc",
+                        endpointWithLevels(
+                            Kind.DOCUMENT,
+                            "/doc/{concept}/{id}",
+                            "other",
+                            Map.of("PUBLIC", "other", "INTERNAL", "store"))),
+                    null,
+                    Map.of("employee", "INTERNAL"),
+                    null,
+                    null,
+                    null)),
+            List.of(),
+            null,
+            null);
+
+    assertThat(ConfigurationValidator.validate(properties)).isEmpty();
+  }
+
+  @Test
+  void graphPermissionsFalseReachedByPublicViaPortalCatalogueAndInternalViaDocumentIsRefused() {
+    // Approval 1, RED-FIRST evidence: with a portal endpoint and portal-source catalogue, the
+    // catalogue query runs anonymously on the tenant default, so 'store' is reached by PUBLIC
+    // through the catalogue (and the always-active sitemap/statistics on the same default) and by
+    // INTERNAL through document routing — refused. The pre-approval validator counted neither.
+    SpiegelProperties properties =
+        new SpiegelProperties(
+            Map.of("store", storeWithGraphPermissions(false, Map.of()), "other", SPARQL_STORE),
+            Map.of(
+                "example",
+                tenantWithRoutes(
+                    Map.of(
+                        "portal",
+                        endpointWithLevels(Kind.PORTAL, "/portal", null, Map.of()),
+                        "doc",
+                        endpointWithLevels(
+                            Kind.DOCUMENT,
+                            "/doc/{concept}/{id}",
+                            "other",
+                            Map.of("PUBLIC", "other", "INTERNAL", "store"))),
+                    "store",
+                    Map.of("employee", "INTERNAL"),
+                    null,
+                    "catalogue",
+                    null)),
+            List.of(),
+            null,
+            null);
+
+    assertThat(ConfigurationValidator.validate(properties))
+        .anyMatch(
+            v ->
+                v.contains("data source 'store'")
+                    && v.contains("graph-permissions is false but 2 access levels reach it"));
+  }
+
+  @Test
+  void graphPermissionsFalseOnConfigurationModePortalIsAccepted() {
+    // CONTROL (turn-10 decision, option a): configuration-mode portal now counts PUBLIC on the
+    // tenant default like the other modes. This fixture's default ('store') is undeclared, so the
+    // contribution is harmless, and 'extra' is reached by INTERNAL alone through document
+    // routing — accepted. The measured once-per-boot anonymous query behind this counting is
+    // pinned in PortalIntegrationTest (security review turn 1, item 5).
+    SpiegelProperties properties =
+        new SpiegelProperties(
+            Map.of(
+                "store", SPARQL_STORE,
+                "other", SPARQL_STORE,
+                "extra", storeWithGraphPermissions(false, Map.of())),
+            Map.of(
+                "example",
+                tenantWithRoutes(
+                    Map.of(
+                        "portal",
+                        endpointWithLevels(Kind.PORTAL, "/portal", null, Map.of()),
+                        "doc",
+                        endpointWithLevels(
+                            Kind.DOCUMENT,
+                            "/doc/{concept}/{id}",
+                            "other",
+                            Map.of("PUBLIC", "other", "INTERNAL", "extra"))),
+                    "store",
+                    Map.of("employee", "INTERNAL"),
+                    null,
+                    null,
+                    null)),
+            List.of(),
+            null,
+            null);
+
+    assertThat(ConfigurationValidator.validate(properties)).isEmpty();
+  }
+
+  @Test
+  void graphPermissionsFalseReachedByPublicViaEnabledHierarchyAndInternalViaDocumentIsRefused() {
+    // Approval 1, RED-FIRST evidence: with hierarchy.enabled true and a document endpoint present,
+    // the thesaurus hierarchy runs anonymously on the tenant default through the document
+    // registration, so 'store' is reached by PUBLIC (the hierarchy and the always-active default
+    // routes share this source) and by INTERNAL through document routing — refused. The
+    // pre-approval validator counted no deferred route and approved the fixture.
+    SpiegelProperties properties =
+        new SpiegelProperties(
+            Map.of("store", storeWithGraphPermissions(false, Map.of()), "other", SPARQL_STORE),
+            Map.of(
+                "example",
+                tenantWithRoutes(
+                    Map.of(
+                        "doc",
+                        endpointWithLevels(
+                            Kind.DOCUMENT,
+                            "/doc/{concept}/{id}",
+                            "other",
+                            Map.of("PUBLIC", "other", "INTERNAL", "store"))),
+                    "store",
+                    Map.of("employee", "INTERNAL"),
+                    null,
+                    null,
+                    new TenantProperties.HierarchyProperties(true, null, null))),
+            List.of(),
+            null,
+            null);
+
+    assertThat(ConfigurationValidator.validate(properties))
+        .anyMatch(
+            v ->
+                v.contains("data source 'store'")
+                    && v.contains("graph-permissions is false but 2 access levels reach it"));
+  }
+
+  @Test
+  void graphPermissionsFalseOnDisabledHierarchyIsAccepted() {
+    // CONTROL (hierarchy condition): with hierarchy.enabled false the hierarchy runs no query;
+    // with an undeclared default the always-active default routes are harmless and 'extra' is
+    // reached by INTERNAL alone through document routing — accepted.
+    SpiegelProperties properties =
+        new SpiegelProperties(
+            Map.of(
+                "store", SPARQL_STORE,
+                "other", SPARQL_STORE,
+                "extra", storeWithGraphPermissions(false, Map.of())),
+            Map.of(
+                "example",
+                tenantWithRoutes(
+                    Map.of(
+                        "doc",
+                        endpointWithLevels(
+                            Kind.DOCUMENT,
+                            "/doc/{concept}/{id}",
+                            "other",
+                            Map.of("PUBLIC", "other", "INTERNAL", "extra"))),
+                    "store",
+                    Map.of("employee", "INTERNAL"),
+                    null,
+                    null,
+                    new TenantProperties.HierarchyProperties(false, null, null))),
+            List.of(),
+            null,
+            null);
+
+    assertThat(ConfigurationValidator.validate(properties)).isEmpty();
+  }
+
+  // Security review turn 1 (2026-12-25): restored positive fan-out coverage, per-route evidence
+  // through the package-private ConfigurationValidator.routeLevels seam, the non-SPARQL kind-gate
+  // controls and the independent option-A proof.
+
+  /**
+   * A non-SPARQL data source declaring graph-permissions: false, with a valid mapping for its kind
+   * (security review turn 1, item 3 controls).
+   */
+  private static DataSourceProperties nonSparqlStoreWithGraphPermissionsFalse(String kind) {
+    return switch (kind) {
+      case "csv" ->
+          new DataSourceProperties(
+              "csv",
+              URI.create("classpath:/data.csv"),
+              null,
+              null,
+              null,
+              new DataSourceProperties.CsvMapping(
+                  "https://example.org/id/{id}",
+                  List.of(
+                      new DataSourceProperties.ColumnMapping(
+                          "id", "https://example.org/id", null, null, false))),
+              null,
+              null,
+              null,
+              null,
+              null,
+              null,
+              null,
+              null,
+              null,
+              null,
+              false);
+      case "json" ->
+          new DataSourceProperties(
+              "json",
+              URI.create("classpath:/data.json"),
+              null,
+              null,
+              null,
+              null,
+              new DataSourceProperties.JsonMapping(
+                  "/items",
+                  "https://example.org/id/{/id}",
+                  List.of(
+                      new DataSourceProperties.PointerMapping(
+                          "/id", "https://example.org/id", null, null, false))),
+              null,
+              null,
+              null,
+              null,
+              null,
+              null,
+              null,
+              null,
+              null,
+              false);
+      case "postgresql" ->
+          new DataSourceProperties(
+              "postgresql",
+              URI.create("jdbc:postgresql://db.example.org:5432/mydb"),
+              null,
+              null,
+              null,
+              null,
+              null,
+              postgresqlMapping(),
+              null,
+              null,
+              null,
+              null,
+              null,
+              null,
+              null,
+              null,
+              false);
+      case "xml" ->
+          new DataSourceProperties(
+              "xml",
+              URI.create("classpath:/data.xml"),
+              null,
+              null,
+              null,
+              null,
+              null,
+              null,
+              null,
+              null,
+              xmlMapping(),
+              null,
+              null,
+              null,
+              null,
+              null,
+              false);
+      default -> throw new IllegalArgumentException("unsupported kind " + kind);
+    };
+  }
+
+  /** The per-route contributions of one tenant to one source, through the package-private seam. */
+  private static Map<QueryRoute, Set<String>> routesOf(
+      String source, Map<String, DataSourceProperties> dataSources, TenantProperties tenant) {
+    return ConfigurationValidator.routeLevels(source, dataSources, Map.of("example", tenant));
+  }
+
+  @Test
+  void graphPermissionsFalseReachedByPublicViaFanOutAndInternalViaDocumentIsRefused() {
+    // Security review turn 1 (item 1): restored positive fan-out coverage — the fan-out loop must
+    // keep contributing PUBLIC, so a fan-out source that document routing also gives to INTERNAL
+    // is refused with both levels named. Deleting the fan-out loop makes this test fail.
+    SpiegelProperties properties =
+        new SpiegelProperties(
+            Map.of(
+                "store", SPARQL_STORE,
+                "other", SPARQL_STORE,
+                "extra", storeWithGraphPermissions(false, Map.of())),
+            Map.of(
+                "example",
+                tenantWithRoutes(
+                    Map.of(
+                        "doc",
+                        endpointWithLevels(
+                            Kind.DOCUMENT,
+                            "/doc/{concept}/{id}",
+                            "other",
+                            Map.of("PUBLIC", "other", "INTERNAL", "extra")),
+                        "search",
+                        endpointWithLevels(Kind.SEARCH, "/search", "store", Map.of())),
+                    "store",
+                    Map.of("employee", "INTERNAL"),
+                    new TenantProperties.SearchSettingsProperties(
+                        null, null, List.of("extra"), null),
+                    null,
+                    null)),
+            List.of(),
+            null,
+            null);
+
+    assertThat(ConfigurationValidator.validate(properties))
+        .anyMatch(
+            v ->
+                v.contains("data source 'extra'")
+                    && v.contains("graph-permissions is false but 2 access levels reach it")
+                    && v.contains("[INTERNAL, PUBLIC]"));
+  }
+
+  @Test
+  void routeLevelsSitemapCountsPublicOnTheSparqlDefault() {
+    // Security review turn 1 (item 2): the sitemap route's own contribution, asserted separately
+    // from the statistics route on the same default source; disabling the sitemap route fails
+    // this test and no other.
+    Map<String, DataSourceProperties> dataSources =
+        Map.of("store", storeWithGraphPermissions(false, Map.of()), "other", SPARQL_STORE);
+    TenantProperties tenant =
+        tenantWithRoutes(
+            Map.of(
+                "doc",
+                endpointWithLevels(
+                    Kind.DOCUMENT,
+                    "/doc/{concept}/{id}",
+                    "other",
+                    Map.of("PUBLIC", "other", "INTERNAL", "other"))),
+            "store",
+            Map.of("employee", "INTERNAL"),
+            null,
+            null,
+            null);
+    Map<QueryRoute, Set<String>> routes = routesOf("store", dataSources, tenant);
+    assertThat(routes.getOrDefault(QueryRoute.SITEMAP, Set.of())).containsExactly("PUBLIC");
+    assertThat(routes.getOrDefault(QueryRoute.DOCUMENT_OR_COLLECTION, Set.of())).isEmpty();
+  }
+
+  @Test
+  void routeLevelsStatisticsCountsPublicOnTheSparqlDefault() {
+    // Item 2: the statistics route's own contribution, asserted separately from the sitemap
+    // route; disabling the statistics route fails this test and no other.
+    Map<String, DataSourceProperties> dataSources =
+        Map.of("store", storeWithGraphPermissions(false, Map.of()), "other", SPARQL_STORE);
+    TenantProperties tenant =
+        tenantWithRoutes(
+            Map.of(
+                "doc",
+                endpointWithLevels(
+                    Kind.DOCUMENT,
+                    "/doc/{concept}/{id}",
+                    "other",
+                    Map.of("PUBLIC", "other", "INTERNAL", "other"))),
+            "store",
+            Map.of("employee", "INTERNAL"),
+            null,
+            null,
+            null);
+    Map<QueryRoute, Set<String>> routes = routesOf("store", dataSources, tenant);
+    assertThat(routes.getOrDefault(QueryRoute.STATISTICS, Set.of())).containsExactly("PUBLIC");
+    assertThat(routes.getOrDefault(QueryRoute.DOCUMENT_OR_COLLECTION, Set.of())).isEmpty();
+  }
+
+  @Test
+  void routeLevelsSitemapAndStatisticsAreEmptyWhenTheDefaultDoesNotResolve() {
+    // Item 2 inactive evidence: with no tenant default the default routes run no query, while
+    // document routing still reaches the source with INTERNAL (non-vacuous control).
+    Map<String, DataSourceProperties> dataSources =
+        Map.of("store", storeWithGraphPermissions(false, Map.of()), "other", SPARQL_STORE);
+    TenantProperties tenant =
+        tenantWithRoutes(
+            Map.of(
+                "doc",
+                endpointWithLevels(
+                    Kind.DOCUMENT,
+                    "/doc/{concept}/{id}",
+                    "other",
+                    Map.of("PUBLIC", "other", "INTERNAL", "store"))),
+            null,
+            Map.of("employee", "INTERNAL"),
+            null,
+            null,
+            null);
+    Map<QueryRoute, Set<String>> routes = routesOf("store", dataSources, tenant);
+    assertThat(routes.getOrDefault(QueryRoute.DOCUMENT_OR_COLLECTION, Set.of()))
+        .containsExactly("INTERNAL");
+    assertThat(routes.getOrDefault(QueryRoute.SITEMAP, Set.of())).isEmpty();
+    assertThat(routes.getOrDefault(QueryRoute.STATISTICS, Set.of())).isEmpty();
+  }
+
+  @Test
+  void routeLevelsPortalCatalogueCountsInCatalogueOrBothMode() {
+    // Item 2 active/inactive evidence for the portal route in catalogue/both mode (behaviour
+    // preserved from approval 1); configuration mode is pinned by the dedicated test below.
+    Map<String, DataSourceProperties> dataSources =
+        Map.of("store", storeWithGraphPermissions(false, Map.of()), "other", SPARQL_STORE);
+    Map<String, EndpointProperties> endpoints =
+        Map.of(
+            "portal",
+            endpointWithLevels(Kind.PORTAL, "/portal", null, Map.of()),
+            "doc",
+            endpointWithLevels(
+                Kind.DOCUMENT,
+                "/doc/{concept}/{id}",
+                "other",
+                Map.of("PUBLIC", "other", "INTERNAL", "other")));
+    Map<QueryRoute, Set<String>> catalogue =
+        routesOf(
+            "store",
+            dataSources,
+            tenantWithRoutes(
+                endpoints, "store", Map.of("employee", "INTERNAL"), null, "catalogue", null));
+    Map<QueryRoute, Set<String>> both =
+        routesOf(
+            "store",
+            dataSources,
+            tenantWithRoutes(
+                endpoints, "store", Map.of("employee", "INTERNAL"), null, "both", null));
+    Map<QueryRoute, Set<String>> noPortalEndpoint =
+        routesOf(
+            "store",
+            dataSources,
+            tenantWithRoutes(
+                Map.of(
+                    "doc",
+                    endpointWithLevels(
+                        Kind.DOCUMENT,
+                        "/doc/{concept}/{id}",
+                        "other",
+                        Map.of("PUBLIC", "other", "INTERNAL", "other"))),
+                "store",
+                Map.of("employee", "INTERNAL"),
+                null,
+                "catalogue",
+                null));
+    assertThat(catalogue.getOrDefault(QueryRoute.PORTAL_CATALOGUE, Set.of()))
+        .containsExactly("PUBLIC");
+    assertThat(both.getOrDefault(QueryRoute.PORTAL_CATALOGUE, Set.of())).containsExactly("PUBLIC");
+    assertThat(noPortalEndpoint.getOrDefault(QueryRoute.PORTAL_CATALOGUE, Set.of())).isEmpty();
+  }
+
+  @Test
+  void routeLevelsPortalConfigurationModeCountsPublicOnTheSparqlDefault() {
+    // Turn-10 decision (option a): configuration mode — including unset portal-source, which the
+    // runtime defaults to configuration — counts PUBLIC on the tenant default like the other
+    // modes (measured once-per-boot anonymous query, security review turn 1 item 5). Non-vacuous:
+    // document routing still reaches the same source with INTERNAL. Disabling only the
+    // configuration-mode contribution fails this test and no other.
+    Map<String, DataSourceProperties> dataSources =
+        Map.of("store", storeWithGraphPermissions(false, Map.of()), "other", SPARQL_STORE);
+    Map<String, EndpointProperties> endpoints =
+        Map.of(
+            "portal",
+            endpointWithLevels(Kind.PORTAL, "/portal", null, Map.of()),
+            "doc",
+            endpointWithLevels(
+                Kind.DOCUMENT,
+                "/doc/{concept}/{id}",
+                "other",
+                Map.of("PUBLIC", "other", "INTERNAL", "store")));
+    Map<QueryRoute, Set<String>> configuration =
+        routesOf(
+            "store",
+            dataSources,
+            tenantWithRoutes(
+                endpoints, "store", Map.of("employee", "INTERNAL"), null, "configuration", null));
+    Map<QueryRoute, Set<String>> unset =
+        routesOf(
+            "store",
+            dataSources,
+            tenantWithRoutes(endpoints, "store", Map.of("employee", "INTERNAL"), null, null, null));
+    assertThat(configuration.getOrDefault(QueryRoute.PORTAL_CATALOGUE, Set.of()))
+        .containsExactly("PUBLIC");
+    assertThat(configuration.getOrDefault(QueryRoute.DOCUMENT_OR_COLLECTION, Set.of()))
+        .containsExactly("INTERNAL");
+    assertThat(unset.getOrDefault(QueryRoute.PORTAL_CATALOGUE, Set.of())).containsExactly("PUBLIC");
+  }
+
+  @Test
+  void routeLevelsPortalConfigurationModeIsEmptyWithoutAResolvableSource() {
+    // Turn-10 inactive evidence: configuration mode with no tenant default runs no query (no
+    // binding), while document routing still reaches the source with INTERNAL (non-vacuous).
+    Map<String, DataSourceProperties> dataSources =
+        Map.of("store", storeWithGraphPermissions(false, Map.of()), "other", SPARQL_STORE);
+    Map<QueryRoute, Set<String>> routes =
+        routesOf(
+            "store",
+            dataSources,
+            tenantWithRoutes(
+                Map.of(
+                    "portal",
+                    endpointWithLevels(Kind.PORTAL, "/portal", null, Map.of()),
+                    "doc",
+                    endpointWithLevels(
+                        Kind.DOCUMENT,
+                        "/doc/{concept}/{id}",
+                        "other",
+                        Map.of("PUBLIC", "other", "INTERNAL", "store"))),
+                null,
+                Map.of("employee", "INTERNAL"),
+                null,
+                "configuration",
+                null));
+    assertThat(routes.getOrDefault(QueryRoute.DOCUMENT_OR_COLLECTION, Set.of()))
+        .containsExactly("INTERNAL");
+    assertThat(routes.getOrDefault(QueryRoute.PORTAL_CATALOGUE, Set.of())).isEmpty();
+  }
+
+  @Test
+  void routeLevelsHierarchyCountsOnlyWhenEnabledWithADocumentEndpoint() {
+    // Item 2 active/inactive evidence for the thesaurus hierarchy route.
+    Map<String, DataSourceProperties> dataSources =
+        Map.of("store", storeWithGraphPermissions(false, Map.of()), "other", SPARQL_STORE);
+    Map<String, EndpointProperties> docOnly =
+        Map.of(
+            "doc",
+            endpointWithLevels(
+                Kind.DOCUMENT,
+                "/doc/{concept}/{id}",
+                "other",
+                Map.of("PUBLIC", "other", "INTERNAL", "other")));
+    Map<QueryRoute, Set<String>> enabled =
+        routesOf(
+            "store",
+            dataSources,
+            tenantWithRoutes(
+                docOnly,
+                "store",
+                Map.of("employee", "INTERNAL"),
+                null,
+                null,
+                new TenantProperties.HierarchyProperties(true, null, null)));
+    Map<QueryRoute, Set<String>> disabled =
+        routesOf(
+            "store",
+            dataSources,
+            tenantWithRoutes(
+                docOnly,
+                "store",
+                Map.of("employee", "INTERNAL"),
+                null,
+                null,
+                new TenantProperties.HierarchyProperties(false, null, null)));
+    Map<QueryRoute, Set<String>> noDocumentEndpoint =
+        routesOf(
+            "store",
+            dataSources,
+            tenantWithRoutes(
+                // An explicit endpoint set without a document endpoint: an empty map would fall
+                // back to the default endpoint set, which includes a document endpoint.
+                Map.of("search", endpointWithLevels(Kind.SEARCH, "/search", "other", Map.of())),
+                "store",
+                Map.of("employee", "INTERNAL"),
+                null,
+                null,
+                new TenantProperties.HierarchyProperties(true, null, null)));
+    assertThat(enabled.getOrDefault(QueryRoute.HIERARCHY, Set.of())).containsExactly("PUBLIC");
+    assertThat(disabled.getOrDefault(QueryRoute.HIERARCHY, Set.of())).isEmpty();
+    assertThat(noDocumentEndpoint.getOrDefault(QueryRoute.HIERARCHY, Set.of())).isEmpty();
+  }
+
+  @Test
+  void routeLevelsPageBlocksAndEventsDistinguishOverrideFromDefaultFallback() {
+    // Item 2: the page-blocks and events routes contribute on the endpoint override source, on
+    // the tenant default only when the endpoint names none, and on nothing when neither resolves.
+    Map<String, DataSourceProperties> dataSources =
+        Map.of(
+            "store", storeWithGraphPermissions(false, Map.of()),
+            "other", SPARQL_STORE,
+            "extra", storeWithGraphPermissions(false, Map.of()));
+    TenantProperties overrideTenant =
+        tenantWithRoutes(
+            Map.of(
+                "page",
+                endpointWithLevels(Kind.PAGE, "/", "extra", Map.of()),
+                "events",
+                endpointWithLevels(Kind.EVENTS, "/events", "extra", Map.of()),
+                "doc",
+                endpointWithLevels(
+                    Kind.DOCUMENT,
+                    "/doc/{concept}/{id}",
+                    "other",
+                    Map.of("PUBLIC", "other", "INTERNAL", "other"))),
+            "store",
+            Map.of("employee", "INTERNAL"),
+            null,
+            null,
+            null);
+    Map<QueryRoute, Set<String>> onExtra = routesOf("extra", dataSources, overrideTenant);
+    Map<QueryRoute, Set<String>> onDefault = routesOf("store", dataSources, overrideTenant);
+    assertThat(onExtra.getOrDefault(QueryRoute.PAGE_BLOCKS, Set.of())).containsExactly("PUBLIC");
+    assertThat(onExtra.getOrDefault(QueryRoute.EVENTS, Set.of())).containsExactly("PUBLIC");
+    assertThat(onDefault.getOrDefault(QueryRoute.PAGE_BLOCKS, Set.of())).isEmpty();
+    assertThat(onDefault.getOrDefault(QueryRoute.EVENTS, Set.of())).isEmpty();
+    TenantProperties fallbackTenant =
+        tenantWithRoutes(
+            Map.of(
+                "page",
+                endpointWithLevels(Kind.PAGE, "/", null, Map.of()),
+                "events",
+                endpointWithLevels(Kind.EVENTS, "/events", null, Map.of()),
+                "doc",
+                endpointWithLevels(
+                    Kind.DOCUMENT,
+                    "/doc/{concept}/{id}",
+                    "other",
+                    Map.of("PUBLIC", "other", "INTERNAL", "other"))),
+            "store",
+            Map.of("employee", "INTERNAL"),
+            null,
+            null,
+            null);
+    Map<QueryRoute, Set<String>> fallback = routesOf("store", dataSources, fallbackTenant);
+    assertThat(fallback.getOrDefault(QueryRoute.PAGE_BLOCKS, Set.of())).containsExactly("PUBLIC");
+    assertThat(fallback.getOrDefault(QueryRoute.EVENTS, Set.of())).containsExactly("PUBLIC");
+    TenantProperties unresolvableTenant =
+        tenantWithRoutes(
+            Map.of(
+                "page",
+                endpointWithLevels(Kind.PAGE, "/", null, Map.of()),
+                "events",
+                endpointWithLevels(Kind.EVENTS, "/events", null, Map.of()),
+                "doc",
+                endpointWithLevels(
+                    Kind.DOCUMENT,
+                    "/doc/{concept}/{id}",
+                    "other",
+                    Map.of("PUBLIC", "other", "INTERNAL", "store"))),
+            null,
+            Map.of("employee", "INTERNAL"),
+            null,
+            null,
+            null);
+    Map<QueryRoute, Set<String>> unresolvable = routesOf("store", dataSources, unresolvableTenant);
+    assertThat(unresolvable.getOrDefault(QueryRoute.DOCUMENT_OR_COLLECTION, Set.of()))
+        .containsExactly("INTERNAL");
+    assertThat(unresolvable.getOrDefault(QueryRoute.PAGE_BLOCKS, Set.of())).isEmpty();
+    assertThat(unresolvable.getOrDefault(QueryRoute.EVENTS, Set.of())).isEmpty();
+  }
+
+  @Test
+  void routeLevelsApprovalOneRoutesAreEmptyOnANonSparqlResolvedSource() {
+    // Security review turn 1 (item 3) seam evidence: on a non-SPARQL resolved source the
+    // approval-1 routes run no query (ApplicationConfig.dataSourceBindings creates bindings only
+    // for kind sparql), so they contribute nothing — for every non-SPARQL kind.
+    for (String kind : List.of("csv", "json", "postgresql", "xml")) {
+      Map<String, DataSourceProperties> dataSources =
+          Map.of(
+              "store", nonSparqlStoreWithGraphPermissionsFalse(kind),
+              "other", SPARQL_STORE,
+              "extra", nonSparqlStoreWithGraphPermissionsFalse(kind));
+      TenantProperties tenant =
+          tenantWithRoutes(
+              Map.of(
+                  "page",
+                  endpointWithLevels(Kind.PAGE, "/", "extra", Map.of()),
+                  "events",
+                  endpointWithLevels(Kind.EVENTS, "/events", "extra", Map.of()),
+                  "portal",
+                  endpointWithLevels(Kind.PORTAL, "/portal", null, Map.of()),
+                  "doc",
+                  endpointWithLevels(
+                      Kind.DOCUMENT,
+                      "/doc/{concept}/{id}",
+                      "other",
+                      Map.of("PUBLIC", "other", "INTERNAL", "store"))),
+              "store",
+              Map.of("employee", "INTERNAL"),
+              null,
+              "catalogue",
+              new TenantProperties.HierarchyProperties(true, null, null));
+      Map<QueryRoute, Set<String>> onDefault = routesOf("store", dataSources, tenant);
+      Map<QueryRoute, Set<String>> onExtra = routesOf("extra", dataSources, tenant);
+      assertThat(onDefault.getOrDefault(QueryRoute.DOCUMENT_OR_COLLECTION, Set.of()))
+          .as("kind %s", kind)
+          .containsExactly("INTERNAL");
+      assertThat(onDefault.getOrDefault(QueryRoute.SITEMAP, Set.of()))
+          .as("kind %s", kind)
+          .isEmpty();
+      assertThat(onDefault.getOrDefault(QueryRoute.STATISTICS, Set.of()))
+          .as("kind %s", kind)
+          .isEmpty();
+      assertThat(onDefault.getOrDefault(QueryRoute.PORTAL_CATALOGUE, Set.of()))
+          .as("kind %s", kind)
+          .isEmpty();
+      assertThat(onDefault.getOrDefault(QueryRoute.HIERARCHY, Set.of()))
+          .as("kind %s", kind)
+          .isEmpty();
+      assertThat(onExtra.getOrDefault(QueryRoute.PAGE_BLOCKS, Set.of()))
+          .as("kind %s", kind)
+          .isEmpty();
+      assertThat(onExtra.getOrDefault(QueryRoute.EVENTS, Set.of())).as("kind %s", kind).isEmpty();
+    }
+  }
+
+  @Test
+  void graphPermissionsFalseOnNonSparqlDefaultRoutesIsAccepted() {
+    // Security review turn 1 (item 3) control: on a non-SPARQL tenant default the sitemap and
+    // statistics routes run no query (no query binding), so the graph-permissions:false default
+    // source is reached by INTERNAL alone through document routing — accepted for every kind.
+    for (String kind : List.of("csv", "json", "postgresql", "xml")) {
+      DataSourceProperties store = nonSparqlStoreWithGraphPermissionsFalse(kind);
+      assertThat(store.graphPermissions()).as("kind %s helper pin", kind).isFalse();
+      SpiegelProperties properties =
+          new SpiegelProperties(
+              Map.of("store", store, "other", SPARQL_STORE),
+              Map.of(
+                  "example",
+                  tenantWithRoutes(
+                      Map.of(
+                          "doc",
+                          endpointWithLevels(
+                              Kind.DOCUMENT,
+                              "/doc/{concept}/{id}",
+                              "other",
+                              Map.of("PUBLIC", "other", "INTERNAL", "store"))),
+                      "store",
+                      Map.of("employee", "INTERNAL"),
+                      null,
+                      null,
+                      null)),
+              List.of(),
+              null,
+              null);
+      assertThat(ConfigurationValidator.validate(properties))
+          .as("kind %s: no query runs on a non-SPARQL default", kind)
+          .isEmpty();
+    }
+  }
+
+  @Test
+  void graphPermissionsFalseOnNonSparqlPageAndEventsOverrideIsAccepted() {
+    // Item 3 control: page-blocks and events overrides on a non-SPARQL source run no query, so
+    // the graph-permissions:false override source is reached by INTERNAL alone — accepted.
+    for (String kind : List.of("csv", "json", "postgresql", "xml")) {
+      SpiegelProperties properties =
+          new SpiegelProperties(
+              Map.of(
+                  "store", SPARQL_STORE,
+                  "other", SPARQL_STORE,
+                  "extra", nonSparqlStoreWithGraphPermissionsFalse(kind)),
+              Map.of(
+                  "example",
+                  tenantWithRoutes(
+                      Map.of(
+                          "page",
+                          endpointWithLevels(Kind.PAGE, "/", "extra", Map.of()),
+                          "events",
+                          endpointWithLevels(Kind.EVENTS, "/events", "extra", Map.of()),
+                          "doc",
+                          endpointWithLevels(
+                              Kind.DOCUMENT,
+                              "/doc/{concept}/{id}",
+                              "other",
+                              Map.of("PUBLIC", "other", "INTERNAL", "extra"))),
+                      "store",
+                      Map.of("employee", "INTERNAL"),
+                      null,
+                      null,
+                      null)),
+              List.of(),
+              null,
+              null);
+      assertThat(ConfigurationValidator.validate(properties))
+          .as("kind %s: no query runs on a non-SPARQL page/events override", kind)
+          .isEmpty();
+    }
+  }
+
+  @Test
+  void graphPermissionsFalseWithLevelCredentialKeysFiresOptionAWhenOptionBDoesNot() {
+    // Security review turn 1 (item 6): the independent option-A rule still fires when the
+    // option-B reachability rule does not — the deferred default-fallback routes reach 'store'
+    // at PUBLIC only (one level), while level-credential-keys names two levels.
+    SpiegelProperties properties =
+        new SpiegelProperties(
+            Map.of(
+                "store",
+                storeWithGraphPermissions(false, Map.of("PUBLIC", "pub", "INTERNAL", "int")),
+                "other",
+                SPARQL_STORE),
+            Map.of(
+                "example",
+                tenantWithRoutes(
+                    Map.of(
+                        "page",
+                        endpointWithLevels(Kind.PAGE, "/", null, Map.of()),
+                        "doc",
+                        endpointWithLevels(
+                            Kind.DOCUMENT,
+                            "/doc/{concept}/{id}",
+                            "other",
+                            Map.of("PUBLIC", "other", "INTERNAL", "other"))),
+                    "store",
+                    Map.of("employee", "INTERNAL"),
+                    null,
+                    null,
+                    null)),
+            List.of(),
+            null,
+            null);
+
+    List<String> violations = ConfigurationValidator.validate(properties);
+    assertThat(violations)
+        .anyMatch(
+            v ->
+                v.contains("data source 'store'")
+                    && v.contains("level-credential-keys names 2 access levels"));
+    assertThat(violations).noneMatch(v -> v.contains("access levels reach it"));
+  }
+
+  @Test
+  void graphPermissionsFalseOnConfigurationModePortalWithInternalDefaultIsRefused() {
+    // Turn-10 decision (option a) end-to-end pin: configuration-mode portal (portal-source unset)
+    // with a graph-permissions:false SPARQL default that document routing also gives to INTERNAL
+    // is refused with both levels named. Honest scope note: the always-active sitemap/statistics
+    // default routes also contribute PUBLIC on this default, so the refusal stands without the
+    // portal contribution too; the portal contribution itself is pinned by
+    // routeLevelsPortalConfigurationModeCountsPublicOnTheSparqlDefault and its mutation.
+    SpiegelProperties properties =
+        new SpiegelProperties(
+            Map.of("store", storeWithGraphPermissions(false, Map.of()), "other", SPARQL_STORE),
+            Map.of(
+                "example",
+                tenantWithRoutes(
+                    Map.of(
+                        "portal",
+                        endpointWithLevels(Kind.PORTAL, "/portal", null, Map.of()),
+                        "doc",
+                        endpointWithLevels(
+                            Kind.DOCUMENT,
+                            "/doc/{concept}/{id}",
+                            "other",
+                            Map.of("PUBLIC", "other", "INTERNAL", "store"))),
+                    "store",
+                    Map.of("employee", "INTERNAL"),
+                    null,
+                    null,
+                    null)),
+            List.of(),
+            null,
+            null);
+
+    assertThat(ConfigurationValidator.validate(properties))
+        .anyMatch(
+            v ->
+                v.contains("data source 'store'")
+                    && v.contains("graph-permissions is false but 2 access levels reach it")
+                    && v.contains("[INTERNAL, PUBLIC]"));
+  }
+
+  @Test
+  void graphPermissionsFalseOnConfigurationModePortalWithPublicOnlyIsAccepted() {
+    // Turn-10 single-level control: configuration-mode portal with a graph-permissions:false
+    // default that only PUBLIC reaches (document routing keeps INTERNAL on 'other') — one level,
+    // accepted.
+    SpiegelProperties properties =
+        new SpiegelProperties(
+            Map.of("store", storeWithGraphPermissions(false, Map.of()), "other", SPARQL_STORE),
+            Map.of(
+                "example",
+                tenantWithRoutes(
+                    Map.of(
+                        "portal",
+                        endpointWithLevels(Kind.PORTAL, "/portal", null, Map.of()),
+                        "doc",
+                        endpointWithLevels(
+                            Kind.DOCUMENT,
+                            "/doc/{concept}/{id}",
+                            "other",
+                            Map.of("PUBLIC", "store", "INTERNAL", "other"))),
+                    "store",
+                    Map.of("employee", "INTERNAL"),
+                    null,
+                    null,
+                    null)),
+            List.of(),
+            null,
+            null);
+
+    assertThat(ConfigurationValidator.validate(properties)).isEmpty();
+  }
+
+  @Test
+  void graphPermissionsFalseOnConfigurationModePortalWithNonSparqlDefaultIsAccepted() {
+    // Turn-10 kind-gate control: configuration-mode portal on a non-SPARQL default runs no query
+    // (no binding), so the graph-permissions:false default is reached by INTERNAL alone through
+    // document routing — accepted for every non-SPARQL kind.
+    for (String kind : List.of("csv", "json", "postgresql", "xml")) {
+      SpiegelProperties properties =
+          new SpiegelProperties(
+              Map.of("store", nonSparqlStoreWithGraphPermissionsFalse(kind), "other", SPARQL_STORE),
+              Map.of(
+                  "example",
+                  tenantWithRoutes(
+                      Map.of(
+                          "portal",
+                          endpointWithLevels(Kind.PORTAL, "/portal", null, Map.of()),
+                          "doc",
+                          endpointWithLevels(
+                              Kind.DOCUMENT,
+                              "/doc/{concept}/{id}",
+                              "other",
+                              Map.of("PUBLIC", "other", "INTERNAL", "store"))),
+                      "store",
+                      Map.of("employee", "INTERNAL"),
+                      null,
+                      "configuration",
+                      null)),
+              List.of(),
+              null,
+              null);
+      assertThat(ConfigurationValidator.validate(properties))
+          .as("kind %s: configuration-mode portal runs no query on a non-SPARQL default", kind)
+          .isEmpty();
+    }
   }
 }

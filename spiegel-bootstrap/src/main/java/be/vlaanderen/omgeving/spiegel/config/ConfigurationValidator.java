@@ -178,33 +178,39 @@ public class ConfigurationValidator {
   }
 
   /**
-   * The configured-endpoint single-level rule with the recorded residuals (ADR 0011, decisions 6-7,
-   * tech-ontop follow-up, work item A, option B): a data source that declares {@code
+   * The configured-query-path single-level rule with the 2026-12-25 approvals (ADR 0011, decisions
+   * 6-7, tech-ontop follow-up, work item A, option B): a data source that declares {@code
    * graph-permissions: false} may be reached by at most one access level. The reaching levels are
    * counted over the query paths the configuration determines: every document or collection
    * endpoint resolves a source per level (its {@code data-sources-per-level} entry, else its {@code
    * data-source}, else the tenant's default), and every {@code sparql} endpoint is queried by every
    * level of the tenant on one URL with credential fallback ({@code
    * SparqlQueryPort.authorizationFor}), so all of the tenant's levels reach that endpoint's source.
-   * A {@code search} endpoint is counted the same way — all of the tenant's levels reach its source
-   * — as the recorded conservative over-approximation, not as proof of actual internal handler use
-   * (the handler runs one keyword anonymously at the public level, {@code
-   * SearchEndpointHandler.runSearch}); the counting is deliberately not relaxed to PUBLIC only.
-   * Since FR-SRCH-02 (feature 054, ADR 0082) the same counting covers every cross-source fan-out
-   * source the runtime wires from {@code search-settings.sources} next to the endpoint's own source
-   * ({@code ApplicationConfig.crossSourceSearchServices}): each named source that is a configured
-   * SPARQL data source is queried on its own URL with its own credentials, and a named source that
-   * is not a configured SPARQL data source is skipped at boot and counts for nothing here. The
+   * A {@code search} endpoint counts {@code PUBLIC} only — approval 2 (2026-12-25), matching the
+   * anonymous runtime ({@code SearchEndpointHandler.runSearch} runs one keyword as {@code
+   * UserContext.of("anonymous", Set.of())}) — for its primary source and, since FR-SRCH-02 (feature
+   * 054, ADR 0082), for every cross-source fan-out source the runtime wires from {@code
+   * search-settings.sources} ({@code ApplicationConfig.crossSourceSearchServices}: each named
+   * source that is a configured SPARQL data source is queried on its own URL with its own
+   * credentials; a named source that is not is skipped at boot and counts for nothing here).
+   * Approval 1 (2026-12-25) counts the six further PUBLIC query paths when actually active, all
+   * anonymously at the public level: the front-page blocks and the events query on their endpoint's
+   * own data source first, else the tenant default ({@code EndpointRouteRegistrar.registerPage} /
+   * {@code registerEvents}; shared default blocks and event query always exist, and a source that
+   * resolves to nothing runs no query); the sitemap and the void/dataset-description statistics on
+   * the tenant default for every tenant ({@code EndpointRouteRegistrar.registerSitemap} / {@code
+   * statisticsOf}, registered outside the endpoint loop); the thesaurus hierarchy only when enabled
+   * and a document endpoint exists, on the tenant default through the document registration; and
+   * the portal catalogue with a portal endpoint in every portal-source mode (catalogue, both and
+   * configuration including unset — turn-10 decision, measured runtime), on the tenant default.
+   * Example queries run through the already-counted {@code /sparql} endpoint and add no duplicate
+   * path. Since validation security review turn 1 (item 3) the approval-1 routes count only when
+   * the resolved source is a configured SPARQL data source — ApplicationConfig.dataSourceBindings
+   * creates a query binding only for kind {@code sparql}, so any other kind runs no query there.
+   * The per-route contributions are exposed through the package-private {@code routeLevels} seam so
+   * each route is tested and mutation-tested independently (security review turn 1, item 2). The
    * conservative option-A rule (explicit {@code level-credential-keys} for several levels) stays in
-   * force next to this one; undeclared {@code graph-permissions} never fires here. Six further
-   * query paths form a recorded residual: all run anonymously at the public level, all are
-   * explicitly deferred to separate product scope and not counted — the front-page blocks and the
-   * events query on their endpoint's own data source first and on the tenant's default only when
-   * the endpoint names none ({@code EndpointRouteRegistrar.registerPage} and {@code
-   * registerEvents}), and the sitemap, portal catalogue, dataset-description statistics and
-   * thesaurus paths on the tenant's default source alone, the hierarchy through the document
-   * endpoint's registration. Adding these deferred PUBLIC query paths to the count remains a
-   * product decision. Example queries run through the already-counted {@code /sparql} endpoint.
+   * force next to this one; undeclared {@code graph-permissions} never fires here.
    */
   private static void validateGraphPermissionsReachability(
       Map<String, DataSourceProperties> dataSources,
@@ -216,59 +222,185 @@ public class ConfigurationValidator {
             return;
           }
           Set<String> levels = new java.util.HashSet<>();
-          tenants.forEach(
-              (tenantName, tenant) -> {
-                Set<String> tenantLevels = levelsOf(tenant);
-                endpointsOf(tenant)
-                    .forEach(
-                        (endpointName, endpoint) -> {
-                          if (endpoint.kind() == Kind.DOCUMENT
-                              || endpoint.kind() == Kind.COLLECTION) {
-                            for (String level : tenantLevels) {
-                              if (name.equals(resolveSource(endpoint, level, tenant))) {
-                                levels.add(level);
-                              }
-                            }
-                          } else if (endpoint.kind() == Kind.SPARQL
-                              || endpoint.kind() == Kind.SEARCH) {
-                            String source =
-                                endpoint.dataSource() != null
-                                    ? endpoint.dataSource()
-                                    : tenant.defaultDataSource();
-                            if (name.equals(source)) {
-                              levels.addAll(tenantLevels);
-                            }
-                            if (endpoint.kind() == Kind.SEARCH) {
-                              // FR-SRCH-02 (feature 054, ADR 0082): the runtime fans a search out
-                              // to every configured SPARQL source of search-settings.sources next
-                              // to the endpoint's own source (ApplicationConfig.
-                              // crossSourceSearchServices, which skips a named source that is not
-                              // a configured SPARQL data source), so each wired fan-out source
-                              // counts exactly like the primary one.
-                              for (String fanOut : searchSourcesOf(tenant)) {
-                                DataSourceProperties wired = dataSources.get(fanOut);
-                                if (wired != null
-                                    && "sparql".equals(wired.kind())
-                                    && name.equals(fanOut)) {
-                                  levels.addAll(tenantLevels);
-                                }
-                              }
-                            }
-                          }
-                        });
-              });
+          routeLevels(name, dataSources, tenants).values().forEach(levels::addAll);
           if (levels.size() >= 2) {
             violations.add(
                 "data source '"
                     + name
                     + "': graph-permissions is false but "
                     + levels.size()
-                    + " access levels reach it through the configured endpoints: "
+                    + " access levels reach it through the configured query paths: "
                     + levels.stream().sorted().toList()
                     + "; a source without graph permissions serves one access level only (ADR"
                     + " 0011, decisions 6-7; ADR 0116, work item A option B)");
           }
         });
+  }
+
+  /**
+   * The counted query routes of the single-level rule (validation security review turn 1,
+   * 2026-12-25): each route's contribution is recorded separately, so every route can be evidenced
+   * and mutation-tested independently instead of collapsing into one level set.
+   */
+  enum QueryRoute {
+    DOCUMENT_OR_COLLECTION,
+    SPARQL,
+    SEARCH_PRIMARY,
+    SEARCH_FANOUT,
+    PAGE_BLOCKS,
+    EVENTS,
+    SITEMAP,
+    STATISTICS,
+    PORTAL_CATALOGUE,
+    HIERARCHY
+  }
+
+  /**
+   * The access levels that reach one data source through each counted query route, unioned over
+   * tenants. Package-private seam for the per-route tests (validation security review turn 1): a
+   * route contributes only when it actually runs a query at runtime. The routes added by approval 1
+   * (2026-12-25) — page blocks, events, sitemap, statistics, portal catalogue, hierarchy — count
+   * only when the resolved source is a configured SPARQL data source, because
+   * ApplicationConfig.dataSourceBindings creates a query binding only for kind {@code sparql}; on
+   * any other kind the runtime runs no query there (security review turn 1, item 3).
+   */
+  static Map<QueryRoute, Set<String>> routeLevels(
+      String name,
+      Map<String, DataSourceProperties> dataSources,
+      Map<String, TenantProperties> tenants) {
+    Map<QueryRoute, Set<String>> byRoute = new java.util.EnumMap<>(QueryRoute.class);
+    tenants.forEach(
+        (tenantName, tenant) -> {
+          Set<String> tenantLevels = levelsOf(tenant);
+          endpointsOf(tenant)
+              .forEach(
+                  (endpointName, endpoint) -> {
+                    if (endpoint.kind() == Kind.DOCUMENT || endpoint.kind() == Kind.COLLECTION) {
+                      for (String level : tenantLevels) {
+                        if (name.equals(resolveSource(endpoint, level, tenant))) {
+                          addRouteLevel(byRoute, QueryRoute.DOCUMENT_OR_COLLECTION, level);
+                        }
+                      }
+                    } else if (endpoint.kind() == Kind.SPARQL) {
+                      String source =
+                          endpoint.dataSource() != null
+                              ? endpoint.dataSource()
+                              : tenant.defaultDataSource();
+                      if (name.equals(source)) {
+                        tenantLevels.forEach(
+                            level -> addRouteLevel(byRoute, QueryRoute.SPARQL, level));
+                      }
+                    } else if (endpoint.kind() == Kind.SEARCH) {
+                      // Approval 2 (2026-12-25): the runtime runs one keyword anonymously at the
+                      // public level (SearchEndpointHandler.runSearch), so the primary source
+                      // counts PUBLIC only, not every tenant level. Recorded residual: the runtime
+                      // wires the primary port only for a configured SPARQL source
+                      // (ApplicationConfig.searchPorts), but the primary count is deliberately not
+                      // kind-filtered — conservative safe direction, decision pending (ADR 0116).
+                      String source =
+                          endpoint.dataSource() != null
+                              ? endpoint.dataSource()
+                              : tenant.defaultDataSource();
+                      if (name.equals(source)) {
+                        addRouteLevel(byRoute, QueryRoute.SEARCH_PRIMARY, "PUBLIC");
+                      }
+                      // FR-SRCH-02 (feature 054, ADR 0082) with approval 2: the runtime fans a
+                      // search out to every configured SPARQL source of search-settings.sources
+                      // (ApplicationConfig.crossSourceSearchServices, which skips a named source
+                      // that is not a configured SPARQL data source); each wired fan-out source
+                      // also counts PUBLIC only.
+                      for (String fanOut : searchSourcesOf(tenant)) {
+                        DataSourceProperties wired = dataSources.get(fanOut);
+                        if (wired != null && "sparql".equals(wired.kind()) && name.equals(fanOut)) {
+                          addRouteLevel(byRoute, QueryRoute.SEARCH_FANOUT, "PUBLIC");
+                        }
+                      }
+                    } else if (endpoint.kind() == Kind.PAGE || endpoint.kind() == Kind.EVENTS) {
+                      // Approval 1 (2026-12-25) with the security-review turn 1 kind gate: the
+                      // front-page blocks and the events query run anonymously at the public level
+                      // on the endpoint's own data source first, else the tenant default
+                      // (EndpointRouteRegistrar.registerPage / registerEvents); blocks and the
+                      // event query always exist (shared defaults), a source that resolves to
+                      // nothing runs no query, and a resolved source that is not a configured
+                      // SPARQL data source has no query binding and runs no query either.
+                      String source =
+                          endpoint.dataSource() != null
+                              ? endpoint.dataSource()
+                              : tenant.defaultDataSource();
+                      if (name.equals(source) && isSparqlSource(dataSources, source)) {
+                        addRouteLevel(
+                            byRoute,
+                            endpoint.kind() == Kind.PAGE
+                                ? QueryRoute.PAGE_BLOCKS
+                                : QueryRoute.EVENTS,
+                            "PUBLIC");
+                      }
+                    } else if (endpoint.kind() == Kind.PORTAL) {
+                      // Approval 1 (2026-12-25) with the turn-10 decision (option a, inside the
+                      // approved "all six active PUBLIC routes" scope): the portal catalogue query
+                      // runs anonymously on the tenant default in EVERY portal-source mode when
+                      // the default resolves to a configured SPARQL data source — catalogue and
+                      // both through domainsOf (feature 026), configuration (including unset,
+                      // which the runtime defaults to configuration) through the HTML serve path
+                      // (measured: security review turn 1 item 5, PortalIntegrationTest). A default
+                      // that resolves to nothing or to a non-SPARQL source has no query binding
+                      // and runs no query. Fail-closed validator-only change; no handler logic.
+                      String portalSource = tenant.portalSource();
+                      String source = tenant.defaultDataSource();
+                      boolean catalogueMode =
+                          "catalogue".equals(portalSource) || "both".equals(portalSource);
+                      boolean configurationMode =
+                          portalSource == null || "configuration".equals(portalSource);
+                      if ((catalogueMode || configurationMode)
+                          && name.equals(source)
+                          && isSparqlSource(dataSources, source)) {
+                        addRouteLevel(byRoute, QueryRoute.PORTAL_CATALOGUE, "PUBLIC");
+                      }
+                    }
+                  });
+          // Approval 1 with the security-review turn 1 kind gate: the sitemap and the
+          // void/dataset-description statistics are distinct routes registered per tenant outside
+          // the endpoint loop (EndpointRouteRegistrar.registerSitemap / statisticsOf), each
+          // running anonymously on the tenant default for every tenant whose default is a
+          // configured SPARQL data source; a default that resolves to nothing or to a non-SPARQL
+          // source runs no query. Recorded as separate routes so each is evidenced and
+          // mutation-tested independently.
+          String defaultSource = tenant.defaultDataSource();
+          if (name.equals(defaultSource) && isSparqlSource(dataSources, defaultSource)) {
+            addRouteLevel(byRoute, QueryRoute.SITEMAP, "PUBLIC");
+          }
+          if (name.equals(defaultSource) && isSparqlSource(dataSources, defaultSource)) {
+            addRouteLevel(byRoute, QueryRoute.STATISTICS, "PUBLIC");
+          }
+          // The thesaurus hierarchy runs only when enabled and a document endpoint exists,
+          // anonymously on the same tenant default through the document registration
+          // (EndpointRouteRegistrar.registerDocument -> ThesaurusHierarchy), with the same kind
+          // gate.
+          if (hierarchyEnabled(tenant)
+              && hasEndpoint(tenant, Kind.DOCUMENT)
+              && name.equals(defaultSource)
+              && isSparqlSource(dataSources, defaultSource)) {
+            addRouteLevel(byRoute, QueryRoute.HIERARCHY, "PUBLIC");
+          }
+        });
+    return byRoute;
+  }
+
+  /** Adds one level to one route's contribution (security review turn 1 seam). */
+  private static void addRouteLevel(
+      Map<QueryRoute, Set<String>> byRoute, QueryRoute route, String level) {
+    byRoute.computeIfAbsent(route, key -> new java.util.HashSet<>()).add(level);
+  }
+
+  /**
+   * Whether the named source is a configured SPARQL data source — the only kind for which
+   * ApplicationConfig.dataSourceBindings creates a query binding, so the only kind on which the
+   * approval-1 query routes actually run (security review turn 1, item 3).
+   */
+  private static boolean isSparqlSource(
+      Map<String, DataSourceProperties> dataSources, String source) {
+    DataSourceProperties dataSource = source == null ? null : dataSources.get(source);
+    return dataSource != null && "sparql".equals(dataSource.kind());
   }
 
   /**
@@ -332,6 +464,23 @@ public class ConfigurationValidator {
     return tenant.searchSettings() == null || tenant.searchSettings().sources() == null
         ? List.of()
         : tenant.searchSettings().sources();
+  }
+
+  /**
+   * Whether the tenant's thesaurus hierarchy is enabled (approval 1, 2026-12-25): only an explicit
+   * {@code hierarchy.enabled: true} activates the route; the shared default is disabled (the same
+   * reading {@code ApplicationConfig.hierarchyOf} applies at runtime).
+   */
+  private static boolean hierarchyEnabled(TenantProperties tenant) {
+    return tenant.hierarchy() != null && Boolean.TRUE.equals(tenant.hierarchy().enabled());
+  }
+
+  /**
+   * Whether the tenant has an endpoint of the given kind, over the same effective endpoint set
+   * {@link #endpointsOf} uses (approval 1, 2026-12-25).
+   */
+  private static boolean hasEndpoint(TenantProperties tenant, Kind kind) {
+    return endpointsOf(tenant).values().stream().anyMatch(endpoint -> endpoint.kind() == kind);
   }
 
   /**

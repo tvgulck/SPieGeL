@@ -324,15 +324,30 @@ record change, no validator kind-list change — exactly ADR 0116, decision 1.
 **Explicitly open (later phases, not cells of this matrix):** none of the phases named here remains
 open — see the implementation note below. The recorded residuals of the configured-endpoint
 single-level rule are documented in the ADR 0116 amendment (current-status header, deliberate
-readings 3–4): the PUBLIC query paths — front page, events, sitemap, thesaurus,
-portal and dataset-description (void) statistics — are explicitly deferred and not counted (the
-front-page blocks and the events query run on their endpoint's own data source first, else the
-tenant default; sitemap, portal, statistics and thesaurus run on the tenant default alone), and
-the all-level search count remains a conservative over-approximation, still open and product-gated;
-adding the deferred paths and relaxing the search count remain product decisions. Example queries
+readings 3–4). **Both were approved on 2026-12-25 and implemented with direct evidence; parent
+verification is complete — focused 328-test reactor, full offline reactor BUILD SUCCESS
+2,063 tests, 0 failures (ADR 0116 security review block item (8))** (ADR 0116 approval
+status block): the six PUBLIC query paths — front page, events,
+sitemap, thesaurus, portal and dataset-description (void) statistics — now count when active (the
+front-page blocks and the events query on their endpoint's own data source first, else the tenant
+default; sitemap, portal, statistics and thesaurus on the tenant default alone), and the search
+primary and fan-out sources count PUBLIC only instead of every tenant level, matching the
+anonymous runtime. Example queries
 are not a separate residual path — the editor opens them on the already-counted `/sparql` endpoint
 — and the cross-source fan-out omission is historical: configured SPARQL sources named by
-`search-settings.sources` are now counted like the primary search source. Navigation entries
+`search-settings.sources` are now counted like the primary search source. **Security review turn 1
+(2026-12-25)** hardened this without changing the approved scope: the approval-1 routes count only
+on configured SPARQL sources (query bindings exist only for kind sparql), per-route contributions
+are evidenced through the package-private `routeLevels` seam with mutation evidence, positive
+fan-out refusal coverage is restored, and one residual is recorded pending decision — the
+primary source is counted although the runtime replaces it with the cross-source service when both
+are wired (primary-replacement and primary-kind residuals explicit and unchanged). The
+configuration-mode portal gap is resolved (worker turn 11, option a, inside the approved scope):
+configuration-mode portal HTML measurably runs the anonymous catalogue query once per boot on the
+default binding, and the validator now counts it — fail-closed, validator-only, no handler change
+(ADR 0116 security review turn 1 and worker turn-11 blocks). Config package 229 declared / 228
+executed (one opt-in skip), 228 passed in the worker direct run; parent verification
+complete (ADR 0116 security review block item (8)). Navigation entries
 (`mkdocs.yml`, `docs/adr/README.md`) stay with central integration.
 
 ## Implementation note (tech-ontop follow-up, work items A and B)
@@ -344,17 +359,21 @@ Two of the later phases named above are now implemented, on branch
   carries the appended `graphPermissions` component (absent = undeclared = today's behaviour).
   The validator refuses `graph-permissions: false` together with `level-credential-keys` for two
   or more levels (option A), and — since the per-level routing increment — also when two or more
-  access levels reach the source through the configured endpoints: document and collection
-  routing per level, and sparql and search endpoints for every level with credential fallback
-  (option B, `validateGraphPermissionsReachability`). Since the cross-source search increment the
+  access levels reach the source through the configured query paths: document and collection
+  routing per level, sparql endpoints for every level with credential fallback, and search
+  endpoints at PUBLIC only since approval 2 of 2026-12-25 (option B,
+  `validateGraphPermissionsReachability`). Since the cross-source search increment the
   count also covers every configured SPARQL source named by the tenant's `search-settings.sources`,
   counted like the search endpoint's own source, with unconfigured and non-SPARQL names skipped
-  (`ApplicationConfig.crossSourceSearchServices`). The recorded residuals stay open and
-  product-gated — the deferred PUBLIC query paths (endpoint-first for the front-page blocks
-  and the events query, tenant-default alone for sitemap, portal, dataset-description statistics
-  and thesaurus) and the conservative all-level search count — see the status paragraph above and
-  ADR 0116 readings 3–4; adding the deferred paths and relaxing the search count remain product
-  decisions.
+  (`ApplicationConfig.crossSourceSearchServices`). Since approval 1 of 2026-12-25 the count also
+  covers the six previously deferred PUBLIC query paths when active (endpoint-first for the
+  front-page blocks and the events query, tenant-default alone for sitemap, portal,
+  dataset-description statistics and thesaurus), each gated since security review turn 1 on the
+  resolved source being a configured SPARQL data source (query bindings exist only for kind
+  sparql) — see the status paragraph above and the ADR 0116 approval status and security review
+  turn 1 blocks; parent verification is complete (ADR 0116 security review block item (8)) — the
+  approved changes are verified by the parent runs; the primary-replacement and primary-kind
+  residuals remain open product decisions.
 - **Per-level data-source routing (work item B, option 2, ADR 0116 decision 2).** A document or
   collection endpoint may declare `data-sources-per-level` (access-level name to data-source
   name); `RoutingResourceRepository` selects the repository by the caller's `UserContext`

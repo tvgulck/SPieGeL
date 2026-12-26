@@ -210,4 +210,34 @@ class CrossSourceSearchServiceTest {
     assertThatThrownBy(() -> new CrossSourceSearchService(List.of(), 10001, null))
         .isInstanceOf(IllegalArgumentException.class);
   }
+
+  @Test
+  void everySourceIsQueriedWithTheCallerContextUnchanged() {
+    // Approval 2 (2026-12-25) evidence: the cross-source fan-out passes the caller's context
+    // through to every source port unchanged, so the anonymous/public context the search endpoint
+    // creates (SearchEndpointHandler.runSearch) reaches each fan-out source — the reachability
+    // validation counts PUBLIC only for these routes. The context accessors are asserted directly
+    // because UserContext.equals ignores the access level.
+    List<UserContext> seen = new ArrayList<>();
+    SearchPort capturing =
+        (userContext, keyword, timeout, maxResults) -> {
+          seen.add(userContext);
+          return List.of(hit("https://data.example.org/id/" + seen.size()));
+        };
+    CrossSourceSearchService service =
+        new CrossSourceSearchService(
+            List.of(source("a", capturing), source("b", capturing)), 50, null);
+
+    CrossSourceSearchService.Result result = service.search(USER, "catalogue");
+
+    assertThat(result.failedSources()).isEmpty();
+    assertThat(seen).hasSize(2);
+    assertThat(seen)
+        .allSatisfy(
+            context -> {
+              assertThat(context.username()).isEqualTo("anonymous");
+              assertThat(context.roles()).isEmpty();
+              assertThat(context.accessLevel()).isEqualTo("public");
+            });
+  }
 }

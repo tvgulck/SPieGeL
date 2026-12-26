@@ -22,6 +22,7 @@ import be.vlaanderen.omgeving.spiegel.application.port.out.QueryPort;
 import be.vlaanderen.omgeving.spiegel.application.port.out.SearchHit;
 import be.vlaanderen.omgeving.spiegel.application.port.out.SearchPort;
 import be.vlaanderen.omgeving.spiegel.application.service.CrossSourceSearchService;
+import be.vlaanderen.omgeving.spiegel.model.UserContext;
 import be.vlaanderen.omgeving.spiegel.model.exception.SourceException;
 import java.net.URI;
 import java.time.Duration;
@@ -68,6 +69,15 @@ class CrossSourceSearchIntegrationTest {
 
   /** The number of searches the single-source stub port has run. */
   private static final AtomicInteger SINGLE_CALLS = new AtomicInteger();
+
+  /** The caller contexts the single-source stub port has seen (approval 2 evidence). */
+  private static final List<UserContext> SINGLE_CONTEXTS = new CopyOnWriteArrayList<>();
+
+  /** The caller contexts the cross-source stub ports have seen (approval 2 evidence). */
+  private static final List<UserContext> CROSS_CONTEXTS = new CopyOnWriteArrayList<>();
+
+  /** The number of calls of the both-wired primary stub port (security review turn 1, item 4). */
+  private static final AtomicInteger BOTH_PRIMARY_CALLS = new AtomicInteger();
 
   @Autowired private MockMvc mockMvc;
 
@@ -212,7 +222,49 @@ class CrossSourceSearchIntegrationTest {
               null,
               null,
               null);
-      return new WebAdapterConfiguration(List.of(cross, bounded, single), List.of());
+      // Security review turn 1 (item 4): a tenant with BOTH the primary search port and a
+      // cross-source service wired for the same endpoint, to prove the primary port is not called.
+      TenantConfiguration both =
+          new TenantConfiguration(
+              "both",
+              URI.create("https://both.example.org"),
+              "both.example.org",
+              null,
+              List.of(
+                  new EndpointConfiguration(
+                      EndpointConfiguration.Kind.SEARCH, "/search", null, 0, null)),
+              null,
+              List.of(),
+              List.of(),
+              TenantConfiguration.DEFAULT_PAGE_SIZE,
+              Map.of(),
+              null,
+              "store",
+              Map.of(),
+              List.of("nl", "en"),
+              List.of(),
+              List.of(),
+              List.of(),
+              null,
+              null,
+              List.of(),
+              null,
+              List.of(),
+              null,
+              null,
+              null,
+              null,
+              null,
+              null,
+              null,
+              null,
+              null,
+              null,
+              null,
+              null,
+              null,
+              null);
+      return new WebAdapterConfiguration(List.of(cross, bounded, single, both), List.of());
     }
 
     @Bean
@@ -229,15 +281,22 @@ class CrossSourceSearchIntegrationTest {
       SearchPort single =
           (userContext, keyword, timeout, maxResults) -> {
             SINGLE_CALLS.incrementAndGet();
+            SINGLE_CONTEXTS.add(userContext);
             return List.of(new SearchHit(BASE + "/id/single/1", "Single hit"));
           };
-      return Map.of("single:/search", single);
+      SearchPort bothPrimary =
+          (userContext, keyword, timeout, maxResults) -> {
+            BOTH_PRIMARY_CALLS.incrementAndGet();
+            return List.of(new SearchHit(BASE + "/id/both/1", "Both primary hit"));
+          };
+      return Map.of("single:/search", single, "both:/search", bothPrimary);
     }
 
     @Bean
     Map<String, CrossSourceSearchService> crossSourceSearchServices() {
       SearchPort sourceA =
           (userContext, keyword, timeout, maxResults) -> {
+            CROSS_CONTEXTS.add(userContext);
             if (keyword.contains("allbroken")) {
               throw new SourceException("source A exploded", new RuntimeException());
             }
@@ -256,6 +315,7 @@ class CrossSourceSearchIntegrationTest {
           };
       SearchPort sourceB =
           (userContext, keyword, timeout, maxResults) -> {
+            CROSS_CONTEXTS.add(userContext);
             if (keyword.contains("allbroken") || keyword.contains("broken")) {
               throw new SourceException("source B exploded", new RuntimeException());
             }
@@ -281,8 +341,10 @@ class CrossSourceSearchIntegrationTest {
           new CrossSourceSearchService(
               sources, 10, CrossSourceSearchIntegrationTest::recordFailure),
           "bounded:/search",
+          new CrossSourceSearchService(sources, 2, CrossSourceSearchIntegrationTest::recordFailure),
+          "both:/search",
           new CrossSourceSearchService(
-              sources, 2, CrossSourceSearchIntegrationTest::recordFailure));
+              sources, 10, CrossSourceSearchIntegrationTest::recordFailure));
     }
 
     @Bean
@@ -449,5 +511,81 @@ class CrossSourceSearchIntegrationTest {
         .contains("Single hit")
         .doesNotContain("/id/catalogus/");
     assertThat(SINGLE_CALLS.get() - before).isEqualTo(1);
+  }
+
+  @Test
+  void thePrimarySearchRunsWithTheAnonymousPublicContext() throws Exception {
+    // Approval 2 (2026-12-25) evidence: the primary search runs anonymously at the public level
+    // (SearchEndpointHandler.runSearch creates UserContext.of("anonymous", Set.of())), which is why
+    // the reachability validation counts PUBLIC only for the search primary source. The keyword is
+    // unique to this test so the per-boot outcome cache cannot skip the search.
+    SINGLE_CONTEXTS.clear();
+    mockMvc
+        .perform(
+            get("/search")
+                .param("q", "ctxprimary")
+                .with(serverName("single.example.org"))
+                .accept("text/turtle"))
+        .andExpect(status().isOk());
+    assertThat(SINGLE_CONTEXTS).hasSize(1);
+    assertThat(SINGLE_CONTEXTS.get(0).username()).isEqualTo("anonymous");
+    assertThat(SINGLE_CONTEXTS.get(0).roles()).isEmpty();
+    assertThat(SINGLE_CONTEXTS.get(0).accessLevel()).isEqualTo("public");
+  }
+
+  @Test
+  void theCrossSourceFanOutRunsWithTheAnonymousPublicContext() throws Exception {
+    // Approval 2 (2026-12-25) evidence: every wired fan-out source receives the same
+    // anonymous/public context — the handler creates it and CrossSourceSearchService passes it
+    // through unchanged — which is why the reachability validation counts PUBLIC only for the
+    // fan-out sources too. The keyword is unique to this test so the outcome cache cannot skip
+    // the search.
+    CROSS_CONTEXTS.clear();
+    mockMvc
+        .perform(
+            get("/search")
+                .param("q", "ctxcross")
+                .with(serverName("cross.example.org"))
+                .accept("text/turtle"))
+        .andExpect(status().isOk());
+    assertThat(CROSS_CONTEXTS).hasSize(2);
+    assertThat(CROSS_CONTEXTS)
+        .allSatisfy(
+            context -> {
+              assertThat(context.username()).isEqualTo("anonymous");
+              assertThat(context.roles()).isEmpty();
+              assertThat(context.accessLevel()).isEqualTo("public");
+            });
+  }
+
+  @Test
+  void whenBothPrimaryAndCrossSourceAreWiredThePrimaryPortIsNotCalled() throws Exception {
+    // Security review turn 1 (item 4): with BOTH the primary search port and a cross-source
+    // service wired for the same endpoint, runSearch uses the cross-source service instead of the
+    // primary port (SearchEndpointHandler.runSearch) — the primary port must see zero calls while
+    // both fan-out sources answer. The keyword is unique so the outcome cache cannot skip the
+    // search. Recorded residual: the validator counts the primary source too (conservative safe
+    // direction), decision pending in ADR 0116.
+    CROSS_CONTEXTS.clear();
+    int primaryBefore = BOTH_PRIMARY_CALLS.get();
+    mockMvc
+        .perform(
+            get("/search")
+                .param("q", "ctxboth")
+                .with(serverName("both.example.org"))
+                .accept("text/turtle"))
+        .andExpect(status().isOk());
+    assertThat(BOTH_PRIMARY_CALLS.get() - primaryBefore)
+        .as("the primary port is not called when a cross-source service is wired")
+        .isZero();
+    assertThat(CROSS_CONTEXTS)
+        .as("both fan-out sources answered with the anonymous/public context")
+        .hasSize(2)
+        .allSatisfy(
+            context -> {
+              assertThat(context.username()).isEqualTo("anonymous");
+              assertThat(context.roles()).isEmpty();
+              assertThat(context.accessLevel()).isEqualTo("public");
+            });
   }
 }
