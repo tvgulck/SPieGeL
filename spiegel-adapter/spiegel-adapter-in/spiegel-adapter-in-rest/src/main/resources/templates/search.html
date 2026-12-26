@@ -28,6 +28,9 @@
         </ul>
       </section>
     </main>
+    <footer th:if="${licence != null}">
+      <th:block th:text="${texts.licenceLabel}">Licence:</th:block> <a th:href="${licence}" th:text="${licence}">licence</a>
+    </footer>
   </vl-page>
 </body>
 </html>

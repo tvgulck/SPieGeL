@@ -2,6 +2,7 @@ package be.vlaanderen.omgeving.spiegel.adapter.in.rest.endpoint;
 
 import be.vlaanderen.omgeving.spiegel.adapter.in.rest.configuration.EndpointConfiguration;
 import be.vlaanderen.omgeving.spiegel.adapter.in.rest.configuration.TenantConfiguration;
+import be.vlaanderen.omgeving.spiegel.adapter.in.rest.request.LicenceResolver;
 import jakarta.servlet.http.HttpServletRequest;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
@@ -71,7 +72,11 @@ public class QueryEditorHandler {
         templateEngine.process(
             "editor",
             new Context(
-                Locale.ENGLISH, editorModel(language.language(), request.getParameter("query"))));
+                Locale.ENGLISH,
+                editorModel(
+                    language.language(),
+                    request.getParameter("query"),
+                    LicenceResolver.licenceOf(request))));
     ResponseEntity.BodyBuilder response =
         ResponseEntity.ok()
             .contentType(ContentNegotiator.HTML_MEDIA_TYPE)
@@ -86,10 +91,11 @@ public class QueryEditorHandler {
   }
 
   /**
-   * The model of the editor page: the tenant's title, the Comunica URL (the pinned CDN URL, or the
-   * tenant's self-hosted {@code script-url} of feature 055), the serialized source list, the
-   * tenant's example queries and a default query — the {@code query} request parameter when given
-   * (the no-JavaScript path of the example links), otherwise a fixed default.
+   * The model of the editor page: the caller-resolved licence (ADR 0120 decision 6, approved
+   * 2026-12-25), the tenant's title, the Comunica URL (the pinned CDN URL, or the tenant's
+   * self-hosted {@code script-url} of feature 055), the serialized source list, the tenant's
+   * example queries and a default query — the {@code query} request parameter when given (the
+   * no-JavaScript path of the example links), otherwise a fixed default.
    *
    * <p>Feature 084 (FR-HTML-12, interface texts phase 3, ADR 0112): the fixed labels of the editor
    * template — the title and heading words, the query label, the run button, the example-queries,
@@ -102,10 +108,12 @@ public class QueryEditorHandler {
    * and the client-side script strings stay fixed in this phase. Every key is always present: SpEL
    * map access fails on absent keys.
    */
-  private Map<String, Object> editorModel(String pageLang, String queryParam) {
+  private Map<String, Object> editorModel(String pageLang, String queryParam, String licence) {
     Map<String, Object> view = new LinkedHashMap<>();
     InterfaceTexts texts = InterfaceTexts.of(pageLang);
     view.put("pageLang", pageLang);
+    // FR-META-02 (ADR 0120 decision 6, approved 2026-12-25): the caller-resolved footer licence.
+    view.put("licence", licence);
     view.put(
         "tenantTitle",
         tenant.dataset() != null && tenant.dataset().title() != null
@@ -124,6 +132,7 @@ public class QueryEditorHandler {
     textLabels.put("resultsLabel", texts.text(InterfaceTexts.RESULTS_LABEL));
     textLabels.put("editorNoQueryRun", texts.text(InterfaceTexts.EDITOR_NO_QUERY_RUN));
     // Feature 089 (ADR 0117, decision 4): the skip link's text is an interface text too.
+    textLabels.put("licenceLabel", texts.text(InterfaceTexts.LICENCE_LABEL));
     textLabels.put("skipToContentLabel", texts.text(InterfaceTexts.SKIP_TO_CONTENT_LABEL));
     view.put("texts", textLabels);
     TenantConfiguration.QueryEditor queryEditor = tenant.queryEditor();

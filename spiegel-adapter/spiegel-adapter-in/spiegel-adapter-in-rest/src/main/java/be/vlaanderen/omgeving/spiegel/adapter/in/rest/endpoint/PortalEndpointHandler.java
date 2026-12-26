@@ -6,6 +6,7 @@ import be.vlaanderen.omgeving.spiegel.adapter.in.rest.configuration.TenantConfig
 import be.vlaanderen.omgeving.spiegel.adapter.in.rest.metrics.MetricsRecorder;
 import be.vlaanderen.omgeving.spiegel.adapter.in.rest.model.exception.NotAcceptableException;
 import be.vlaanderen.omgeving.spiegel.adapter.in.rest.refresh.ParallelRefreshRunner;
+import be.vlaanderen.omgeving.spiegel.adapter.in.rest.request.LicenceResolver;
 import be.vlaanderen.omgeving.spiegel.application.port.out.QueryResult;
 import be.vlaanderen.omgeving.spiegel.model.UserContext;
 import io.micrometer.core.instrument.MeterRegistry;
@@ -205,7 +206,8 @@ public class PortalEndpointHandler implements AutoCloseable {
     String portalUri = tenant.base() + endpoint.path();
     if (negotiation.html()) {
       LanguageNegotiator.Selection language = languageNegotiator.negotiate(request, tenant);
-      Map<String, Object> view = portalModel(portalUri, language);
+      Map<String, Object> view =
+          portalModel(portalUri, language, LicenceResolver.licenceOf(request));
       // FR-HTML-17 (feature 021): Open Graph tags and the schema.org DataCatalog block translated
       // from the portal's DCAT facts.
       HtmlEmbed.enrichFindability(
@@ -244,7 +246,8 @@ public class PortalEndpointHandler implements AutoCloseable {
   }
 
   /**
-   * The portal template model: the portal URI, its language, the domains and a failure note.
+   * The portal template model: the portal URI, its language, the caller-resolved licence (ADR 0120
+   * decision 6, approved 2026-12-25), the domains and a failure note.
    *
    * <p>Feature 084 (FR-HTML-12, interface texts phase 3, ADR 0112): the fixed text of the portal
    * template — the note shown when the domain catalogue could not be loaded — follows the
@@ -253,11 +256,14 @@ public class PortalEndpointHandler implements AutoCloseable {
    * the current words, so a page in a language without a bundle renders byte-identical to before;
    * since feature 078 (ADR 0106) the default language nl renders Dutch on purpose.
    */
-  private Map<String, Object> portalModel(String portalUri, LanguageNegotiator.Selection language) {
+  private Map<String, Object> portalModel(
+      String portalUri, LanguageNegotiator.Selection language, String licence) {
     Map<String, Object> view = new LinkedHashMap<>();
     InterfaceTexts texts = InterfaceTexts.of(language.language());
     view.put("portalUri", portalUri);
     view.put("pageLang", language.language());
+    // FR-META-02 (ADR 0120 decision 6, approved 2026-12-25): the caller-resolved footer licence.
+    view.put("licence", licence);
     view.put(
         "title",
         tenant.dataset() != null && tenant.dataset().title() != null
@@ -271,6 +277,7 @@ public class PortalEndpointHandler implements AutoCloseable {
     Map<String, String> textLabels = new LinkedHashMap<>();
     textLabels.put("portalDiscoveryFailed", texts.text(InterfaceTexts.PORTAL_DISCOVERY_FAILED));
     // Feature 089 (ADR 0117, decision 4): the skip link's text is an interface text too.
+    textLabels.put("licenceLabel", texts.text(InterfaceTexts.LICENCE_LABEL));
     textLabels.put("skipToContentLabel", texts.text(InterfaceTexts.SKIP_TO_CONTENT_LABEL));
     view.put("texts", textLabels);
     view.put("domains", domainsOf());

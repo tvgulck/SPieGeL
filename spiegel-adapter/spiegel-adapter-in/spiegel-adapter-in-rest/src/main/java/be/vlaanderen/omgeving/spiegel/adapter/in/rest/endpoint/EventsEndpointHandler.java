@@ -4,6 +4,7 @@ import be.vlaanderen.omgeving.spiegel.adapter.in.rest.configuration.DataSourceBi
 import be.vlaanderen.omgeving.spiegel.adapter.in.rest.configuration.EndpointConfiguration;
 import be.vlaanderen.omgeving.spiegel.adapter.in.rest.configuration.TenantConfiguration;
 import be.vlaanderen.omgeving.spiegel.adapter.in.rest.model.exception.NotAcceptableException;
+import be.vlaanderen.omgeving.spiegel.adapter.in.rest.request.LicenceResolver;
 import be.vlaanderen.omgeving.spiegel.application.port.out.QueryResult;
 import be.vlaanderen.omgeving.spiegel.model.UserContext;
 import jakarta.servlet.http.HttpServletRequest;
@@ -90,7 +91,8 @@ public class EventsEndpointHandler {
     String eventsUri = tenant.base() + endpoint.path();
     if (negotiation.html()) {
       LanguageNegotiator.Selection language = languageNegotiator.negotiate(request, tenant);
-      Map<String, Object> view = eventsView(eventsUri, language);
+      Map<String, Object> view =
+          eventsView(eventsUri, language, LicenceResolver.licenceOf(request));
       String html = templateEngine.process("events", new Context(Locale.ENGLISH, view));
       ResponseEntity.BodyBuilder response =
           ResponseEntity.ok()
@@ -128,11 +130,17 @@ public class EventsEndpointHandler {
     return HeadContentLength.respond(response, request, model, variant.mediaType());
   }
 
-  /** The events template model: the stream URI, its language, the events and a failure note. */
-  private Map<String, Object> eventsView(String eventsUri, LanguageNegotiator.Selection language) {
+  /**
+   * The events template model: the stream URI, its language, the caller-resolved licence (ADR 0120
+   * decision 6, approved 2026-12-25), the events and a failure note.
+   */
+  private Map<String, Object> eventsView(
+      String eventsUri, LanguageNegotiator.Selection language, String licence) {
     Map<String, Object> view = new LinkedHashMap<>();
     view.put("eventsUri", eventsUri);
     view.put("pageLang", language.language());
+    // FR-META-02 (ADR 0120 decision 6, approved 2026-12-25): the caller-resolved footer licence.
+    view.put("licence", licence);
     view.put(
         "title",
         tenant.dataset() != null && tenant.dataset().title() != null
@@ -144,6 +152,7 @@ public class EventsEndpointHandler {
     // decision 5).
     InterfaceTexts texts = InterfaceTexts.of(language.language());
     Map<String, String> textLabels = new LinkedHashMap<>();
+    textLabels.put("licenceLabel", texts.text(InterfaceTexts.LICENCE_LABEL));
     textLabels.put("skipToContentLabel", texts.text(InterfaceTexts.SKIP_TO_CONTENT_LABEL));
     view.put("texts", textLabels);
     view.put("events", eventsOf());

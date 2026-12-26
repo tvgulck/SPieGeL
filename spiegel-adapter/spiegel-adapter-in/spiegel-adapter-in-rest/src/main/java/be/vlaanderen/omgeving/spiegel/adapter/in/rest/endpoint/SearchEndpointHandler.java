@@ -4,6 +4,7 @@ import be.vlaanderen.omgeving.spiegel.adapter.in.rest.configuration.DataSourceBi
 import be.vlaanderen.omgeving.spiegel.adapter.in.rest.configuration.EndpointConfiguration;
 import be.vlaanderen.omgeving.spiegel.adapter.in.rest.configuration.TenantConfiguration;
 import be.vlaanderen.omgeving.spiegel.adapter.in.rest.model.exception.NotAcceptableException;
+import be.vlaanderen.omgeving.spiegel.adapter.in.rest.request.LicenceResolver;
 import be.vlaanderen.omgeving.spiegel.application.port.out.SearchHit;
 import be.vlaanderen.omgeving.spiegel.application.port.out.SearchPort;
 import be.vlaanderen.omgeving.spiegel.application.service.CrossSourceSearchService;
@@ -105,7 +106,8 @@ public class SearchEndpointHandler {
     boolean blank = keyword == null || keyword.isBlank();
     if (negotiation.html()) {
       LanguageNegotiator.Selection language = languageNegotiator.negotiate(request, tenant);
-      Map<String, Object> view = searchModel(searchUri, keyword, blank, language);
+      Map<String, Object> view =
+          searchModel(searchUri, keyword, blank, language, LicenceResolver.licenceOf(request));
       String html = templateEngine.process("search", new Context(Locale.ENGLISH, view));
       ResponseEntity.BodyBuilder response =
           ResponseEntity.ok()
@@ -140,7 +142,8 @@ public class SearchEndpointHandler {
   }
 
   /**
-   * The search template model: the form, the keyword, the results and the unavailable note.
+   * The search template model: the form, the keyword, the caller-resolved licence (ADR 0120
+   * decision 6, approved 2026-12-25), the results and the unavailable note.
    *
    * <p>Feature 084 (FR-HTML-12, interface texts phase 3, ADR 0112): the fixed texts of the search
    * template — the form's label and button, the results heading, the unavailable, failed and
@@ -151,11 +154,17 @@ public class SearchEndpointHandler {
    * Dutch on purpose. Every key is always present: SpEL map access fails on absent keys.
    */
   private Map<String, Object> searchModel(
-      String searchUri, String keyword, boolean blank, LanguageNegotiator.Selection language) {
+      String searchUri,
+      String keyword,
+      boolean blank,
+      LanguageNegotiator.Selection language,
+      String licence) {
     Map<String, Object> view = new LinkedHashMap<>();
     InterfaceTexts texts = InterfaceTexts.of(language.language());
     view.put("pageUri", searchUri);
     view.put("pageLang", language.language());
+    // FR-META-02 (ADR 0120 decision 6, approved 2026-12-25): the caller-resolved footer licence.
+    view.put("licence", licence);
     view.put(
         "title",
         tenant.dataset() != null && tenant.dataset().title() != null
@@ -171,6 +180,7 @@ public class SearchEndpointHandler {
     textLabels.put("searchFailed", texts.text(InterfaceTexts.SEARCH_FAILED));
     textLabels.put("searchNoResults", texts.text(InterfaceTexts.SEARCH_NO_RESULTS));
     // Feature 089 (ADR 0117, decision 4): the skip link's text is an interface text too.
+    textLabels.put("licenceLabel", texts.text(InterfaceTexts.LICENCE_LABEL));
     textLabels.put("skipToContentLabel", texts.text(InterfaceTexts.SKIP_TO_CONTENT_LABEL));
     view.put("texts", textLabels);
     boolean unavailable = unavailable();
